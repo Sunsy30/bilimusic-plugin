@@ -4,7 +4,7 @@ import security from 'eslint-plugin-security'
 import sonarjs from 'eslint-plugin-sonarjs'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
-import type {Linter} from 'eslint'
+import type {ESLint, Linter} from 'eslint'
 import {defineConfig} from 'eslint/config'
 
 // Formatting is owned by oxfmt (`.oxfmtrc.json`), so no stylistic rules are
@@ -14,6 +14,18 @@ import {defineConfig} from 'eslint/config'
 
 const scoped = (configs: Linter.Config[], files: string[]): Linter.Config[] =>
   configs.map(config => ({...config, files}))
+
+// These plugins still type themselves against `@types/eslint` 9 (pulled in by
+// `@types/eslint-plugin-promise`), so their plugin objects and the
+// `flat/recommended` union are not directly assignable to ESLint 10 types.
+// The rules are what this config consumes; the casts stay at this boundary.
+const flatPlugin = (plugin: unknown): ESLint.Plugin => plugin as ESLint.Plugin
+const plugins: Record<string, ESLint.Plugin> = {
+  promise: flatPlugin(promise),
+  security: flatPlugin(security),
+  sonarjs: flatPlugin(sonarjs)
+}
+const promiseRecommended = promise.configs['flat/recommended'] as unknown as Linter.Config
 const typed = ['packages/*/src/**/*.{ts,mts}', 'packages/*/test/**/*.{ts,mts}', 'e2e/**/*.{ts,mts}']
 
 export default defineConfig(
@@ -32,9 +44,9 @@ export default defineConfig(
   {
     files: ['**/*.{js,mjs,cjs,ts,mts}'],
     languageOptions: {ecmaVersion: 2023, sourceType: 'module', globals: {...globals.node}},
-    plugins: {promise, security, sonarjs},
+    plugins,
     rules: {
-      ...promise.configs['flat/recommended'].rules,
+      ...promiseRecommended.rules,
       ...security.configs.recommended.rules,
       ...sonarjs.configs.recommended.rules,
       eqeqeq: ['error', 'smart'],

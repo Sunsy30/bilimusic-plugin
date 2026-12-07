@@ -28,7 +28,7 @@
   "devDependencies": {
     "@eslint/js": "catalog:",
     "@oxfmt/binding-linux-x64-gnu": "0.82.0",
-    "@secretlint/secretlint-rule-preset-recommend": "catalog:",
+    "@types/eslint-plugin-promise": "catalog:",
     "@types/node": "catalog:",
     "eslint": "catalog:",
     "eslint-plugin-promise": "catalog:",
