@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import js from '@eslint/js'
 import promise from 'eslint-plugin-promise'
 import security from 'eslint-plugin-security'
@@ -26,6 +27,8 @@ const plugins: Record<string, ESLint.Plugin> = {
   sonarjs: flatPlugin(sonarjs)
 }
 const promiseRecommended = promise.configs['flat/recommended'] as unknown as Linter.Config
+const securityRecommended = security.configs.recommended as unknown as Linter.Config
+const sonarjsRecommended = sonarjs.configs.recommended as unknown as Linter.Config
 const typed = ['packages/*/src/**/*.{ts,mts}', 'packages/*/test/**/*.{ts,mts}', 'e2e/**/*.{ts,mts}']
 
 export default defineConfig(
@@ -47,8 +50,8 @@ export default defineConfig(
     plugins,
     rules: {
       ...promiseRecommended.rules,
-      ...security.configs.recommended.rules,
-      ...sonarjs.configs.recommended.rules,
+      ...securityRecommended.rules,
+      ...sonarjsRecommended.rules,
       eqeqeq: ['error', 'smart'],
       // CLI and build scripts report through stdout by design.
       'no-console': 'off',
