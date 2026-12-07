@@ -1,17 +1,31 @@
 packages:
   - packages/*
 catalog:
+  # typescript-eslint (8.x) supports <6.1.0; TypeScript 7 is the native Go
+  # compiler used only for type-checking and lives in the `tsgo` alias.
   typescript: 6.0.3
   vite: 8.4.1
   vitest: 5.1.2
   eslint: 10.16.0
   '@eslint/js': 10.0.1
   typescript-eslint: 8.74.0
+  eslint-plugin-promise: 7.3.0
+  eslint-plugin-security: 4.2.1
+  eslint-plugin-sonarjs: 4.2.3
   oxfmt: 0.82.0
   globals: 17.15.0
   secretlint: 14.1.0
   '@secretlint/secretlint-rule-preset-recommend': 13.1.0
-  '@typescript/native-preview': 7.0.0-dev.20260707.2
+
+# Worktrees link node_modules from the main checkout; an automatic install
+# would write through that link. CI installs explicitly before running scripts.
+verifyDepsBeforeRun: false
+
+# sonarjs does not declare the catalog TypeScript yet; it type-checks its own
+# rules, not our sources, so resolve it against the same catalog entry.
+overrides:
+  eslint-plugin-sonarjs>typescript: 'catalog:'
+
 minimumReleaseAgeExclude:
   - '@oxfmt/binding-android-arm-eabi@0.82.0'
   - '@oxfmt/binding-android-arm64@0.82.0'
@@ -33,9 +47,6 @@ minimumReleaseAgeExclude:
   - '@oxfmt/binding-linux-s390x-gnu@0.82.0'
   - '@oxfmt/binding-linux-x64-gnu@0.82.0'
   - '@oxfmt/binding-win32-arm64-msvc@0.82.0'
-onlyBuiltDependencies:
-  - esbuild
-verifyDepsBeforeRun: false
 supportedArchitectures:
   os:
     - current

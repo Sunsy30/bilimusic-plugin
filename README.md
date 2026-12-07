@@ -15,14 +15,19 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、官方插件源�
 
 ```sh
 pnpm install          # 安装依赖，并把 .githooks 装成 pre-push 钩子
-pnpm typecheck        # tsgo（TypeScript 7 原生预览）做类型检查
-pnpm lint             # ESLint，0 告警
+pnpm typecheck        # TypeScript 7（tsgo 别名）做类型检查
+pnpm lint             # ESLint + 按规则锁定的 warning 预算，基线为空
+pnpm lint:update-budget  # 只在下调预算后重写基线
 pnpm format           # oxfmt 格式化
 pnpm test             # Vitest unit + contract
 pnpm e2e              # 契约 E2E（mock host）
 pnpm ci               # pr 门禁：secrets、lint、format、typecheck、test、audit
 pnpm ci:full          # 追加 E2E
 ```
+
+`typescript` 目录固定 6.0.3，因为 typescript-eslint 8.x 只支持 <6.1.0；类型检查用
+`tsgo` 别名（`npm:typescript@7.0.2`）。警告预算按规则逐条比较，出现任何未记录的
+warning 都会失败，修掉之后再用 `lint:update-budget` 锁住下降后的基线。
 
 CI 与本地跑同一组命令（`scripts/dev/ci-local.mjs`）；本地确实无法执行的步骤应报 `blocked`，不要伪装成通过。
 

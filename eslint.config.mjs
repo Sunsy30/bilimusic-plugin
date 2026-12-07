@@ -1,14 +1,85 @@
 import js from '@eslint/js'
+import promise from 'eslint-plugin-promise'
+import security from 'eslint-plugin-security'
+import sonarjs from 'eslint-plugin-sonarjs'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 import {defineConfig} from 'eslint/config'
 
+// Formatting is owned by oxfmt (`.oxfmtrc.json`), so no stylistic rules are
+// enabled here. Everything else follows the plugins' recommended presets;
+// type-aware rules run only on typed packages because the Node scripts and
+// build tooling use the non-type-aware preset.
+
+const scoped = (configs, files) => configs.map(config => ({...config, files}))
+const typed = ['packages/*/src/**/*.{ts,mts}', 'packages/*/test/**/*.{ts,mts}', 'e2e/**/*.{ts,mts}']
+
 export default defineConfig(
-  {ignores: ['**/dist/**', '**/coverage/**', '**/node_modules/**', '**/.packed/**', '**/*.d.ts']},
+  {
+    ignores: ['**/artifacts/**', '**/coverage/**', '**/dist/**', '**/node_modules/**', '**/.packed/**', '**/*.d.ts']
+  },
+  {
+    // An unused disable comment means the rule was renamed, moved, or stopped
+    // firing; fail instead of keeping a misleading annotation forever.
+    linterOptions: {reportUnusedDisableDirectives: 'error'}
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  ...scoped(tseslint.configs.recommendedTypeChecked, typed),
   {
+    files: ['**/*.{js,mjs,cjs,ts,mts}'],
     languageOptions: {ecmaVersion: 2023, sourceType: 'module', globals: {...globals.node}},
-    rules: {eqeqeq: ['error', 'smart'], 'no-console': 'off'}
+    plugins: {promise, security, sonarjs},
+    rules: {
+      ...promise.configs['flat/recommended'].rules,
+      ...security.configs.recommended.rules,
+      ...sonarjs.configs.recommended.rules,
+      eqeqeq: ['error', 'smart'],
+      // CLI and build scripts report through stdout by design.
+      'no-console': 'off',
+      // Object injection and timing-attack heuristics flag ordinary map and
+      // string comparisons; they are too coarse to separate an attack from a
+      // lookup and would train people to ignore the report.
+      'security/detect-object-injection': 'off',
+      'security/detect-possible-timing-attacks': 'off',
+      // Evaluated code is never legitimate outside the test harness.
+      'security/detect-eval-with-expression': 'error',
+      // `promise/always-return` fires on side-effect `.then()` chains whose
+      // value is unused; `@typescript-eslint/no-floating-promises` covers the
+      // actual risk of dropping a promise.
+      'promise/always-return': 'warn',
+      'promise/no-nesting': 'error',
+      // Structural maintainability rules are reported, not enforced; every
+      // warning still fails the budget gate until it is fixed.
+      'sonarjs/cognitive-complexity': 'warn',
+      'sonarjs/no-nested-conditional': 'warn',
+      // Intentionally unused parameters and destructured bindings use a
+      // leading underscore.
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+          ignoreRestSiblings: true,
+          varsIgnorePattern: '^_'
+        }
+      ]
+    }
+  },
+  {
+    files: typed,
+    languageOptions: {
+      parserOptions: {projectService: true, tsconfigRootDir: import.meta.dirname}
+    }
+  },
+  {
+    // Test fixtures and build scripts read paths and launch tools by design.
+    files: ['**/*.test.{ts,mts,mjs}', 'e2e/**/*.{ts,mts}', 'scripts/**/*.mjs'],
+    rules: {
+      'security/detect-child-process': 'off',
+      'security/detect-non-literal-fs-filename': 'off',
+      'sonarjs/code-eval': 'off',
+      'sonarjs/no-os-command-from-path': 'off'
+    }
   }
 )
