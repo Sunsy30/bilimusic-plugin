@@ -1,0 +1,33 @@
+packages:
+  - packages/*
+catalog:
+  typescript: 6.0.3
+  vite: 8.4.1
+  vitest: 5.1.2
+  eslint: 10.16.0
+  '@eslint/js': 10.0.1
+  typescript-eslint: 8.74.0
+  oxfmt: 0.82.0
+  globals: 17.15.0
+  secretlint: 14.1.0
+  '@secretlint/secretlint-rule-preset-recommend': 13.1.0
+  '@typescript/native-preview': 7.0.0-dev.20260707.2
+minimumReleaseAgeExclude:
+  - '@oxfmt/binding-android-arm-eabi@0.82.0'
+  - '@oxfmt/binding-android-arm64@0.82.0'
+  - '@oxfmt/binding-darwin-arm64@0.82.0'
+  - '@oxfmt/binding-darwin-x64@0.82.0'
+  - '@oxfmt/binding-linux-arm-musleabihf@0.82.0'
+  - '@oxfmt/binding-linux-arm64-gnu@0.82.0'
+  - '@oxfmt/binding-linux-arm64-musl@0.82.0'
+  - '@oxfmt/binding-linux-ppc64-gnu@0.82.0'
+  - '@oxfmt/binding-linux-riscv64-gnu@0.82.0'
+  - '@oxfmt/binding-linux-riscv64-musl@0.82.0'
+  - '@oxfmt/binding-linux-x64-musl@0.82.0'
+  - '@oxfmt/binding-openharmony-arm64@0.82.0'
+  - '@oxfmt/binding-win32-ia32-msvc@0.82.0'
+  - '@oxfmt/binding-win32-x64-msvc@0.82.0'
+  - oxfmt@0.82.0
+onlyBuiltDependencies:
+  - esbuild
+verifyDepsBeforeRun: false

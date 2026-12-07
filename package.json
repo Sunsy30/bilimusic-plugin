@@ -1,0 +1,40 @@
+{
+  "name": "plugin-dev",
+  "private": true,
+  "type": "module",
+  "description": "BiliMusic plugin development monorepo",
+  "license": "MIT",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "prepare": "node scripts/dev/install-hooks.mjs",
+    "typecheck": "tsgo --noEmit -p tsconfig.json",
+    "test": "vitest run --project unit --project contract",
+    "e2e": "vitest run --project e2e",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check .",
+    "audit": "pnpm audit --audit-level high --registry=https://registry.npmjs.org/",
+    "secrets": "secretlint \"**/*\"",
+    "ci": "node scripts/dev/ci-local.mjs pr",
+    "ci:push": "node scripts/dev/ci-local.mjs push",
+    "ci:full": "node scripts/dev/ci-local.mjs full",
+    "ci:fix": "node scripts/dev/ci-local.mjs fix"
+  },
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "@secretlint/secretlint-rule-preset-recommend": "catalog:",
+    "@typescript/native-preview": "catalog:",
+    "eslint": "catalog:",
+    "globals": "catalog:",
+    "oxfmt": "catalog:",
+    "secretlint": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
