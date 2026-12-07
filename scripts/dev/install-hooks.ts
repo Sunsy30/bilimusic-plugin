@@ -1,4 +1,5 @@
 import {execFileSync} from 'node:child_process'
+import process from 'node:process'
 
 if (process.env.CI) process.exit(0)
 try {

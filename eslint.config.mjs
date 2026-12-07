@@ -26,6 +26,7 @@ export default defineConfig(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...scoped(tseslint.configs.recommendedTypeChecked, typed),
+  ...scoped(tseslint.configs.recommendedTypeChecked, ['scripts/**/*.ts']),
   {
     files: ['**/*.{js,mjs,cjs,ts,mts}'],
     languageOptions: {ecmaVersion: 2023, sourceType: 'module', globals: {...globals.node}},
@@ -73,8 +74,14 @@ export default defineConfig(
     }
   },
   {
+    files: ['scripts/**/*.ts'],
+    languageOptions: {
+      parserOptions: {project: './tsconfig.scripts.json', tsconfigRootDir: import.meta.dirname}
+    }
+  },
+  {
     // Test fixtures and build scripts read paths and launch tools by design.
-    files: ['**/*.test.{ts,mts,mjs}', 'e2e/**/*.{ts,mts}', 'scripts/**/*.mjs'],
+    files: ['**/*.test.{ts,mts,mjs}', 'e2e/**/*.{ts,mts}', 'scripts/**/*.ts'],
     rules: {
       'security/detect-child-process': 'off',
       'security/detect-non-literal-fs-filename': 'off',

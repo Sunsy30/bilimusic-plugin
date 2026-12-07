@@ -29,7 +29,7 @@ pnpm ci:full          # 追加 E2E
 `tsgo` 别名（`npm:typescript@7.0.2`）。警告预算按规则逐条比较，出现任何未记录的
 warning 都会失败，修掉之后再用 `lint:update-budget` 锁住下降后的基线。
 
-CI 与本地跑同一组命令（`scripts/dev/ci-local.mjs`）；本地确实无法执行的步骤应报 `blocked`，不要伪装成通过。
+CI 与本地跑同一组命令（`scripts/dev/ci-local.ts`）；本地确实无法执行的步骤应报 `blocked`，不要伪装成通过。
 
 ## 目录
 

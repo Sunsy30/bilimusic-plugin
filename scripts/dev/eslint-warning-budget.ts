@@ -21,7 +21,7 @@ const formatter = await eslint.loadFormatter('stylish')
 const report = await formatter.format(results)
 if (report.trim()) process.stdout.write(report)
 
-const counts = {}
+const counts: Record<string, number> = {}
 let errors = 0
 for (const result of results) {
   for (const message of result.messages) {
@@ -31,16 +31,18 @@ for (const result of results) {
     counts[rule] = (counts[rule] ?? 0) + 1
   }
 }
-const sorted = Object.fromEntries(Object.entries(counts).sort(([left], [right]) => left.localeCompare(right)))
+const sorted: Record<string, number> = Object.fromEntries(
+  Object.entries(counts).sort(([left], [right]) => left.localeCompare(right))
+)
 const total = Object.values(sorted).reduce((sum, count) => sum + count, 0)
 
 if (update) {
   await writeFile(baselinePath, `${JSON.stringify(sorted, null, 2)}\n`, 'utf8')
   console.log(`\nUpdated the warning budget: ${total} warnings across ${Object.keys(sorted).length} rules.`)
 } else {
-  const baseline = JSON.parse(await readFile(baselinePath, 'utf8'))
-  const increased = []
-  const reduced = []
+  const baseline = JSON.parse(await readFile(baselinePath, 'utf8')) as Record<string, number>
+  const increased: string[] = []
+  const reduced: string[] = []
   for (const [rule, count] of Object.entries(sorted)) {
     const allowed = baseline[rule] ?? 0
     if (count > allowed) increased.push(`${rule}: ${allowed} -> ${count}`)

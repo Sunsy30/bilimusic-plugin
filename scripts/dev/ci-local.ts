@@ -7,9 +7,11 @@
 import {spawnSync} from 'node:child_process'
 import process from 'node:process'
 
-const run = (name, command) => [name, `pnpm run ${command}`]
+type Check = [name: string, command: string]
 
-const push = [
+const run = (name: string, command: string): Check => [name, `pnpm run ${command}`]
+
+const push: Check[] = [
   run('secrets', 'secrets'),
   run('lint', 'lint'),
   run('format', 'format:check'),
@@ -17,7 +19,7 @@ const push = [
   run('test', 'test')
 ]
 
-const modes = {
+const modes: Record<string, Check[]> = {
   push,
   pr: [...push, run('audit', 'audit')],
   full: [...push, run('audit', 'audit'), run('e2e', 'e2e')],
@@ -25,15 +27,16 @@ const modes = {
 }
 
 const mode = process.argv[2] ?? 'pr'
-if (!modes[mode]) {
+const checks = modes[mode]
+if (!checks) {
   console.error(`Unknown mode ${mode}; use ${Object.keys(modes).join(', ')}`)
   process.exit(2)
 }
 
-for (const [name, command] of modes[mode]) {
+for (const [name, command] of checks) {
   console.log(`\n▸ ${name}`)
   const result = spawnSync(command, {stdio: 'inherit', shell: true})
-  if (result.error || result.status !== 0) {
+  if (result.error ?? result.status !== 0) {
     const detail = result.error ? result.error.message : `exit ${result.status}`
     console.error(`\n✗ ${name} failed (${detail})`)
     process.exit(1)
