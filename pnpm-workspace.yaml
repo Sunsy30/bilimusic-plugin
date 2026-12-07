@@ -28,6 +28,25 @@ minimumReleaseAgeExclude:
   - '@oxfmt/binding-win32-ia32-msvc@0.82.0'
   - '@oxfmt/binding-win32-x64-msvc@0.82.0'
   - oxfmt@0.82.0
+  - '@oxfmt/binding-freebsd-x64@0.82.0'
+  - '@oxfmt/binding-linux-arm-gnueabihf@0.82.0'
+  - '@oxfmt/binding-linux-s390x-gnu@0.82.0'
+  - '@oxfmt/binding-linux-x64-gnu@0.82.0'
+  - '@oxfmt/binding-win32-arm64-msvc@0.82.0'
 onlyBuiltDependencies:
   - esbuild
 verifyDepsBeforeRun: false
+supportedArchitectures:
+  os:
+    - current
+    - linux
+    - darwin
+    - win32
+  cpu:
+    - current
+    - x64
+    - arm64
+  libc:
+    - current
+    - glibc
+    - musl

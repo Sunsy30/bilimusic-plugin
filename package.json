@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@eslint/js": "catalog:",
+    "@oxfmt/binding-linux-x64-gnu": "0.82.0",
     "@secretlint/secretlint-rule-preset-recommend": "catalog:",
     "@typescript/native-preview": "catalog:",
     "eslint": "catalog:",
