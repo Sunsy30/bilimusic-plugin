@@ -9,7 +9,7 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "prepare": "node scripts/dev/install-hooks.ts",
+    "prepare": "node scripts/dev/install-hooks.ts && node scripts/dev/sync-mcp-config.ts",
     "typecheck": "node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.json && node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.scripts.json",
     "test": "vitest run --project unit --project contract",
     "e2e": "vitest run --project e2e",

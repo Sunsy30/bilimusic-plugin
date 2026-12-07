@@ -1,0 +1,9 @@
+{
+  "servers": [
+    {
+      "extensions": ["ts", "tsx", "js", "jsx"],
+      "command": ["node_modules/.bin/tsc", "--lsp", "--stdio"],
+      "rootDir": "."
+    }
+  ]
+}
