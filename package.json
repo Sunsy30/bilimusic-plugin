@@ -4,6 +4,22 @@
   "type": "module",
   "description": "BiliMusic plugin development monorepo",
   "license": "MIT",
+  "author": "Sunsy30 <Sunsy30@users.noreply.github.com> (https://github.com/Sunsy30)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sunsy30/bilimusic-plugin.git"
+  },
+  "homepage": "https://github.com/Sunsy30/bilimusic-plugin#readme",
+  "bugs": {
+    "url": "https://github.com/Sunsy30/bilimusic-plugin/issues"
+  },
+  "keywords": [
+    "bilimusic",
+    "plugin",
+    "monorepo",
+    "sdk",
+    "tauri"
+  ],
   "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=24 <25"
@@ -13,6 +29,7 @@
     "typecheck": "node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.json && node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.scripts.json",
     "test": "vitest run --project unit --project contract",
     "e2e": "vitest run --project e2e",
+    "cpd": "jscpd scripts packages e2e types /*.ts /*.mts",
     "lint": "node scripts/dev/eslint-warning-budget.ts",
     "lint:fix": "eslint . --fix",
     "format": "oxfmt .",
@@ -30,6 +47,7 @@
     "@oxfmt/binding-linux-x64-gnu": "0.82.0",
     "@types/eslint-plugin-promise": "catalog:",
     "@types/node": "catalog:",
+    "jscpd": "^5.4.3",
     "eslint": "catalog:",
     "eslint-plugin-promise": "catalog:",
     "eslint-plugin-security": "catalog:",
