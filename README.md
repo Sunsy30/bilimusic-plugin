@@ -14,6 +14,10 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、官方插件源�
 ## 常用命令
 
 ```sh
+pnpm prepare          # 开发准备
+```
+
+```sh
 pnpm install          # 安装依赖，并把 .githooks 装成 pre-push 钩子
 pnpm typecheck        # TypeScript 7（tsgo 别名）做类型检查
 pnpm lint             # ESLint + 按规则锁定的 warning 预算，基线为空
