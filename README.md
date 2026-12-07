@@ -1,4 +1,4 @@
-# plugin-dev
+# bilimusic-plugin
 
 BiliMusic 插件开发 monorepo。这里承载插件工具链、官方插件源码与跨仓契约测试；宿主应用（[licpp/BiliMusic-Desktop](https://github.com/licpp/BiliMusic-Desktop)）只消费发布产物与 `plugin.json` 元数据。
 
