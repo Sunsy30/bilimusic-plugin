@@ -4,6 +4,7 @@ import security from 'eslint-plugin-security'
 import sonarjs from 'eslint-plugin-sonarjs'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
+import type {Linter} from 'eslint'
 import {defineConfig} from 'eslint/config'
 
 // Formatting is owned by oxfmt (`.oxfmtrc.json`), so no stylistic rules are
@@ -11,7 +12,8 @@ import {defineConfig} from 'eslint/config'
 // type-aware rules run only on typed packages because the Node scripts and
 // build tooling use the non-type-aware preset.
 
-const scoped = (configs, files) => configs.map(config => ({...config, files}))
+const scoped = (configs: Linter.Config[], files: string[]): Linter.Config[] =>
+  configs.map(config => ({...config, files}))
 const typed = ['packages/*/src/**/*.{ts,mts}', 'packages/*/test/**/*.{ts,mts}', 'e2e/**/*.{ts,mts}']
 
 export default defineConfig(

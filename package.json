@@ -35,6 +35,7 @@
     "eslint-plugin-security": "catalog:",
     "eslint-plugin-sonarjs": "catalog:",
     "globals": "catalog:",
+    "jiti": "catalog:",
     "oxfmt": "catalog:",
     "secretlint": "catalog:",
     "tsgo": "npm:typescript@7.0.2",

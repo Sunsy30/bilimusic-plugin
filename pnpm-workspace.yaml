@@ -15,6 +15,7 @@ catalog:
   eslint-plugin-sonarjs: 4.2.3
   oxfmt: 0.82.0
   globals: 17.15.0
+  jiti: 2.7.0
   secretlint: 14.1.0
   '@secretlint/secretlint-rule-preset-recommend': 13.1.0
 
