@@ -5,18 +5,21 @@ import type {ConfigEnv, Plugin, ResolvedConfig, UserConfig, ViteBuilder} from 'v
 import type {PluginManifest} from './contract.js'
 import {loadBmpluginConfig} from './config-file.js'
 import {fail} from './errors.js'
+import type {DiscoveredContributions} from './manifest/discover.js'
 import {discoverContributions} from './manifest/discover.js'
 import {synthesizeManifest} from './manifest/synthesize.js'
 import {MANIFEST_FILE, serializeManifest} from './manifest/write.js'
 import {readPackageJson} from './package-json.js'
 import {writePluginArchive} from './package-archive.js'
+import {materializePackage, resourceRoots} from './resources.js'
 import type {PluginRolldownOptions} from './rolldown-options.js'
-import {pluginRolldownOptions} from './rolldown-options.js'
+import {assertNoAuthorRolldownOptions, pluginRolldownOptions} from './rolldown-options.js'
 import type {Bundle, BundleEntry, ViewBuildPlan} from './views.js'
 import {
   DEFAULT_VIEWS_ROOT,
   VIEWS_ENVIRONMENT,
   assertViewBundle,
+  hasViewEntries,
   loadViewHtml,
   planViewBuild,
   resolveViewImport,
@@ -39,6 +42,9 @@ const ENTRY_EXTENSIONS = ['.ts', '.tsx', '.jsx', '.js', '.mjs'] as const
 const SDK_PACKAGE = '@bilimusic/plugin-sdk'
 const CLIENT_ENVIRONMENT = 'client'
 const ENTRY_FILE = 'code/main.js'
+const MANIFEST_ONLY_ENTRY = 'virtual:bmplugin/manifest-only'
+const MANIFEST_ONLY_MODULE = '\0virtual:bmplugin/manifest-only'
+const MANIFEST_ONLY_INPUT = 'manifest-only'
 
 function outputDirectory(mode: string): string {
   return mode === 'development' ? 'dist/plugin/dev/build' : 'dist/plugin/production/build'
@@ -144,11 +150,12 @@ function assertPluginEnvironment(name: string): void {
   }
 }
 
-async function buildManifest(
-  root: string,
-  options: BmpluginOptions,
-  entrySourceExists: boolean
-): Promise<PluginManifest> {
+interface BuiltPlugin {
+  manifest: PluginManifest
+  contributions: DiscoveredContributions
+}
+
+async function buildManifest(root: string, options: BmpluginOptions, entrySourceExists: boolean): Promise<BuiltPlugin> {
   const config = await loadBmpluginConfig(root)
   const contributions = await discoverContributions({
     projectDir: root,
@@ -159,7 +166,13 @@ async function buildManifest(
     activation: options.activation,
     configuration: options.configuration
   })
-  return synthesizeManifest({packageJson: await readPackageJson(root), config, contributions, entrySourceExists})
+  const manifest = synthesizeManifest({
+    packageJson: await readPackageJson(root),
+    config,
+    contributions,
+    entrySourceExists
+  })
+  return {manifest, contributions}
 }
 
 function fixedConfig(
@@ -174,20 +187,42 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
   let outDir = outputDirectory('production')
   let production = true
   let manifest: PluginManifest | undefined
-  let manifestPromise: Promise<PluginManifest> | undefined
+  let contributions: DiscoveredContributions | undefined
+  let manifestPromise: Promise<BuiltPlugin> | undefined
   let manifestRoot: string | undefined
   let entrySource: string | undefined
   let codeOptions: PluginRolldownOptions | undefined
   let viewPlan: ViewBuildPlan | undefined
+  let manifestOnly = false
   let orchestrating = false
   let failed = false
 
-  function manifestFor(): Promise<PluginManifest> {
+  function manifestFor(): Promise<BuiltPlugin> {
     if (manifestPromise === undefined || manifestRoot !== root) {
       manifestRoot = root
       manifestPromise = buildManifest(root, options, entrySource !== undefined)
     }
     return manifestPromise
+  }
+
+  async function loadedManifest(): Promise<BuiltPlugin> {
+    const built = await manifestFor()
+    manifest = built.manifest
+    contributions = built.contributions
+    return built
+  }
+
+  async function finalizePackage(): Promise<void> {
+    if (manifest === undefined || contributions === undefined) {
+      fail('Cannot write package resources before buildStart')
+    }
+    await materializePackage({
+      packageDir: resolve(root, outDir),
+      manifest,
+      contributions,
+      roots: resourceRoots(root, options),
+      manifestOnly
+    })
   }
 
   function codeRolldownOptions(
@@ -198,14 +233,13 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     return codeOptions
   }
 
-  async function addViewEnvironment(
+  async function configureEnvironment(
     viewsRoot: string,
     build: NonNullable<UserConfig['build']>,
     environments: NonNullable<UserConfig['environments']>
   ): Promise<UserConfig> {
-    const resolved = await manifestFor()
-    manifest = resolved
-    const views = resolved.contributes?.views ?? []
+    const built = await loadedManifest()
+    const views = built.manifest.contributes?.views ?? []
     if (views.length > 0) {
       const plan = planViewBuild(root, viewsRoot, views)
       viewPlan = plan
@@ -214,7 +248,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         build: {
           outDir,
           emptyOutDir: false,
-          target: viewBuildTargets(resolved.platforms),
+          target: viewBuildTargets(built.manifest.platforms),
           rolldownOptions: viewRolldownOptions(plan)
         }
       }
@@ -228,6 +262,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     config(userConfig: UserConfig, environment: ConfigEnv): UserConfig | Promise<UserConfig> {
       root = resolvedProjectRoot(userConfig.root ?? process.cwd(), userConfig.resolve?.preserveSymlinks)
       if (environment.command !== 'build') return {}
+      manifestOnly = false
       production = environment.mode !== 'development'
       outDir = outputDirectory(environment.mode)
       entrySource = resolveEntry(root, options.entry)
@@ -256,8 +291,20 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         stripAuthorRolldownOptions(userConfig.build)
       }
       const viewsRoot = resolve(root, options.views ?? DEFAULT_VIEWS_ROOT)
-      if (!existsSync(viewsRoot)) return fixedConfig(build, environments)
-      return addViewEnvironment(viewsRoot, build, environments)
+      if (!hasViewEntries(viewsRoot)) {
+        if (entrySource === undefined) {
+          // Manifest-only plugin: Vite still runs a client environment, so give
+          // it an in-memory virtual entry. `write: false` keeps code/main.js out
+          // of the package; materializePackage writes manifest and resources.
+          assertNoAuthorRolldownOptions(userConfig.build)
+          manifestOnly = true
+          environments[CLIENT_ENVIRONMENT] = {
+            build: {write: false, rolldownOptions: {input: {[MANIFEST_ONLY_INPUT]: MANIFEST_ONLY_ENTRY}}}
+          }
+        }
+        return fixedConfig(build, environments)
+      }
+      return configureEnvironment(viewsRoot, build, environments)
     },
     configResolved(config: ResolvedConfig): void {
       root = config.root
@@ -269,6 +316,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
       }
     },
     resolveId(source: string, importer: string | undefined): string | null {
+      if (source === MANIFEST_ONLY_ENTRY) return MANIFEST_ONLY_MODULE
       if (viewPlan !== undefined) {
         const direct = viewPlan.byId.get(source.replaceAll('\\', '/'))
         if (direct !== undefined) return direct.id
@@ -283,6 +331,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
       return null
     },
     load(id: string): Promise<string | undefined> {
+      if (id === MANIFEST_ONLY_MODULE) return Promise.resolve('export {}\n')
       return viewPlan === undefined ? Promise.resolve(undefined) : loadViewHtml(viewPlan, id)
     },
     transform(code: string, id: string): null {
@@ -303,6 +352,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     },
     writeBundle(_options, bundle): void {
       if (manifest === undefined) fail('Cannot validate the plugin bundle before buildStart')
+      if (manifestOnly) return
       if (this.environment.name === VIEWS_ENVIRONMENT) {
         if (viewPlan === undefined) fail('Cannot validate views without a view build plan')
         assertViewBundle(bundle, viewPlan, production)
@@ -312,7 +362,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     },
     async buildStart(): Promise<void> {
       failed = false
-      manifest = await manifestFor()
+      await loadedManifest()
     },
     buildEnd(error?: Error): void {
       if (error !== undefined) failed = true
@@ -326,11 +376,14 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
       for (const environment of environments) {
         if (!environment.isBuilt) fail(`The ${environment.name} environment did not build`)
       }
+      await finalizePackage()
       if (!production || manifest === undefined) return
       await writePluginArchive(resolve(root, outDir), manifest)
     },
     async closeBundle(): Promise<void> {
-      if (orchestrating || !production || manifest === undefined || failed) return
+      if (orchestrating || manifest === undefined || failed) return
+      await finalizePackage()
+      if (!production) return
       await writePluginArchive(resolve(root, outDir), manifest)
     }
   }

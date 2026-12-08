@@ -89,7 +89,14 @@ describe('bilimusic config hook', () => {
         sourcemap: false,
         minify: true
       },
-      environments: {},
+      environments: {
+        client: {
+          build: {
+            write: false,
+            rolldownOptions: {input: {'manifest-only': 'virtual:bmplugin/manifest-only'}}
+          }
+        }
+      },
       builder: {}
     })
   })
@@ -107,6 +114,14 @@ describe('bilimusic config hook', () => {
     expect(() =>
       configHook(bilimusic())({build: {outDir: 'dist/plugin/production/build/'}}, productionEnv)
     ).not.toThrow()
+  })
+
+  it('rejects author rolldown options for a manifest-only plugin', () => {
+    for (const key of ['rolldownOptions', 'rollupOptions']) {
+      expect(() => configHook(bilimusic())({build: {[key]: {input: 'src/other.ts'}}}, productionEnv)).toThrow(
+        /no effect when the plugin has no entry/
+      )
+    }
   })
 
   it('rejects a custom base or output directory', () => {
@@ -239,7 +254,7 @@ describe('bilimusic build hooks', () => {
     await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
 
     const plugin = bilimusic()
-    configHook(plugin)({}, productionEnv)
+    configHook(plugin)({root: projectDir}, productionEnv)
     hook<[ResolvedConfig], void>(plugin.configResolved)(resolvedConfig(projectDir, 'dist/plugin/production/build'))
     await hook<[], Promise<void>>(plugin.buildStart)()
     const packageDir = join(projectDir, 'dist/plugin/production/build')

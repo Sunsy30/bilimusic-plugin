@@ -86,11 +86,8 @@ function normalizeIcons(value: unknown, label: string): Record<string, string[]>
 export function validateIconThemeDocument(value: unknown, label = 'icon theme'): IconThemeDocument {
   const theme = expectRecord(value, label)
   assertKnownKeys(theme, ['format', 'defaults', 'icons'], label)
-  const document: IconThemeDocument = {icons: {}}
-  if (theme.format !== undefined) {
-    expectEnum(theme.format, ['vector-v1'] as const, `${label}.format`)
-    document.format = 'vector-v1'
-  }
+  if (theme.format !== undefined) expectEnum(theme.format, ['vector-v1'] as const, `${label}.format`)
+  const document: IconThemeDocument = {format: 'vector-v1', icons: {}}
   if (theme.defaults !== undefined) document.defaults = normalizeDefaults(theme.defaults, `${label}.defaults`)
   document.icons = normalizeIcons(theme.icons, `${label}.icons`)
   const size = Buffer.byteLength(JSON.stringify(document), 'utf8')

@@ -62,7 +62,7 @@ describe('discoverContributions', () => {
       {
         id: 'minimal',
         title: 'Minimal',
-        document: {icons: {play: ['M0 0h1v1z']}}
+        document: {format: 'vector-v1', icons: {play: ['M0 0h1v1z']}}
       }
     ])
     expect(result.commands).toEqual([
