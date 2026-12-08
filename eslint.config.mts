@@ -33,7 +33,17 @@ const typed = ['packages/*/src/**/*.{ts,mts}', 'packages/*/test/**/*.{ts,mts}', 
 
 export default defineConfig(
   {
-    ignores: ['**/artifacts/**', '**/coverage/**', '**/dist/**', '**/node_modules/**', '**/.packed/**', '**/*.d.ts']
+    ignores: [
+      '**/artifacts/**',
+      '**/coverage/**',
+      '**/dist/**',
+      '**/node_modules/**',
+      '**/.packed/**',
+      '**/.claude/**',
+      '**/.agents/**',
+      '**/.local/**',
+      '**/*.d.ts'
+    ]
   },
   {
     // An unused disable comment means the rule was renamed, moved, or stopped
