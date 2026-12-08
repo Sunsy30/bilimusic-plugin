@@ -3,7 +3,7 @@ import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {readPluginArchive} from '@bilimusic/plugin-tools/core'
-import {build, type UserConfig} from 'vite'
+import {build, createBuilder, type UserConfig} from 'vite'
 import {afterEach, describe, expect, it} from 'vitest'
 import {bilimusic} from './index.js'
 
@@ -71,6 +71,28 @@ describe('bilimusic entry build', () => {
     expect(code).toContain('activate')
     expect(code).toContain('hello')
     expect(code).not.toContain('class PluginError')
+  })
+
+  it('archives once through the builder when the plugin has no views', async () => {
+    const root = await fixture({
+      ...base,
+      'src/main.ts': 'export const activate = (): string => "ok"\n'
+    })
+    const builder = await createBuilder({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [bilimusic()]
+    })
+    await builder.buildApp()
+
+    const archive = readPluginArchive(
+      new Uint8Array(await readFile(join(root, 'dist/plugin/production/author.entry-1.0.0.bmplugin')))
+    )
+    expect([...archive.files.keys()].sort((left, right) => left.localeCompare(right))).toEqual([
+      'code/main.js',
+      'manifest.json'
+    ])
   })
 
   it('keeps sourcemaps in development and does not archive', async () => {

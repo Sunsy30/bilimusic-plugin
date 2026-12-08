@@ -50,8 +50,9 @@ function assertFixed(options: PlainOptions, key: string, expected: unknown, path
 /**
  * Builds the rolldown options that keep the plugin entry contract intact.
  *
- * Author options that do not touch the fixed fields stay in vite.config.ts and
- * are merged by Vite; the adapter only rejects values it has to override.
+ * Author options that do not touch the fixed fields are kept in the returned
+ * options; the adapter only rejects values it has to override. The result is
+ * scoped to the `client` environment, so views never inherit it.
  */
 export function pluginRolldownOptions(
   build: BuildOptions | undefined,
@@ -68,10 +69,12 @@ export function pluginRolldownOptions(
   assertFixed(output, 'entryFileNames', 'code/main.js', OUTPUT_PATH)
   assertFixed(output, 'assetFileNames', 'assets/[name][extname]', OUTPUT_PATH)
   return {
+    ...options,
     input: {'code/main': entry},
     external,
     preserveEntrySignatures: 'strict',
     output: {
+      ...output,
       format: 'es',
       codeSplitting: false,
       entryFileNames: 'code/main.js',

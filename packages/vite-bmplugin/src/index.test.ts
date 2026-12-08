@@ -14,6 +14,8 @@ const developmentEnv: ConfigEnv = {command: 'build', mode: 'development'}
 interface HookUserConfig {
   base?: string
   build?: Record<string, unknown>
+  environments?: Record<string, {build?: Record<string, unknown>; consumer?: string}>
+  builder?: Record<string, unknown>
 }
 
 function hook<Args extends unknown[], Result>(value: unknown): (...args: Args) => Result {
@@ -25,6 +27,11 @@ function hook<Args extends unknown[], Result>(value: unknown): (...args: Args) =
 
 function configHook(plugin: Plugin): (userConfig: Record<string, unknown>, env: ConfigEnv) => HookUserConfig {
   return hook<[Record<string, unknown>, ConfigEnv], HookUserConfig>(plugin.config)
+}
+
+async function viewConfigHook(plugin: Plugin, userConfig: Record<string, unknown>): Promise<HookUserConfig> {
+  const handler = hook<[Record<string, unknown>, ConfigEnv], HookUserConfig | Promise<HookUserConfig>>(plugin.config)
+  return handler(userConfig, productionEnv)
 }
 
 function resolvedConfig(root: string, outDir: string, base = './'): ResolvedConfig {
@@ -39,7 +46,10 @@ async function write(root: string, relativePath: string, content: string): Promi
 
 function emitManifest(plugin: Plugin): {fileName?: string; source?: string} {
   const emitted: {fileName?: string; source?: string}[] = []
-  const context = {emitFile: (file: {fileName?: string; source?: string}) => emitted.push(file)}
+  const context = {
+    emitFile: (file: {fileName?: string; source?: string}) => emitted.push(file),
+    environment: {name: 'client'}
+  }
   const generateBundle = hook<[unknown, Record<string, unknown>], void>(plugin.generateBundle)
   Reflect.apply(generateBundle, context, [{}, {}])
   const asset = emitted[0]
@@ -70,6 +80,7 @@ describe('bilimusic config hook', () => {
         sourcemap: false,
         minify: true
       },
+      environments: {},
       builder: {}
     })
   })
@@ -101,10 +112,11 @@ describe('bilimusic config hook', () => {
         {root: projectDir, build: {[key]: {output: {banner: '/* author */'}}}},
         productionEnv
       )
-      expect(result.build?.rolldownOptions).toMatchObject({
+      expect(result.environments?.client?.build?.rolldownOptions).toMatchObject({
         input: {'code/main': join(projectDir, 'src/main.ts')},
         preserveEntrySignatures: 'strict'
       })
+      expect(result.build?.rolldownOptions).toBeUndefined()
     }
   })
 
@@ -144,6 +156,39 @@ describe('bilimusic config hook', () => {
     expect(() => configHook(bilimusic())({root: projectDir, build: {rolldownOptions}}, productionEnv)).toThrow(
       /single object/
     )
+  })
+  it('moves author rolldown options into the client environment', async () => {
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+    const userConfig = {root: projectDir, build: {rolldownOptions: {output: {banner: 'console.log("x")'}}}}
+    const result = configHook(bilimusic())(userConfig, productionEnv)
+    expect(result.environments?.client?.build?.rolldownOptions).toMatchObject({
+      input: {'code/main': join(projectDir, 'src/main.ts')},
+      preserveEntrySignatures: 'strict'
+    })
+    expect(result.build?.rolldownOptions).toBeUndefined()
+    expect(userConfig.build.rolldownOptions).toBeUndefined()
+  })
+
+  it('configures the views environment from the manifest platforms', async () => {
+    await write(projectDir, 'package.json', '{"name": "author.views", "version": "1.0.0", "type": "module"}\n')
+    await write(
+      projectDir,
+      'bmplugin.config.ts',
+      "export default {manifest: {id: 'author.views', platforms: ['windows', 'macos']}}\n"
+    )
+    await write(projectDir, 'src/main.ts', 'export const activate = (): string => "ok"\n')
+    await write(projectDir, 'src/views/home/view.config.ts', "export default {kind: 'view', title: 'Home'}\n")
+    await write(projectDir, 'src/views/home/index.html', '<!doctype html><title>Home</title>\n')
+
+    const result = await viewConfigHook(bilimusic(), {root: projectDir})
+    expect(result.environments?.views?.consumer).toBe('client')
+    expect(result.environments?.views?.build).toMatchObject({
+      emptyOutDir: false,
+      target: ['chrome105', 'safari15']
+    })
+    const viewOptions = result.environments?.views?.build?.rolldownOptions as Record<string, unknown> | undefined
+    expect(viewOptions?.input).toEqual([join(projectDir, 'views/home/index.html')])
+    expect(viewOptions?.external).toBeUndefined()
   })
 })
 

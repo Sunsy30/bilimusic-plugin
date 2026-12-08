@@ -27,6 +27,14 @@ export async function collectPackageFiles(directory: string): Promise<Map<string
   return files
 }
 
+/** Every entry the manifest promises must exist in the package directory. */
+export function assertPackageLayout(files: ReadonlyMap<string, Uint8Array>, manifest: PluginManifest): void {
+  if (manifest.entry !== null && !files.has(manifest.entry)) fail(`Missing plugin entry: ${manifest.entry}`)
+  for (const view of manifest.contributes?.views ?? []) {
+    if (!files.has(view.entry)) fail(`Missing view entry: ${view.entry}`)
+  }
+}
+
 /**
  * Build the deterministic `.bmplugin` next to the package directory.
  *
@@ -37,6 +45,7 @@ export async function writePluginArchive(packageDir: string, manifest: PluginMan
   const directory = resolve(packageDir)
   const files = await collectPackageFiles(directory)
   if (!files.has(MANIFEST_FILE)) fail(`Missing ${MANIFEST_FILE} in ${directory}`)
+  assertPackageLayout(files, manifest)
   const bytes = buildPluginArchive(files)
   const output = dirname(directory)
   const archive = join(output, `${manifest.id}-${manifest.version}.bmplugin`)
