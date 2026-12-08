@@ -1,3 +1,4 @@
+import {realpathSync} from 'node:fs'
 import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
@@ -57,6 +58,14 @@ function emitManifest(plugin: Plugin): {fileName?: string; source?: string} {
   return asset
 }
 
+function canonical(path: string): string {
+  try {
+    return realpathSync.native(path)
+  } catch {
+    return path
+  }
+}
+
 let projectDir: string
 
 beforeEach(async () => {
@@ -113,7 +122,7 @@ describe('bilimusic config hook', () => {
         productionEnv
       )
       expect(result.environments?.client?.build?.rolldownOptions).toMatchObject({
-        input: {'code/main': join(projectDir, 'src/main.ts')},
+        input: {'code/main': join(canonical(projectDir), 'src/main.ts')},
         preserveEntrySignatures: 'strict'
       })
       expect(result.build?.rolldownOptions).toBeUndefined()
@@ -162,7 +171,7 @@ describe('bilimusic config hook', () => {
     const userConfig = {root: projectDir, build: {rolldownOptions: {output: {banner: 'console.log("x")'}}}}
     const result = configHook(bilimusic())(userConfig, productionEnv)
     expect(result.environments?.client?.build?.rolldownOptions).toMatchObject({
-      input: {'code/main': join(projectDir, 'src/main.ts')},
+      input: {'code/main': join(canonical(projectDir), 'src/main.ts')},
       preserveEntrySignatures: 'strict'
     })
     expect(result.build?.rolldownOptions).toBeUndefined()
@@ -187,7 +196,7 @@ describe('bilimusic config hook', () => {
       target: ['chrome105', 'safari15']
     })
     const viewOptions = result.environments?.views?.build?.rolldownOptions as Record<string, unknown> | undefined
-    expect(viewOptions?.input).toEqual([join(projectDir, 'views/home/index.html')])
+    expect(viewOptions?.input).toEqual([join(canonical(projectDir), 'views/home/index.html')])
     expect(viewOptions?.external).toBeUndefined()
   })
 })
