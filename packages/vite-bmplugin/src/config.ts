@@ -1,3 +1,4 @@
+import type {PermissionName} from '@bilimusic/plugin-sdk/permissions'
 import type {
   ActivationEvent,
   CommandContribution,
@@ -33,7 +34,13 @@ import {
 
 export type PluginCategory = 'recommendation' | 'hot-search' | 'theme' | 'tool' | 'provider'
 
-const pluginCategories: readonly PluginCategory[] = ['recommendation', 'hot-search', 'theme', 'tool', 'provider']
+export const PLUGIN_CATEGORIES: readonly PluginCategory[] = [
+  'recommendation',
+  'hot-search',
+  'theme',
+  'tool',
+  'provider'
+]
 
 export interface ContributesConfig {
   commands?: readonly CommandContribution[]
@@ -53,7 +60,7 @@ export interface ManifestConfig {
   hostApiVersion?: 1 | 2
   minAppVersion?: string
   minWebView?: Partial<Record<Platform, string>>
-  permissions?: readonly (string | PermissionRequest)[]
+  permissions?: readonly (PermissionName | PermissionRequest)[]
   providers?: readonly ProviderDeclaration[]
   contributes?: ContributesConfig
   version?: never
@@ -72,12 +79,41 @@ export interface DependencyEntry {
 
 export type DependencyValue = string | DependencyEntry
 
+/**
+ * Marketplace metadata. Inference happens in `vite-bmplugin publish`, never in
+ * `vite build`; omitted fields resolve as config value -> package.json -> error
+ * (keywords become [] when absent). Resolved values still follow registry rules.
+ */
 export interface MarketplaceMetadata {
+  /** Display name. Defaults to package.json.name; both missing is a publish error. Max 120 chars; @scope/name is allowed. */
   name?: string
+  /** Marketplace description. Defaults to package.json.description; both missing is a publish error. Max 1000 chars. */
   description?: string
-  category?: PluginCategory
+  /**
+   * Category: recommendation / hot-search / theme / tool / provider.
+   * package.json has no equivalent, so it is required; missing is a publish error.
+   */
+  category: PluginCategory
+  /**
+   * Keywords. Defaults to package.json.keywords; both missing resolves to [].
+   * At most 20 entries, each at most 80 chars.
+   */
   keywords?: readonly string[]
+  /**
+   * Source repository. Defaults to package.json.repository (string or repository.url):
+   * git+, ssh://, git://, git@host:owner/repo.git and github:/gitlab:/bitbucket: shorthands
+   * normalize to https; remove #fragment first, then a trailing / and .git. Only github.com
+   * supports repository.directory, appended as /tree/HEAD/<directory> with each segment
+   * URL-encoded and a leading ./ removed; other hosts with a directory are a publish error.
+   * Missing in both places is a publish error. The result must pass validateHttps (<=400 bytes).
+   */
   repository?: string
+  /**
+   * Support / issue URL. Defaults to package.json.bugs.url (or string bugs), then homepage;
+   * both normalize before comparing with repository, and an equal value is not a source.
+   * Still missing is a publish error. package.json.bugs that fails normalization is an error,
+   * never a silent fallback. The result must pass validateHttps (<=400 bytes).
+   */
   supportUrl?: string
 }
 
@@ -95,7 +131,7 @@ export interface BmpluginConfig {
   manifest: ManifestConfig
   dependencies?: Readonly<Record<string, DependencyValue>>
   fallbackPaths?: readonly string[]
-  marketplace?: MarketplaceMetadata
+  marketplace?: Partial<MarketplaceMetadata>
   publish?: PublishConfig
 }
 
@@ -354,21 +390,28 @@ function normalizeFallbackPaths(value: unknown, label = 'fallbackPaths'): string
   return paths
 }
 
-function normalizeMarketplace(value: unknown, label = 'marketplace'): MarketplaceMetadata {
+function normalizeKeywords(value: unknown, label: string): string[] {
+  return expectArray(value, label).map((item, index) => expectString(item, `${label}[${index}]`, 80))
+}
+
+function normalizeMarketplace(value: unknown, label = 'marketplace'): Partial<MarketplaceMetadata> {
   const marketplace = expectRecord(value, label)
   assertKnownKeys(marketplace, ['name', 'description', 'category', 'keywords', 'repository', 'supportUrl'], label)
-  const normalized: MarketplaceMetadata = {}
+  const normalized: Partial<MarketplaceMetadata> = {}
+  if (marketplace.category !== undefined)
+    normalized.category = expectEnum(marketplace.category, PLUGIN_CATEGORIES, `${label}.category`)
   if (marketplace.name !== undefined) normalized.name = expectString(marketplace.name, `${label}.name`, 120)
   if (marketplace.description !== undefined)
-    normalized.description = expectString(marketplace.description, `${label}.description`, 4096)
-  if (marketplace.category !== undefined)
-    normalized.category = expectEnum(marketplace.category, pluginCategories, `${label}.category`)
-  if (marketplace.keywords !== undefined)
-    normalized.keywords = expectStringArray(marketplace.keywords, `${label}.keywords`, 64)
+    normalized.description = expectString(marketplace.description, `${label}.description`, 1000)
+  if (marketplace.keywords !== undefined) {
+    const keywords = normalizeKeywords(marketplace.keywords, `${label}.keywords`)
+    if (keywords.length > 20) fail(`${label}.keywords supports at most 20 entries`)
+    normalized.keywords = keywords
+  }
   if (marketplace.repository !== undefined)
-    normalized.repository = expectString(marketplace.repository, `${label}.repository`, 512)
+    normalized.repository = expectString(marketplace.repository, `${label}.repository`, 400)
   if (marketplace.supportUrl !== undefined)
-    normalized.supportUrl = expectString(marketplace.supportUrl, `${label}.supportUrl`, 512)
+    normalized.supportUrl = expectString(marketplace.supportUrl, `${label}.supportUrl`, 400)
   return normalized
 }
 
@@ -419,7 +462,9 @@ export function normalizeBmpluginConfig(value: unknown, label = 'bmplugin config
   return deepFreeze(normalized)
 }
 
-export function defineBmpluginConfig<const Config extends BmpluginConfig>(config: Config): Readonly<Config> {
+export function defineBmpluginConfig<const Config extends BmpluginConfig & {marketplace: MarketplaceMetadata}>(
+  config: Config
+): Readonly<Config> {
   if (!isRecord(config)) fail('bmplugin config must be an object')
   normalizeBmpluginConfig(config)
   return deepFreeze(config)

@@ -1,13 +1,13 @@
 import {existsSync} from 'node:fs'
-import {readFile} from 'node:fs/promises'
-import {join, normalize, resolve, sep} from 'node:path'
+import {normalize, resolve, sep} from 'node:path'
 import type {ConfigEnv, Plugin, ResolvedConfig, UserConfig} from 'vite'
 import type {PluginManifest} from './contract.js'
 import {loadBmpluginConfig} from './config-file.js'
-import {BmpluginError, fail} from './errors.js'
+import {fail} from './errors.js'
 import {discoverContributions} from './manifest/discover.js'
 import {synthesizeManifest} from './manifest/synthesize.js'
 import {writeManifest} from './manifest/write.js'
+import {readPackageJson} from './package-json.js'
 
 export interface BmpluginOptions {
   entry?: string | false
@@ -28,21 +28,6 @@ function outputDirectory(mode: string): string {
 function normalizedPath(path: string): string {
   const normalized = normalize(path).split(sep).join('/')
   return normalized.endsWith('/') ? normalized.slice(0, -1) : normalized
-}
-
-async function readPackageJson(root: string): Promise<unknown> {
-  const file = join(root, 'package.json')
-  let text: string
-  try {
-    text = await readFile(file, 'utf8')
-  } catch (error) {
-    throw new BmpluginError(`Missing package.json in ${root}`, {cause: error})
-  }
-  try {
-    return JSON.parse(text) as unknown
-  } catch (error) {
-    throw new BmpluginError(`Invalid JSON in ${file}`, {cause: error})
-  }
 }
 
 async function buildManifest(root: string, options: BmpluginOptions): Promise<PluginManifest> {
