@@ -8,6 +8,7 @@ import {discoverContributions} from './manifest/discover.js'
 import {synthesizeManifest} from './manifest/synthesize.js'
 import {writeManifest} from './manifest/write.js'
 import {readPackageJson} from './package-json.js'
+import {writePluginArchive} from './package-archive.js'
 
 export interface BmpluginOptions {
   entry?: string | false
@@ -52,6 +53,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
   let root = process.cwd()
   let outDir = outputDirectory('production')
   let production = true
+  let manifest: PluginManifest | undefined
 
   return {
     name: 'bilimusic',
@@ -90,15 +92,12 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
       }
     },
     async buildStart(): Promise<void> {
-      const manifest = await buildManifest(root, options)
+      manifest = await buildManifest(root, options)
       await writeManifest(resolve(root, outDir), manifest)
     },
-    closeBundle(): void {
-      if (production) {
-        this.warn(
-          'BiliMusic archive generation is not wired yet; the package directory was written without a .bmplugin archive'
-        )
-      }
+    async closeBundle(): Promise<void> {
+      if (!production || manifest === undefined) return
+      await writePluginArchive(resolve(root, outDir), manifest)
     }
   }
 }

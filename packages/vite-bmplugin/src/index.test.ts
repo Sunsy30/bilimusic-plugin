@@ -1,10 +1,12 @@
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
+import {buildPluginArchive, readPluginArchive} from '@bilimusic/plugin-tools/core'
 import type {ConfigEnv, Plugin, ResolvedConfig} from 'vite'
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it} from 'vitest'
 import {PACKAGE_FORMAT} from './contract.js'
 import {bilimusic} from './index.js'
+import {collectPackageFiles} from './package-archive.js'
 
 const productionEnv: ConfigEnv = {command: 'build', mode: 'production'}
 const developmentEnv: ConfigEnv = {command: 'build', mode: 'development'}
@@ -114,11 +116,43 @@ describe('bilimusic build hooks', () => {
     })
   })
 
-  it('warns that archive generation is still pending', () => {
+  it('writes a deterministic archive next to the package directory', async () => {
+    await write(projectDir, 'package.json', '{"name": "not-a-plugin", "version": "1.0.0", "type": "module"}\n')
+    await write(projectDir, 'bmplugin.config.ts', "export default {manifest: {id: 'author.integration'}}\n")
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+
     const plugin = bilimusic()
     configHook(plugin)({}, productionEnv)
-    const warn = vi.fn()
-    Reflect.apply(hook<[], void>(plugin.closeBundle), {warn}, [])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('archive generation is not wired yet'))
+    hook<[ResolvedConfig], void>(plugin.configResolved)(resolvedConfig(projectDir, 'dist/plugin/production/build'))
+    await hook<[], Promise<void>>(plugin.buildStart)()
+    const packageDir = join(projectDir, 'dist/plugin/production/build')
+    await write(projectDir, 'dist/plugin/production/build/code/main.js', 'export function activate() {}\n')
+
+    await hook<[], Promise<void>>(plugin.closeBundle)()
+
+    const archivePath = join(projectDir, 'dist/plugin/production/author.integration-1.0.0.bmplugin')
+    const bytes = new Uint8Array(await readFile(archivePath))
+    const expected = buildPluginArchive(await collectPackageFiles(packageDir))
+    expect(Buffer.from(bytes).equals(Buffer.from(expected))).toBe(true)
+    const archive = readPluginArchive(bytes)
+    const manifest = JSON.parse(await readFile(join(packageDir, 'manifest.json'), 'utf8')) as Record<string, unknown>
+    expect(archive.manifest).toEqual(manifest)
+    expect([...archive.files.keys()].sort((left, right) => left.localeCompare(right))).toEqual([
+      'code/main.js',
+      'manifest.json'
+    ])
+  })
+
+  it('does not write an archive in development', async () => {
+    await write(projectDir, 'package.json', '{"name": "author.integration", "version": "1.0.0", "type": "module"}\n')
+    await write(projectDir, 'bmplugin.config.ts', "export default {manifest: {id: 'author.integration'}}\n")
+
+    const plugin = bilimusic()
+    configHook(plugin)({}, developmentEnv)
+    hook<[ResolvedConfig], void>(plugin.configResolved)(resolvedConfig(projectDir, 'dist/plugin/dev/build'))
+    await hook<[], Promise<void>>(plugin.buildStart)()
+    await hook<[], Promise<void>>(plugin.closeBundle)()
+
+    await expect(readdir(join(projectDir, 'dist/plugin/dev'))).resolves.toEqual(['build'])
   })
 })
