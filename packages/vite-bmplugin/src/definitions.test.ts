@@ -38,7 +38,7 @@ describe('defineTheme', () => {
 describe('defineIconTheme', () => {
   it('returns a frozen icon theme definition', () => {
     const theme = defineIconTheme({title: 'Minimal', icons: {play: ['M0 0h1v1z']}})
-    expect(theme).toEqual({kind: 'icon-theme', title: 'Minimal', icons: {play: ['M0 0h1v1z']}})
+    expect(theme).toEqual({kind: 'icon-theme', title: 'Minimal', format: 'vector-v1', icons: {play: ['M0 0h1v1z']}})
     expect(Object.isFrozen(theme)).toBe(true)
   })
 

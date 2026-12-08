@@ -173,7 +173,16 @@ describe('bilimusic entry build', () => {
     expect(code).not.toContain('"saxes"')
   })
 
-  it.todo('builds a manifest-only plugin when the plugin has no executable entry')
+  it('builds a manifest-only plugin when the plugin has no executable entry', async () => {
+    const root = await fixture({...base})
+    await runBuild(root)
+
+    const archive = readPluginArchive(
+      new Uint8Array(await readFile(join(root, 'dist/plugin/production/author.entry-1.0.0.bmplugin')))
+    )
+    expect([...archive.files.keys()]).toEqual(['manifest.json'])
+    expect(archive.manifest.entry).toBeNull()
+  })
 
   it('rejects Node built-ins', async () => {
     const root = await fixture({

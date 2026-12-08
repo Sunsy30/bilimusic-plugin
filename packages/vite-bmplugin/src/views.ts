@@ -1,4 +1,4 @@
-import {existsSync, statSync} from 'node:fs'
+import {existsSync, readdirSync, statSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
 import {dirname, join, resolve} from 'node:path'
 import type {Platform, ViewContribution} from './contract.js'
@@ -8,6 +8,24 @@ import type {PluginRolldownOptions} from './rolldown-options.js'
 
 export const DEFAULT_VIEWS_ROOT = 'src/views'
 export const VIEWS_ENVIRONMENT = 'views'
+
+/**
+ * Mirrors discovery's recursion so the config hook can decide whether a
+ * manifest-only build is needed without loading the bmplugin config.
+ */
+export function hasViewEntries(viewsRoot: string): boolean {
+  if (!existsSync(viewsRoot)) return false
+  const entries = readdirSync(viewsRoot, {withFileTypes: true})
+  if (entries.some(entry => entry.isFile() && entry.name === 'view.config.ts')) return true
+  return entries.some(
+    entry =>
+      entry.isDirectory() &&
+      !entry.name.startsWith('.') &&
+      !entry.name.startsWith('_') &&
+      entry.name !== 'node_modules' &&
+      hasViewEntries(join(viewsRoot, entry.name))
+  )
+}
 
 const MODULE_EXTENSIONS = ['.ts', '.tsx', '.jsx', '.js', '.mjs'] as const
 

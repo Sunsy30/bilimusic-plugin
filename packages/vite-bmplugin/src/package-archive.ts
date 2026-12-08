@@ -27,11 +27,43 @@ export async function collectPackageFiles(directory: string): Promise<Map<string
   return files
 }
 
+const PACKAGE_DIRECTORIES = new Set(['assets', 'code', 'icons', 'themes', 'views'])
+const PACKAGE_ENTRY = 'code/main.js'
+
+function packageRoot(path: string): string {
+  const separator = path.indexOf('/')
+  return separator === -1 ? '' : path.slice(0, separator)
+}
+
+/** The archive allows only manifest.json and the five resource directories. */
+function assertPackagePaths(files: ReadonlyMap<string, Uint8Array>): void {
+  for (const path of files.keys()) {
+    if (path === MANIFEST_FILE) continue
+    if (!PACKAGE_DIRECTORIES.has(packageRoot(path))) fail(`Unexpected package path: ${path}`)
+  }
+}
+
+function assertManifestEntry(files: ReadonlyMap<string, Uint8Array>, manifest: PluginManifest): void {
+  if (manifest.entry === null) {
+    if (files.has(PACKAGE_ENTRY)) fail(`${PACKAGE_ENTRY} was written but manifest.entry is null`)
+    return
+  }
+  if (manifest.entry !== PACKAGE_ENTRY) fail(`manifest.entry must be ${PACKAGE_ENTRY}: ${manifest.entry}`)
+  if (!files.has(PACKAGE_ENTRY)) fail(`Missing plugin entry: ${PACKAGE_ENTRY}`)
+}
+
 /** Every entry the manifest promises must exist in the package directory. */
 export function assertPackageLayout(files: ReadonlyMap<string, Uint8Array>, manifest: PluginManifest): void {
-  if (manifest.entry !== null && !files.has(manifest.entry)) fail(`Missing plugin entry: ${manifest.entry}`)
+  assertPackagePaths(files)
+  assertManifestEntry(files, manifest)
   for (const view of manifest.contributes?.views ?? []) {
     if (!files.has(view.entry)) fail(`Missing view entry: ${view.entry}`)
+  }
+  for (const theme of manifest.contributes?.themes ?? []) {
+    if (!files.has(theme.entry)) fail(`Missing theme entry: ${theme.entry}`)
+  }
+  for (const theme of manifest.contributes?.iconThemes ?? []) {
+    if (!files.has(theme.entry)) fail(`Missing icon theme entry: ${theme.entry}`)
   }
 }
 

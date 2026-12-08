@@ -113,6 +113,23 @@ describe('bilimusic views build', () => {
     expect([...archive.files.keys()]).toContain('views/home/index.html')
   })
 
+  it('copies static view resources but not view sources or legal files', async () => {
+    const root = await fixture({
+      ...base,
+      'src/views/home/data.json': '{"value": 1}\n',
+      'src/views/home/note.txt': 'note\n',
+      'src/views/home/LICENSE.txt': 'view license\n'
+    })
+    await runBuild(root)
+
+    const files = (await archiveFor(root)).files
+    expect([...files.keys()]).toContain('views/home/data.json')
+    expect([...files.keys()]).toContain('views/home/note.txt')
+    expect([...files.keys()]).not.toContain('views/home/main.ts')
+    expect([...files.keys()]).not.toContain('views/home/view.config.ts')
+    expect([...files.keys()]).not.toContain('views/home/LICENSE.txt')
+  })
+
   it('builds nested views and dedupes platform targets', async () => {
     const root = await fixture({
       ...base,

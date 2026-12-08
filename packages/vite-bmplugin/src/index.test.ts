@@ -89,7 +89,14 @@ describe('bilimusic config hook', () => {
         sourcemap: false,
         minify: true
       },
-      environments: {},
+      environments: {
+        client: {
+          build: {
+            write: false,
+            rolldownOptions: {input: {'manifest-only': 'virtual:bmplugin/manifest-only'}}
+          }
+        }
+      },
       builder: {}
     })
   })
@@ -239,7 +246,7 @@ describe('bilimusic build hooks', () => {
     await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
 
     const plugin = bilimusic()
-    configHook(plugin)({}, productionEnv)
+    configHook(plugin)({root: projectDir}, productionEnv)
     hook<[ResolvedConfig], void>(plugin.configResolved)(resolvedConfig(projectDir, 'dist/plugin/production/build'))
     await hook<[], Promise<void>>(plugin.buildStart)()
     const packageDir = join(projectDir, 'dist/plugin/production/build')
