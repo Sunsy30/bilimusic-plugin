@@ -59,7 +59,8 @@ describe('bilimusic config hook', () => {
         target: 'es2022',
         sourcemap: false,
         minify: true
-      }
+      },
+      builder: {}
     })
   })
 
@@ -81,6 +82,58 @@ describe('bilimusic config hook', () => {
   it('rejects a custom base or output directory', () => {
     expect(() => configHook(bilimusic())({base: '/app/'}, productionEnv)).toThrow(/fixes base to '\.\/'/)
     expect(() => configHook(bilimusic())({build: {outDir: 'dist'}}, productionEnv)).toThrow(/fixes build.outDir/)
+  })
+
+  it('reads author options from either rolldownOptions or the deprecated rollupOptions alias', async () => {
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+    for (const key of ['rolldownOptions', 'rollupOptions']) {
+      const result = configHook(bilimusic())(
+        {root: projectDir, build: {[key]: {output: {banner: '/* author */'}}}},
+        productionEnv
+      )
+      expect(result.build?.rolldownOptions).toMatchObject({
+        input: {'code/main': join(projectDir, 'src/main.ts')},
+        preserveEntrySignatures: 'strict'
+      })
+    }
+  })
+
+  it('rejects author options when both rolldownOptions and rollupOptions are set', async () => {
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+    const build = {rolldownOptions: {output: {banner: 'a'}}, rollupOptions: {output: {banner: 'b'}}}
+    expect(() => configHook(bilimusic())({root: projectDir, build}, productionEnv)).toThrow(/not both/)
+  })
+
+  it('rejects author values for the fields the adapter fixes', async () => {
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+    const authored = [
+      {input: 'src/other.ts'},
+      {external: ['lodash']},
+      {preserveEntrySignatures: false},
+      {output: {format: 'cjs'}},
+      {output: {codeSplitting: true}},
+      {output: {entryFileNames: '[name].js'}},
+      {output: {assetFileNames: 'static/[name][extname]'}}
+    ]
+    for (const rolldownOptions of authored) {
+      expect(() => configHook(bilimusic())({root: projectDir, build: {rolldownOptions}}, productionEnv)).toThrow(
+        /is fixed by bilimusic/
+      )
+    }
+  })
+
+  it('accepts author values that already match the fixed fields', async () => {
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+    const rolldownOptions = {preserveEntrySignatures: 'strict', output: {format: 'es', codeSplitting: false}}
+    expect(() => configHook(bilimusic())({root: projectDir, build: {rolldownOptions}}, productionEnv)).not.toThrow()
+  })
+
+  it('rejects an author output array because a plugin ships one bundle', async () => {
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+    const rolldownOptions = {output: [{format: 'es'}]}
+    expect(() => configHook(bilimusic())({root: projectDir, build: {rolldownOptions}}, productionEnv)).toThrow(
+      /single object/
+    )
   })
 })
 
