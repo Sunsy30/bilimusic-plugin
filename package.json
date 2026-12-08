@@ -29,7 +29,7 @@
     "typecheck": "node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.json && node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.scripts.json",
     "test": "vitest run --project unit --project contract",
     "e2e": "vitest run --project e2e",
-    "cpd": "jscpd scripts packages e2e types /*.ts /*.mts",
+    "cpd": "jscpd .",
     "lint": "node scripts/dev/eslint-warning-budget.ts",
     "lint:fix": "eslint . --fix",
     "format": "oxfmt .",
