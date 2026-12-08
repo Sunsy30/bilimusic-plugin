@@ -68,6 +68,62 @@ describe('synthesizeManifest', () => {
     expect(manifest.contributes?.commands).toEqual([{id: 'play', title: 'Play'}])
   })
 
+  it('resolves slot commands against discovered commands', () => {
+    const manifest = synthesize(
+      {
+        contributes: {
+          slots: [{id: 'top', title: 'Top', placement: 'explore.cards', template: 'card', command: 'play'}]
+        }
+      },
+      {commands: [{id: 'play', manifest: {id: 'play', title: 'Play'}}]}
+    )
+
+    expect(manifest.contributes?.slots).toEqual([
+      {id: 'top', title: 'Top', placement: 'explore.cards', template: 'card', command: 'play'}
+    ])
+    expect(manifest.contributes?.commands).toEqual([{id: 'play', title: 'Play'}])
+  })
+
+  it('resolves slot commands against explicit commands', () => {
+    const manifest = synthesize({
+      contributes: {
+        commands: [{id: 'play', title: 'Play'}],
+        slots: [
+          {id: 'top', title: 'Top', placement: 'explore.rankings', template: 'rankedList', command: 'play'},
+          {id: 'fresh', title: 'Fresh', placement: 'explore.cards', template: 'card', command: 'play'}
+        ]
+      }
+    })
+
+    expect(manifest.contributes?.slots).toEqual([
+      {id: 'top', title: 'Top', placement: 'explore.rankings', template: 'rankedList', command: 'play'},
+      {id: 'fresh', title: 'Fresh', placement: 'explore.cards', template: 'card', command: 'play'}
+    ])
+  })
+
+  it('rejects a slot command that is not contributed', () => {
+    expect(() =>
+      synthesize({
+        contributes: {
+          slots: [{id: 'top', title: 'Top', placement: 'explore.cards', template: 'card', command: 'play'}]
+        }
+      })
+    ).toThrow(/contributes\.slots\[0\]\.command must reference a command of this plugin: play/)
+  })
+
+  it('rejects duplicate slot ids', () => {
+    expect(() =>
+      synthesize({
+        contributes: {
+          slots: [
+            {id: 'top', title: 'Top', placement: 'explore.cards', template: 'card'},
+            {id: 'top', title: 'Again', placement: 'explore.rankings', template: 'rankedList'}
+          ]
+        }
+      })
+    ).toThrow(/contributes\.slots\[1\]\.id duplicates contributes\.slots\[0\]\.id: top/)
+  })
+
   it('targets every platform for a pure theme plugin', () => {
     const manifest = synthesize({}, {themes: [{id: 'ocean', title: 'Ocean', document: {}}]}, {entrySourceExists: false})
 

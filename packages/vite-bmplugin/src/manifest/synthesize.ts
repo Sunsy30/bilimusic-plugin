@@ -141,6 +141,26 @@ function defaultPlatforms(
   return [...DESKTOP_PLATFORMS]
 }
 
+/**
+ * Slots are metadata: the host renders them from the command set this plugin
+ * ships. A slot whose command is missing from the merged contributions would
+ * build successfully and then fail when the host installs the package.
+ */
+function assertSlots(slots: readonly SlotContribution[], commands: readonly CommandContribution[]): void {
+  const commandIds = new Set(commands.map(command => command.id))
+  const slotIndexes = new Map<string, number>()
+  for (const [index, slot] of slots.entries()) {
+    const duplicate = slotIndexes.get(slot.id)
+    if (duplicate !== undefined) {
+      fail(`contributes.slots[${index}].id duplicates contributes.slots[${duplicate}].id: ${slot.id}`)
+    }
+    slotIndexes.set(slot.id, index)
+    if (slot.command !== undefined && !commandIds.has(slot.command)) {
+      fail(`contributes.slots[${index}].command must reference a command of this plugin: ${slot.command}`)
+    }
+  }
+}
+
 function buildContributes(
   config: BmpluginConfig,
   contributions: DiscoveredContributions,
@@ -173,6 +193,7 @@ function buildContributes(
   )
   const slots: SlotContribution[] = explicit?.slots === undefined ? [] : [...explicit.slots]
   if (slots.length > LIMITS.slots) fail(`contributes.slots supports at most ${LIMITS.slots} entries`)
+  assertSlots(slots, commands)
   const settings: SettingContribution[] = explicit?.settings === undefined ? [] : [...explicit.settings]
   const configuration = mergeConfiguration(contributions.configuration, explicit?.configuration)
   const activationEvents = mergeActivationEvents(contributions.activationEvents, explicit?.activationEvents)
