@@ -97,6 +97,14 @@ export default defineConfig(
     }
   },
   {
+    // This package is build tooling: it reads and writes the author's project
+    // paths, so the filename is data rather than an injection source.
+    files: ['packages/vite-bmplugin/src/**/*.ts'],
+    rules: {
+      'security/detect-non-literal-fs-filename': 'off'
+    }
+  },
+  {
     // Test fixtures and build scripts read paths and launch tools by design.
     files: ['**/*.test.{ts,mts,mjs}', 'e2e/**/*.{ts,mts}', 'scripts/**/*.ts'],
     rules: {
