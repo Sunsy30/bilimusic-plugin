@@ -37,6 +37,16 @@ async function write(root: string, relativePath: string, content: string): Promi
   await writeFile(file, content, 'utf8')
 }
 
+function emitManifest(plugin: Plugin): {fileName?: string; source?: string} {
+  const emitted: {fileName?: string; source?: string}[] = []
+  const context = {emitFile: (file: {fileName?: string; source?: string}) => emitted.push(file)}
+  const generateBundle = hook<[unknown, Record<string, unknown>], void>(plugin.generateBundle)
+  Reflect.apply(generateBundle, context, [{}, {}])
+  const asset = emitted[0]
+  if (asset === undefined) throw new Error('expected manifest.json to be emitted')
+  return asset
+}
+
 let projectDir: string
 
 beforeEach(async () => {
@@ -59,7 +69,8 @@ describe('bilimusic config hook', () => {
         target: 'es2022',
         sourcemap: false,
         minify: true
-      }
+      },
+      builder: {}
     })
   })
 
@@ -82,10 +93,62 @@ describe('bilimusic config hook', () => {
     expect(() => configHook(bilimusic())({base: '/app/'}, productionEnv)).toThrow(/fixes base to '\.\/'/)
     expect(() => configHook(bilimusic())({build: {outDir: 'dist'}}, productionEnv)).toThrow(/fixes build.outDir/)
   })
+
+  it('reads author options from either rolldownOptions or the deprecated rollupOptions alias', async () => {
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+    for (const key of ['rolldownOptions', 'rollupOptions']) {
+      const result = configHook(bilimusic())(
+        {root: projectDir, build: {[key]: {output: {banner: '/* author */'}}}},
+        productionEnv
+      )
+      expect(result.build?.rolldownOptions).toMatchObject({
+        input: {'code/main': join(projectDir, 'src/main.ts')},
+        preserveEntrySignatures: 'strict'
+      })
+    }
+  })
+
+  it('rejects author options when both rolldownOptions and rollupOptions are set', async () => {
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+    const build = {rolldownOptions: {output: {banner: 'a'}}, rollupOptions: {output: {banner: 'b'}}}
+    expect(() => configHook(bilimusic())({root: projectDir, build}, productionEnv)).toThrow(/not both/)
+  })
+
+  it('rejects author values for the fields the adapter fixes', async () => {
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+    const authored = [
+      {input: 'src/other.ts'},
+      {external: ['lodash']},
+      {preserveEntrySignatures: false},
+      {output: {format: 'cjs'}},
+      {output: {codeSplitting: true}},
+      {output: {entryFileNames: '[name].js'}},
+      {output: {assetFileNames: 'static/[name][extname]'}}
+    ]
+    for (const rolldownOptions of authored) {
+      expect(() => configHook(bilimusic())({root: projectDir, build: {rolldownOptions}}, productionEnv)).toThrow(
+        /is fixed by bilimusic/
+      )
+    }
+  })
+
+  it('accepts author values that already match the fixed fields', async () => {
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+    const rolldownOptions = {preserveEntrySignatures: 'strict', output: {format: 'es', codeSplitting: false}}
+    expect(() => configHook(bilimusic())({root: projectDir, build: {rolldownOptions}}, productionEnv)).not.toThrow()
+  })
+
+  it('rejects an author output array because a plugin ships one bundle', async () => {
+    await write(projectDir, 'src/main.ts', 'export function activate() {}\n')
+    const rolldownOptions = {output: [{format: 'es'}]}
+    expect(() => configHook(bilimusic())({root: projectDir, build: {rolldownOptions}}, productionEnv)).toThrow(
+      /single object/
+    )
+  })
 })
 
 describe('bilimusic build hooks', () => {
-  it('writes the synthesized manifest into the fixed output directory', async () => {
+  it('emits the synthesized manifest with the bundle', async () => {
     await write(projectDir, 'package.json', '{"name": "not-a-plugin", "version": "1.0.0", "type": "module"}\n')
     await write(projectDir, 'bmplugin.config.ts', "export default {manifest: {id: 'author.integration'}}\n")
     await write(
@@ -99,9 +162,9 @@ describe('bilimusic build hooks', () => {
     hook<[ResolvedConfig], void>(plugin.configResolved)(resolvedConfig(projectDir, 'dist/plugin/production/build'))
     await hook<[], Promise<void>>(plugin.buildStart)()
 
-    const manifest = JSON.parse(
-      await readFile(join(projectDir, 'dist/plugin/production/build/manifest.json'), 'utf8')
-    ) as Record<string, unknown>
+    const asset = emitManifest(plugin)
+    expect(asset.fileName).toBe('manifest.json')
+    const manifest = JSON.parse(asset.source ?? '') as Record<string, unknown>
     expect(manifest).toMatchObject({
       format: PACKAGE_FORMAT,
       id: 'author.integration',
@@ -127,6 +190,7 @@ describe('bilimusic build hooks', () => {
     await hook<[], Promise<void>>(plugin.buildStart)()
     const packageDir = join(projectDir, 'dist/plugin/production/build')
     await write(projectDir, 'dist/plugin/production/build/code/main.js', 'export function activate() {}\n')
+    await write(projectDir, 'dist/plugin/production/build/manifest.json', emitManifest(plugin).source ?? '')
 
     await hook<[], Promise<void>>(plugin.closeBundle)()
 
@@ -150,6 +214,7 @@ describe('bilimusic build hooks', () => {
     const plugin = bilimusic()
     configHook(plugin)({}, developmentEnv)
     hook<[ResolvedConfig], void>(plugin.configResolved)(resolvedConfig(projectDir, 'dist/plugin/dev/build'))
+    await mkdir(join(projectDir, 'dist/plugin/dev/build'), {recursive: true})
     await hook<[], Promise<void>>(plugin.buildStart)()
     await hook<[], Promise<void>>(plugin.closeBundle)()
 
