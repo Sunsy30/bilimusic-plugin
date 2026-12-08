@@ -2,7 +2,7 @@
 import js from '@eslint/js'
 import promise from 'eslint-plugin-promise'
 import security from 'eslint-plugin-security'
-import sonarjs from 'eslint-plugin-sonarjs'
+import sonarjs, {configs as sonarjsConfigs} from 'eslint-plugin-sonarjs'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 import type {ESLint, Linter} from 'eslint'
@@ -16,10 +16,12 @@ import {defineConfig} from 'eslint/config'
 const scoped = (configs: Linter.Config[], files: string[]): Linter.Config[] =>
   configs.map(config => ({...config, files}))
 
-// These plugins still type themselves against `@types/eslint` 9 (pulled in by
-// `@types/eslint-plugin-promise`), so their plugin objects and the
-// `flat/recommended` union are not directly assignable to ESLint 10 types.
-// The rules are what this config consumes; the casts stay at this boundary.
+// sonarjs is ESM and exposes a named `configs` export. promise and security are
+// CommonJS `export =` plugins: Node exposes only their default export, so a
+// named `configs` import would fail at runtime. All three still type against
+// `@types/eslint` 9 (pulled in by `@types/eslint-plugin-promise`), so their
+// plugin objects and presets are not directly assignable to ESLint 10 types.
+// The rules are what this config consumes; the two casts stay at this boundary.
 const flatPlugin = (plugin: unknown): ESLint.Plugin => plugin as ESLint.Plugin
 const plugins: Record<string, ESLint.Plugin> = {
   promise: flatPlugin(promise),
@@ -28,12 +30,22 @@ const plugins: Record<string, ESLint.Plugin> = {
 }
 const promiseRecommended = promise.configs['flat/recommended'] as unknown as Linter.Config
 const securityRecommended = security.configs.recommended as unknown as Linter.Config
-const sonarjsRecommended = sonarjs.configs.recommended as unknown as Linter.Config
+const sonarjsRecommended: Linter.Config = sonarjsConfigs.recommended
 const typed = ['packages/*/src/**/*.{ts,mts}', 'packages/*/test/**/*.{ts,mts}', 'e2e/**/*.{ts,mts}']
 
 export default defineConfig(
   {
-    ignores: ['**/artifacts/**', '**/coverage/**', '**/dist/**', '**/node_modules/**', '**/.packed/**', '**/*.d.ts']
+    ignores: [
+      '**/artifacts/**',
+      '**/coverage/**',
+      '**/dist/**',
+      '**/node_modules/**',
+      '**/.packed/**',
+      '**/.claude/**',
+      '**/.agents/**',
+      '**/.local/**',
+      '**/*.d.ts'
+    ]
   },
   {
     // An unused disable comment means the rule was renamed, moved, or stopped

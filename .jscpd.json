@@ -1,0 +1,25 @@
+{
+  "absolute": false,
+  "threshold": 5,
+  "reporters": ["console"],
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/dist-large-screen/**",
+    "**/target/**",
+    "**/gen/**",
+    "**/artifacts/**",
+    "**/.worktree/**",
+    "**/*.d.ts",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/*.min.*",
+    "**/.claude/**",
+    "**/.agents/**",
+    "**/.local/**",
+    "skills-lock.json"
+  ],
+  "format": ["typescript", "tsx", "javascript", "jsx", "css", "rust", "kotlin", "swift"],
+  "minLines": 10,
+  "minTokens": 50
+}
