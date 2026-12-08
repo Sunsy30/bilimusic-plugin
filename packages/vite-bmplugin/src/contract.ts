@@ -1,10 +1,10 @@
-// The manifest contract is the SDK's data shape. The shared core will forward
-// these symbols once @bilimusic/plugin-tools 1.1.1 is published; until then the
-// adapter reads the published SDK directly and keeps the two newer pieces
-// (icon themes and permission names) behind this seam.
+// The manifest contract is the SDK's data shape. The shared core forwards the
+// same symbols as @bilimusic/plugin-tools/core; the adapter reads the published
+// SDK so authors get one definition of platforms, permissions and contracts.
 import type {
   ActivationEvent,
   Json,
+  PermissionRequest,
   Placement,
   Platform,
   PluginConfiguration,
@@ -13,12 +13,14 @@ import type {
   SettingField
 } from '@bilimusic/plugin-sdk'
 import type {PluginManifest as SdkPluginManifest} from '@bilimusic/plugin-sdk'
-import {DESKTOP_PLATFORMS, PACKAGE_FORMAT, PLUGIN_PLATFORMS} from '@bilimusic/plugin-sdk/contract'
+import {PACKAGE_FORMAT} from '@bilimusic/plugin-sdk/contract'
 
-export {DESKTOP_PLATFORMS, PACKAGE_FORMAT, PLUGIN_PLATFORMS}
+export {DESKTOP_PLATFORMS, HOST_CONTRACTS, PACKAGE_FORMAT, PLUGIN_PLATFORMS} from '@bilimusic/plugin-sdk/contract'
+export type {ContractName} from '@bilimusic/plugin-sdk/contract'
 export type {
   ActivationEvent,
   Json,
+  PermissionRequest,
   Placement,
   Platform,
   PluginConfiguration,
@@ -31,16 +33,6 @@ type SdkContributes = NonNullable<SdkPluginManifest['contributes']>
 
 export type SlotContribution = NonNullable<SdkContributes['slots']>[number]
 export type SettingContribution = NonNullable<SdkContributes['settings']>[number]
-
-// Permission names grow without a hostApiVersion bump. The generated union is
-// not in the published SDK yet, so the adapter accepts any name and lets the
-// shared core validate it at the build boundary.
-export interface PermissionRequest {
-  name: string
-  required?: boolean
-  platforms?: Platform[]
-  scope?: Record<string, Json>
-}
 
 export interface CommandContribution {
   id: string
