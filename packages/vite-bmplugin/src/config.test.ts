@@ -115,7 +115,10 @@ describe('normalizeBmpluginConfig', () => {
 
 describe('defineBmpluginConfig', () => {
   it('validates and freezes the author object', () => {
-    const config = defineBmpluginConfig({manifest: {id: 'author.tool', platforms: ['windows']}})
+    const config = defineBmpluginConfig({
+      manifest: {id: 'author.tool', platforms: ['windows']},
+      marketplace: {category: 'tool'}
+    })
     expect(Object.isFrozen(config)).toBe(true)
     expect(Object.isFrozen(config.manifest.platforms)).toBe(true)
     expect(config.manifest.id).toBe('author.tool')

@@ -1,3 +1,5 @@
+import type {PermissionName} from '@bilimusic/plugin-sdk/permissions'
+import {PERMISSIONS} from '@bilimusic/plugin-sdk/permissions'
 import type {Json, PermissionRequest} from './contract.js'
 import {expectPlatformList} from './platform.js'
 import {
@@ -5,17 +7,21 @@ import {
   assertUnique,
   expectArray,
   expectBoolean,
+  expectEnum,
   expectRecord,
-  expectString,
   fail,
   isRecord
 } from './validation.js'
 
+function permissionName(value: unknown, label: string): PermissionName {
+  return expectEnum(value, PERMISSIONS, label)
+}
+
 function normalizePermission(value: unknown, label: string): PermissionRequest {
-  if (typeof value === 'string') return {name: expectString(value, label, 64)}
+  if (typeof value === 'string') return {name: permissionName(value, label)}
   const record = expectRecord(value, label)
   assertKnownKeys(record, ['name', 'required', 'platforms', 'scope'], label)
-  const request: PermissionRequest = {name: expectString(record.name, `${label}.name`, 64)}
+  const request: PermissionRequest = {name: permissionName(record.name, `${label}.name`)}
   if (record.required !== undefined) request.required = expectBoolean(record.required, `${label}.required`)
   if (record.platforms !== undefined) request.platforms = expectPlatformList(record.platforms, `${label}.platforms`)
   if (record.scope !== undefined) {

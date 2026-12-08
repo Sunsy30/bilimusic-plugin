@@ -11,6 +11,9 @@
   "files": [
     "dist"
   ],
+  "bin": {
+    "vite-bmplugin": "./dist/cli.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -49,7 +52,8 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@bilimusic/plugin-sdk": "1.0.0"
+    "@bilimusic/plugin-sdk": "1.1.0",
+    "@bilimusic/plugin-tools": "1.1.1"
   },
   "peerDependencies": {
     "vite": "^8.0.0"

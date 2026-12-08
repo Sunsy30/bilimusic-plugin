@@ -4,7 +4,7 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、官方插件源�
 
 ## 状态
 
-初始化基线：工作区、工具链、本地门禁与 CI 已就位。`@bilimusic/vite-bmplugin` 已加入 `packages/vite-bmplugin`（尚未发布），带 53 个测试；其余包按后续 PR 逐个加入。
+初始化基线：工作区、工具链、本地门禁与 CI 已就位。`@bilimusic/vite-bmplugin` 已加入 `packages/vite-bmplugin`（尚未发布），带 67 个测试；其余包按后续 PR 逐个加入。
 
 ## 环境
 
@@ -29,6 +29,16 @@ pnpm e2e              # 契约 E2E（mock host）
 pnpm ci               # pr 门禁：secrets、lint、format、typecheck、test、audit
 pnpm ci:full          # 追加 E2E
 ```
+
+Vite 插件的发布是显式命令，`vite build` 不会触发：
+
+```sh
+pnpm --filter <plugin> exec vite-bmplugin publish --dry-run --registry-dir <registry-checkout>
+pnpm --filter <plugin> exec vite-bmplugin publish --repo licpp/BiliMusic-Plugins
+```
+
+`publish` 只读取已经构建好的 `.bmplugin`，不隐式构建或上传 Release；`--dry-run` 只做本地预览，
+不写 PR。
 
 `typescript` 目录固定 6.0.3，因为 typescript-eslint 8.x 只支持 <6.1.0；类型检查用
 `tsgo` 别名（`npm:typescript@7.0.2`）。警告预算按规则逐条比较，出现任何未记录的

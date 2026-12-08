@@ -49,6 +49,8 @@ minimumReleaseAgeExclude:
   - '@oxfmt/binding-linux-s390x-gnu@0.82.0'
   - '@oxfmt/binding-linux-x64-gnu@0.82.0'
   - '@oxfmt/binding-win32-arm64-msvc@0.82.0'
+  - '@bilimusic/plugin-sdk@1.1.0'
+  - '@bilimusic/plugin-tools@1.1.1'
 supportedArchitectures:
   os:
     - current
@@ -63,3 +65,6 @@ supportedArchitectures:
     - current
     - glibc
     - musl
+
+allowBuilds:
+  esbuild: true
