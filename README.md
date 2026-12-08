@@ -4,7 +4,7 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、官方插件源�
 
 ## 状态
 
-初始化基线：工作区、工具链、本地门禁与 CI 已就位，包目录按后续 PR 逐个加入。当前没有可发布的包，`pnpm test` 以 0 个测试通过。
+初始化基线：工作区、工具链、本地门禁与 CI 已就位。`@bilimusic/vite-bmplugin` 已加入 `packages/vite-bmplugin`（尚未发布），带 53 个测试；其余包按后续 PR 逐个加入。
 
 ## 环境
 
@@ -24,6 +24,7 @@ pnpm lint             # ESLint + 按规则锁定的 warning 预算，基线为�
 pnpm lint:update-budget  # 只在下调预算后重写基线
 pnpm format           # oxfmt 格式化
 pnpm test             # Vitest unit + contract
+pnpm cpd              # jscpd 重复代码扫描
 pnpm e2e              # 契约 E2E（mock host）
 pnpm ci               # pr 门禁：secrets、lint、format、typecheck、test、audit
 pnpm ci:full          # 追加 E2E
