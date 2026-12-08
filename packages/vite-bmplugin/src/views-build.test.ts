@@ -126,6 +126,19 @@ describe('bilimusic views build', () => {
     await expect(runBuild(root)).rejects.toThrow(/Dynamic import/)
   })
 
+  it('resolves relative imports from inline view scripts', async () => {
+    const root = await fixture({
+      ...base,
+      'src/views/home/index.html': `<!doctype html>
+<html><head><title>Home</title></head><body><script type="module">import './main.ts'</script></body></html>
+`
+    })
+    await runBuild(root)
+    const archive = await archiveFor(root)
+    const assets = [...archive.files.keys()].filter(file => file.startsWith('assets/') && file.endsWith('.js'))
+    expect(assets.some(file => text(archive.files, file).includes(SDK_MARKER))).toBe(true)
+  })
+
   it('fails before building when a view has no index.html', async () => {
     const files: Record<string, string> = {...base}
     delete files['src/views/home/index.html']
