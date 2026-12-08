@@ -48,7 +48,7 @@ describe('synthesizeManifest', () => {
       {},
       {
         views: [{id: 'player', title: 'Player', entry: 'views/player/index.html', presentation: 'page'}],
-        commands: [{id: 'play', manifest: {id: 'play', title: 'Play'}}]
+        commands: [{id: 'play', file: 'src/commands/play.ts', manifest: {id: 'play', title: 'Play'}}]
       }
     )
 
@@ -75,7 +75,7 @@ describe('synthesizeManifest', () => {
           slots: [{id: 'top', title: 'Top', placement: 'explore.cards', template: 'card', command: 'play'}]
         }
       },
-      {commands: [{id: 'play', manifest: {id: 'play', title: 'Play'}}]}
+      {commands: [{id: 'play', file: 'src/commands/play.ts', manifest: {id: 'play', title: 'Play'}}]}
     )
 
     expect(manifest.contributes?.slots).toEqual([
@@ -135,7 +135,11 @@ describe('synthesizeManifest', () => {
 
   it('requires an entry module when executable contributions exist', () => {
     expect(() =>
-      synthesize({}, {commands: [{id: 'play', manifest: {id: 'play', title: 'Play'}}]}, {entrySourceExists: false})
+      synthesize(
+        {},
+        {commands: [{id: 'play', file: 'src/commands/play.ts', manifest: {id: 'play', title: 'Play'}}]},
+        {entrySourceExists: false}
+      )
     ).toThrow(/no entry module/)
   })
 
@@ -151,8 +155,8 @@ describe('synthesizeManifest', () => {
       },
       {
         commands: [
-          {id: 'play', manifest: {id: 'play', title: 'Play'}},
-          {id: 'next', manifest: {id: 'next', title: 'Next'}}
+          {id: 'play', file: 'src/commands/play.ts', manifest: {id: 'play', title: 'Play'}},
+          {id: 'next', file: 'src/commands/next.ts', manifest: {id: 'next', title: 'Next'}}
         ]
       }
     )

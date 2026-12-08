@@ -41,6 +41,8 @@ export interface DiscoveredIconTheme {
 
 export interface DiscoveredCommand {
   id: string
+  /** Absolute module path used by virtual:bmplugin/commands. */
+  file: string
   manifest: CommandContribution
 }
 
@@ -281,7 +283,7 @@ async function discoverCommands(projectDir: string, commandsRoot: string): Promi
     expectEnum(definition.kind, ['command'] as const, `${label}.kind`)
     if (typeof definition.handler !== 'function') fail(`${label}.handler must be a function`)
     const manifest = validateCommandContribution(definition.manifest, `${label}.manifest`)
-    commands.push({id, manifest: {...manifest, id, title: manifest.title ?? id}})
+    commands.push({id, file, manifest: {...manifest, id, title: manifest.title ?? id}})
   }
   return commands
 }

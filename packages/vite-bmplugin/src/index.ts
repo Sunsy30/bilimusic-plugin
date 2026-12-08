@@ -5,7 +5,7 @@ import type {ConfigEnv, Plugin, ResolvedConfig, UserConfig, ViteBuilder} from 'v
 import type {PluginManifest} from './contract.js'
 import {loadBmpluginConfig} from './config-file.js'
 import {fail} from './errors.js'
-import type {DiscoveredContributions} from './manifest/discover.js'
+import type {DiscoveredCommand, DiscoveredContributions} from './manifest/discover.js'
 import {discoverContributions} from './manifest/discover.js'
 import {synthesizeManifest} from './manifest/synthesize.js'
 import {MANIFEST_FILE, serializeManifest} from './manifest/write.js'
@@ -45,6 +45,8 @@ const ENTRY_FILE = 'code/main.js'
 const MANIFEST_ONLY_ENTRY = 'virtual:bmplugin/manifest-only'
 const MANIFEST_ONLY_MODULE = '\0virtual:bmplugin/manifest-only'
 const MANIFEST_ONLY_INPUT = 'manifest-only'
+const COMMANDS_ENTRY = 'virtual:bmplugin/commands'
+const COMMANDS_MODULE = '\0virtual:bmplugin/commands'
 
 function outputDirectory(mode: string): string {
   return mode === 'development' ? 'dist/plugin/dev/build' : 'dist/plugin/production/build'
@@ -68,6 +70,28 @@ function resolvedProjectRoot(path: string, preserveSymlinks: boolean | undefined
 function normalizedPath(path: string): string {
   const normalized = normalize(path).split(sep).join('/')
   return normalized.endsWith('/') ? normalized.slice(0, -1) : normalized
+}
+
+/**
+ * `virtual:bmplugin/commands` binds command handlers for the QuickJS host. View
+ * code runs in the WebView and must never pull command modules into its bundle.
+ */
+function assertCommandsEnvironment(name: string): void {
+  if (name !== CLIENT_ENVIRONMENT) {
+    fail(
+      `'${COMMANDS_ENTRY}' is only available in the ${CLIENT_ENVIRONMENT} environment; commands run in QuickJS and views cannot import them`
+    )
+  }
+}
+
+function commandsModule(commands: readonly DiscoveredCommand[]): string {
+  const imports = commands.map(
+    (command, index) => `import command${index} from ${JSON.stringify(normalizedPath(command.file))}`
+  )
+  const binds = commands.map(
+    (command, index) => `  sdk.commands.bind(${JSON.stringify(command.id)}, command${index}.handler)`
+  )
+  return [...imports, '', 'export function registerCommands(sdk) {', ...binds, '}', ''].join('\n')
 }
 
 function resolveEntry(root: string, requested: string | false | undefined): string | undefined {
@@ -194,6 +218,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
   let codeOptions: PluginRolldownOptions | undefined
   let viewPlan: ViewBuildPlan | undefined
   let manifestOnly = false
+  let commandsImported = false
   let orchestrating = false
   let failed = false
 
@@ -317,6 +342,11 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     },
     resolveId(source: string, importer: string | undefined): string | null {
       if (source === MANIFEST_ONLY_ENTRY) return MANIFEST_ONLY_MODULE
+      if (source === COMMANDS_ENTRY || source === COMMANDS_MODULE) {
+        assertCommandsEnvironment(this.environment.name)
+        commandsImported = true
+        return COMMANDS_MODULE
+      }
       if (viewPlan !== undefined) {
         const direct = viewPlan.byId.get(source.replaceAll('\\', '/'))
         if (direct !== undefined) return direct.id
@@ -332,6 +362,11 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     },
     load(id: string): Promise<string | undefined> {
       if (id === MANIFEST_ONLY_MODULE) return Promise.resolve('export {}\n')
+      if (id === COMMANDS_MODULE) {
+        assertCommandsEnvironment(this.environment.name)
+        if (contributions === undefined) fail('Cannot emit virtual:bmplugin/commands before buildStart')
+        return Promise.resolve(commandsModule(contributions.commands))
+      }
       return viewPlan === undefined ? Promise.resolve(undefined) : loadViewHtml(viewPlan, id)
     },
     transform(code: string, id: string): null {
@@ -362,10 +397,21 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     },
     async buildStart(): Promise<void> {
       failed = false
+      commandsImported = false
       await loadedManifest()
     },
     buildEnd(error?: Error): void {
       if (error !== undefined) failed = true
+      if (
+        error === undefined &&
+        this.environment.name === CLIENT_ENVIRONMENT &&
+        (contributions?.commands.length ?? 0) > 0 &&
+        !commandsImported
+      ) {
+        this.warn(
+          "Commands were discovered but the entry does not import 'virtual:bmplugin/commands'; they will never bind"
+        )
+      }
     },
     async buildApp(builder: ViteBuilder): Promise<void> {
       orchestrating = true
