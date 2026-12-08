@@ -2,7 +2,7 @@
 import js from '@eslint/js'
 import promise from 'eslint-plugin-promise'
 import security from 'eslint-plugin-security'
-import sonarjs from 'eslint-plugin-sonarjs'
+import sonarjs, {configs as sonarjsConfigs} from 'eslint-plugin-sonarjs'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 import type {ESLint, Linter} from 'eslint'
@@ -28,7 +28,7 @@ const plugins: Record<string, ESLint.Plugin> = {
 }
 const promiseRecommended = promise.configs['flat/recommended'] as unknown as Linter.Config
 const securityRecommended = security.configs.recommended as unknown as Linter.Config
-const sonarjsRecommended = sonarjs.configs.recommended as unknown as Linter.Config
+const sonarjsRecommended: Linter.Config = sonarjsConfigs.recommended
 const typed = ['packages/*/src/**/*.{ts,mts}', 'packages/*/test/**/*.{ts,mts}', 'e2e/**/*.{ts,mts}']
 
 export default defineConfig(
