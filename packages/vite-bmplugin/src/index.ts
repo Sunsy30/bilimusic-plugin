@@ -1,16 +1,28 @@
-import {existsSync} from 'node:fs'
+import {existsSync, realpathSync} from 'node:fs'
 import {builtinModules} from 'node:module'
 import {extname, normalize, resolve, sep} from 'node:path'
-import type {ConfigEnv, Plugin, ResolvedConfig, UserConfig} from 'vite'
+import type {ConfigEnv, Plugin, ResolvedConfig, UserConfig, ViteBuilder} from 'vite'
 import type {PluginManifest} from './contract.js'
 import {loadBmpluginConfig} from './config-file.js'
 import {fail} from './errors.js'
 import {discoverContributions} from './manifest/discover.js'
 import {synthesizeManifest} from './manifest/synthesize.js'
-import {serializeManifest} from './manifest/write.js'
+import {MANIFEST_FILE, serializeManifest} from './manifest/write.js'
 import {readPackageJson} from './package-json.js'
 import {writePluginArchive} from './package-archive.js'
+import type {PluginRolldownOptions} from './rolldown-options.js'
 import {pluginRolldownOptions} from './rolldown-options.js'
+import type {Bundle, BundleEntry, ViewBuildPlan} from './views.js'
+import {
+  DEFAULT_VIEWS_ROOT,
+  VIEWS_ENVIRONMENT,
+  assertViewBundle,
+  loadViewHtml,
+  planViewBuild,
+  resolveViewImport,
+  viewBuildTargets,
+  viewRolldownOptions
+} from './views.js'
 
 export interface BmpluginOptions {
   entry?: string | false
@@ -25,9 +37,26 @@ export interface BmpluginOptions {
 const DEFAULT_ENTRY = 'src/main.ts'
 const ENTRY_EXTENSIONS = ['.ts', '.tsx', '.jsx', '.js', '.mjs'] as const
 const SDK_PACKAGE = '@bilimusic/plugin-sdk'
+const CLIENT_ENVIRONMENT = 'client'
+const ENTRY_FILE = 'code/main.js'
 
 function outputDirectory(mode: string): string {
   return mode === 'development' ? 'dist/plugin/dev/build' : 'dist/plugin/production/build'
+}
+
+/**
+ * Vite realpaths and normalizes the project root before resolving modules, so
+ * virtual ids must use the same form. Otherwise a Windows 8.3 temp path or a
+ * symlinked root makes the HTML output path escape the out directory.
+ */
+function resolvedProjectRoot(path: string, preserveSymlinks: boolean | undefined): string {
+  const resolved = resolve(path)
+  if (preserveSymlinks) return resolved.replaceAll('\\', '/')
+  try {
+    return realpathSync.native(resolved).replaceAll('\\', '/')
+  } catch {
+    return resolved.replaceAll('\\', '/')
+  }
 }
 
 function normalizedPath(path: string): string {
@@ -68,6 +97,53 @@ function isAuthorSource(id: string): boolean {
   return !path.split('/').includes('node_modules')
 }
 
+/**
+ * The author's rolldown options describe the code entry. They are moved into
+ * the `client` environment so the views environment never inherits an input
+ * list or an external table meant for `code/main.js`.
+ */
+function stripAuthorRolldownOptions(build: NonNullable<UserConfig['build']> | undefined): void {
+  if (build === undefined) return
+  const record = build as Record<string, unknown>
+  delete record.rolldownOptions
+  delete record.rollupOptions
+}
+
+function assertCodeBundleEntry(file: string, output: BundleEntry, production: boolean): number {
+  if (output.type === 'chunk') {
+    if (file !== ENTRY_FILE) fail(`Unexpected plugin chunk: ${file}`)
+    return 1
+  }
+  if (file === MANIFEST_FILE) return 0
+  if (!file.startsWith('assets/') && (production || !file.endsWith('.map'))) {
+    fail(`Unexpected plugin asset: ${file}`)
+  }
+  return 0
+}
+
+/** Client bundles must match manifest.entry and the allowed package layout. */
+function assertCodeBundle(bundle: Bundle, hasEntry: boolean, production: boolean): void {
+  let entryChunks = 0
+  for (const [file, output] of Object.entries(bundle)) {
+    entryChunks += assertCodeBundleEntry(file, output, production)
+  }
+  if (entryChunks > 1) fail(`Plugin code must stay in a single ${ENTRY_FILE} chunk`)
+  if (hasEntry && entryChunks === 0) fail(`Plugin entry did not produce ${ENTRY_FILE}`)
+  if (!hasEntry && entryChunks > 0) fail(`Plugin entry is disabled but ${ENTRY_FILE} was generated`)
+}
+
+function environmentRank(name: string): number {
+  return name === CLIENT_ENVIRONMENT ? 0 : 1
+}
+
+/** The adapter owns exactly client and views; other environments would build
+ * the plugin with rules meant for a different package layout. */
+function assertPluginEnvironment(name: string): void {
+  if (name !== CLIENT_ENVIRONMENT && name !== VIEWS_ENVIRONMENT) {
+    fail(`Unexpected Vite environment for a BiliMusic plugin: ${name}; remove it from vite.config.ts`)
+  }
+}
+
 async function buildManifest(
   root: string,
   options: BmpluginOptions,
@@ -86,19 +162,72 @@ async function buildManifest(
   return synthesizeManifest({packageJson: await readPackageJson(root), config, contributions, entrySourceExists})
 }
 
+function fixedConfig(
+  build: NonNullable<UserConfig['build']>,
+  environments: NonNullable<UserConfig['environments']>
+): UserConfig {
+  return {base: './', build, environments, builder: {}}
+}
+
 export function bilimusic(options: BmpluginOptions = {}): Plugin {
   let root = process.cwd()
   let outDir = outputDirectory('production')
   let production = true
   let manifest: PluginManifest | undefined
+  let manifestPromise: Promise<PluginManifest> | undefined
+  let manifestRoot: string | undefined
   let entrySource: string | undefined
+  let codeOptions: PluginRolldownOptions | undefined
+  let viewPlan: ViewBuildPlan | undefined
+  let orchestrating = false
   let failed = false
+
+  function manifestFor(): Promise<PluginManifest> {
+    if (manifestPromise === undefined || manifestRoot !== root) {
+      manifestRoot = root
+      manifestPromise = buildManifest(root, options, entrySource !== undefined)
+    }
+    return manifestPromise
+  }
+
+  function codeRolldownOptions(
+    build: NonNullable<UserConfig['build']> | undefined,
+    entry: string
+  ): PluginRolldownOptions {
+    codeOptions ??= pluginRolldownOptions(build, entry, isSdkImport)
+    return codeOptions
+  }
+
+  async function addViewEnvironment(
+    viewsRoot: string,
+    build: NonNullable<UserConfig['build']>,
+    environments: NonNullable<UserConfig['environments']>
+  ): Promise<UserConfig> {
+    const resolved = await manifestFor()
+    manifest = resolved
+    const views = resolved.contributes?.views ?? []
+    if (views.length > 0) {
+      const plan = planViewBuild(root, viewsRoot, views)
+      viewPlan = plan
+      environments[VIEWS_ENVIRONMENT] = {
+        consumer: 'client',
+        build: {
+          outDir,
+          emptyOutDir: false,
+          target: viewBuildTargets(resolved.platforms),
+          rolldownOptions: viewRolldownOptions(plan)
+        }
+      }
+    }
+    return fixedConfig(build, environments)
+  }
 
   return {
     name: 'bilimusic',
     enforce: 'pre',
-    config(userConfig: UserConfig, environment: ConfigEnv): UserConfig {
-      root = resolve(userConfig.root ?? process.cwd())
+    config(userConfig: UserConfig, environment: ConfigEnv): UserConfig | Promise<UserConfig> {
+      root = resolvedProjectRoot(userConfig.root ?? process.cwd(), userConfig.resolve?.preserveSymlinks)
+      if (environment.command !== 'build') return {}
       production = environment.mode !== 'development'
       outDir = outputDirectory(environment.mode)
       entrySource = resolveEntry(root, options.entry)
@@ -119,9 +248,16 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         sourcemap: !production,
         minify: production
       }
-      if (entrySource !== undefined)
-        build.rolldownOptions = pluginRolldownOptions(userConfig.build, entrySource, isSdkImport)
-      return {base: './', build, builder: {}}
+      const environments: NonNullable<UserConfig['environments']> = {}
+      if (entrySource !== undefined) {
+        environments[CLIENT_ENVIRONMENT] = {
+          build: {rolldownOptions: codeRolldownOptions(userConfig.build, entrySource)}
+        }
+        stripAuthorRolldownOptions(userConfig.build)
+      }
+      const viewsRoot = resolve(root, options.views ?? DEFAULT_VIEWS_ROOT)
+      if (!existsSync(viewsRoot)) return fixedConfig(build, environments)
+      return addViewEnvironment(viewsRoot, build, environments)
     },
     configResolved(config: ResolvedConfig): void {
       root = config.root
@@ -132,11 +268,22 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         if (config.base !== './') fail(`bilimusic expected base './', received ${config.base}`)
       }
     },
-    resolveId(source: string, importer: string | undefined): null {
+    resolveId(source: string, importer: string | undefined): string | null {
+      if (viewPlan !== undefined) {
+        const direct = viewPlan.byId.get(source.replaceAll('\\', '/'))
+        if (direct !== undefined) return direct.id
+        if (importer !== undefined) {
+          const mapped = resolveViewImport(viewPlan, importer, source)
+          if (mapped !== undefined) return mapped
+        }
+      }
       if (isNodeBuiltin(source) && (importer === undefined || isAuthorSource(importer))) {
         fail(`Node built-in modules are not allowed in a BiliMusic plugin: ${source}`)
       }
       return null
+    },
+    load(id: string): Promise<string | undefined> {
+      return viewPlan === undefined ? Promise.resolve(undefined) : loadViewHtml(viewPlan, id)
     },
     transform(code: string, id: string): null {
       if (isAuthorSource(id) && /\brequire\s*\(/u.test(code)) {
@@ -149,30 +296,41 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         fail(`Dynamic import() is not allowed in a BiliMusic plugin: ${info.id}`)
       }
     },
-    generateBundle(_options, bundle): void {
+    generateBundle(): void {
+      if (this.environment.name !== CLIENT_ENVIRONMENT) return
       if (manifest === undefined) fail('Cannot emit manifest.json before buildStart')
-      let entryChunks = 0
-      for (const [file, output] of Object.entries(bundle)) {
-        if (output.type === 'chunk') {
-          if (file !== 'code/main.js') fail(`Unexpected plugin chunk: ${file}`)
-          entryChunks += 1
-        } else if (!file.startsWith('assets/') && (production || !file.endsWith('.map'))) {
-          fail(`Unexpected plugin asset: ${file}`)
-        }
+      this.emitFile({type: 'asset', fileName: MANIFEST_FILE, source: serializeManifest(manifest)})
+    },
+    writeBundle(_options, bundle): void {
+      if (manifest === undefined) fail('Cannot validate the plugin bundle before buildStart')
+      if (this.environment.name === VIEWS_ENVIRONMENT) {
+        if (viewPlan === undefined) fail('Cannot validate views without a view build plan')
+        assertViewBundle(bundle, viewPlan, production)
+        return
       }
-      if (entryChunks > 1) fail('Plugin code must stay in a single code/main.js chunk')
-      this.emitFile({type: 'asset', fileName: 'manifest.json', source: serializeManifest(manifest)})
+      if (this.environment.name === CLIENT_ENVIRONMENT) assertCodeBundle(bundle, entrySource !== undefined, production)
     },
     async buildStart(): Promise<void> {
       failed = false
-      manifest = undefined
-      manifest = await buildManifest(root, options, entrySource !== undefined)
+      manifest = await manifestFor()
     },
     buildEnd(error?: Error): void {
       if (error !== undefined) failed = true
     },
+    async buildApp(builder: ViteBuilder): Promise<void> {
+      orchestrating = true
+      const environments = Object.values(builder.environments)
+      for (const environment of environments) assertPluginEnvironment(environment.name)
+      environments.sort((left, right) => environmentRank(left.name) - environmentRank(right.name))
+      for (const environment of environments) await builder.build(environment)
+      for (const environment of environments) {
+        if (!environment.isBuilt) fail(`The ${environment.name} environment did not build`)
+      }
+      if (!production || manifest === undefined) return
+      await writePluginArchive(resolve(root, outDir), manifest)
+    },
     async closeBundle(): Promise<void> {
-      if (!production || manifest === undefined || failed) return
+      if (orchestrating || !production || manifest === undefined || failed) return
       await writePluginArchive(resolve(root, outDir), manifest)
     }
   }

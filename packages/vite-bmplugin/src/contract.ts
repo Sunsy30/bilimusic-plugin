@@ -15,7 +15,13 @@ import type {
 import type {PluginManifest as SdkPluginManifest} from '@bilimusic/plugin-sdk'
 import {PACKAGE_FORMAT} from '@bilimusic/plugin-sdk/contract'
 
-export {DESKTOP_PLATFORMS, HOST_CONTRACTS, PACKAGE_FORMAT, PLUGIN_PLATFORMS} from '@bilimusic/plugin-sdk/contract'
+export {
+  DESKTOP_PLATFORMS,
+  HOST_CONTRACTS,
+  PACKAGE_FORMAT,
+  PLUGIN_PLATFORMS,
+  PLUGIN_VIEW_TARGETS
+} from '@bilimusic/plugin-sdk/contract'
 export type {ContractName} from '@bilimusic/plugin-sdk/contract'
 export type {
   ActivationEvent,
