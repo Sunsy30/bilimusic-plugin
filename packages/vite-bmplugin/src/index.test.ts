@@ -37,6 +37,16 @@ async function write(root: string, relativePath: string, content: string): Promi
   await writeFile(file, content, 'utf8')
 }
 
+function emitManifest(plugin: Plugin): {fileName?: string; source?: string} {
+  const emitted: {fileName?: string; source?: string}[] = []
+  const context = {emitFile: (file: {fileName?: string; source?: string}) => emitted.push(file)}
+  const generateBundle = hook<[unknown, Record<string, unknown>], void>(plugin.generateBundle)
+  Reflect.apply(generateBundle, context, [{}, {}])
+  const asset = emitted[0]
+  if (asset === undefined) throw new Error('expected manifest.json to be emitted')
+  return asset
+}
+
 let projectDir: string
 
 beforeEach(async () => {
@@ -138,7 +148,7 @@ describe('bilimusic config hook', () => {
 })
 
 describe('bilimusic build hooks', () => {
-  it('writes the synthesized manifest into the fixed output directory', async () => {
+  it('emits the synthesized manifest with the bundle', async () => {
     await write(projectDir, 'package.json', '{"name": "not-a-plugin", "version": "1.0.0", "type": "module"}\n')
     await write(projectDir, 'bmplugin.config.ts', "export default {manifest: {id: 'author.integration'}}\n")
     await write(
@@ -152,9 +162,9 @@ describe('bilimusic build hooks', () => {
     hook<[ResolvedConfig], void>(plugin.configResolved)(resolvedConfig(projectDir, 'dist/plugin/production/build'))
     await hook<[], Promise<void>>(plugin.buildStart)()
 
-    const manifest = JSON.parse(
-      await readFile(join(projectDir, 'dist/plugin/production/build/manifest.json'), 'utf8')
-    ) as Record<string, unknown>
+    const asset = emitManifest(plugin)
+    expect(asset.fileName).toBe('manifest.json')
+    const manifest = JSON.parse(asset.source ?? '') as Record<string, unknown>
     expect(manifest).toMatchObject({
       format: PACKAGE_FORMAT,
       id: 'author.integration',
@@ -180,6 +190,7 @@ describe('bilimusic build hooks', () => {
     await hook<[], Promise<void>>(plugin.buildStart)()
     const packageDir = join(projectDir, 'dist/plugin/production/build')
     await write(projectDir, 'dist/plugin/production/build/code/main.js', 'export function activate() {}\n')
+    await write(projectDir, 'dist/plugin/production/build/manifest.json', emitManifest(plugin).source ?? '')
 
     await hook<[], Promise<void>>(plugin.closeBundle)()
 
@@ -203,6 +214,7 @@ describe('bilimusic build hooks', () => {
     const plugin = bilimusic()
     configHook(plugin)({}, developmentEnv)
     hook<[ResolvedConfig], void>(plugin.configResolved)(resolvedConfig(projectDir, 'dist/plugin/dev/build'))
+    await mkdir(join(projectDir, 'dist/plugin/dev/build'), {recursive: true})
     await hook<[], Promise<void>>(plugin.buildStart)()
     await hook<[], Promise<void>>(plugin.closeBundle)()
 

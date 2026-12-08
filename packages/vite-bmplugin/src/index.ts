@@ -7,7 +7,7 @@ import {loadBmpluginConfig} from './config-file.js'
 import {fail} from './errors.js'
 import {discoverContributions} from './manifest/discover.js'
 import {synthesizeManifest} from './manifest/synthesize.js'
-import {serializeManifest, writeManifest} from './manifest/write.js'
+import {serializeManifest} from './manifest/write.js'
 import {readPackageJson} from './package-json.js'
 import {writePluginArchive} from './package-archive.js'
 import {pluginRolldownOptions} from './rolldown-options.js'
@@ -57,6 +57,17 @@ function isNodeBuiltin(id: string): boolean {
   return id.startsWith('node:') || builtinModules.includes(id)
 }
 
+/**
+ * Guards only apply to the plugin author's own modules. Dependencies are CJS
+ * and may use `require()` and node built-ins internally; Vite's commonjs and
+ * browser-external plugins handle them after this adapter runs.
+ */
+function isAuthorSource(id: string): boolean {
+  if (id.startsWith('\0') || id.startsWith('virtual:')) return false
+  const path = (id.split('?')[0] ?? id).replaceAll('\\', '/')
+  return !path.split('/').includes('node_modules')
+}
+
 async function buildManifest(
   root: string,
   options: BmpluginOptions,
@@ -80,6 +91,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
   let outDir = outputDirectory('production')
   let production = true
   let manifest: PluginManifest | undefined
+  let entrySource: string | undefined
   let failed = false
 
   return {
@@ -89,7 +101,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
       root = resolve(userConfig.root ?? process.cwd())
       production = environment.mode !== 'development'
       outDir = outputDirectory(environment.mode)
-      const entry = resolveEntry(root, options.entry)
+      entrySource = resolveEntry(root, options.entry)
       if (userConfig.base !== undefined && userConfig.base !== './') {
         fail(`bilimusic fixes base to './'; remove base: ${JSON.stringify(userConfig.base)} from vite.config.ts`)
       }
@@ -107,7 +119,8 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         sourcemap: !production,
         minify: production
       }
-      if (entry !== undefined) build.rolldownOptions = pluginRolldownOptions(userConfig.build, entry, isSdkImport)
+      if (entrySource !== undefined)
+        build.rolldownOptions = pluginRolldownOptions(userConfig.build, entrySource, isSdkImport)
       return {base: './', build, builder: {}}
     },
     configResolved(config: ResolvedConfig): void {
@@ -119,17 +132,22 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         if (config.base !== './') fail(`bilimusic expected base './', received ${config.base}`)
       }
     },
-    resolveId(source: string): null {
-      if (isNodeBuiltin(source)) fail(`Node built-in modules are not allowed in a BiliMusic plugin: ${source}`)
+    resolveId(source: string, importer: string | undefined): null {
+      if (isNodeBuiltin(source) && (importer === undefined || isAuthorSource(importer))) {
+        fail(`Node built-in modules are not allowed in a BiliMusic plugin: ${source}`)
+      }
       return null
     },
     transform(code: string, id: string): null {
-      if (/\brequire\s*\(/u.test(code)) fail(`require() is not allowed in a BiliMusic plugin: ${id}`)
+      if (isAuthorSource(id) && /\brequire\s*\(/u.test(code)) {
+        fail(`require() is not allowed in a BiliMusic plugin: ${id}`)
+      }
       return null
     },
     moduleParsed(info): void {
-      if (info.dynamicallyImportedIds.length > 0)
+      if (isAuthorSource(info.id) && info.dynamicallyImportedIds.length > 0) {
         fail(`Dynamic import() is not allowed in a BiliMusic plugin: ${info.id}`)
+      }
     },
     generateBundle(_options, bundle): void {
       if (manifest === undefined) fail('Cannot emit manifest.json before buildStart')
@@ -148,9 +166,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     async buildStart(): Promise<void> {
       failed = false
       manifest = undefined
-      const entrySourceExists = resolveEntry(root, options.entry) !== undefined
-      manifest = await buildManifest(root, options, entrySourceExists)
-      await writeManifest(resolve(root, outDir), manifest)
+      manifest = await buildManifest(root, options, entrySource !== undefined)
     },
     buildEnd(error?: Error): void {
       if (error !== undefined) failed = true

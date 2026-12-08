@@ -1,4 +1,5 @@
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {readPluginArchive} from '@bilimusic/plugin-tools/core'
@@ -7,6 +8,7 @@ import {afterEach, describe, expect, it} from 'vitest'
 import {bilimusic} from './index.js'
 
 const roots: string[] = []
+const saxesPath = createRequire(import.meta.url).resolve('saxes')
 
 async function write(root: string, relativePath: string, content: string): Promise<void> {
   const file = join(root, relativePath)
@@ -21,8 +23,21 @@ async function fixture(files: Record<string, string>): Promise<string> {
   return root
 }
 
-async function runBuild(root: string, mode = 'production', buildOptions?: UserConfig['build']): Promise<void> {
-  await build({root, configFile: false, logLevel: 'silent', mode, build: buildOptions, plugins: [bilimusic()]})
+async function runBuild(
+  root: string,
+  mode = 'production',
+  buildOptions?: UserConfig['build'],
+  resolveOptions?: UserConfig['resolve']
+): Promise<void> {
+  await build({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    mode,
+    build: buildOptions,
+    resolve: resolveOptions,
+    plugins: [bilimusic()]
+  })
 }
 
 const base = {
@@ -101,6 +116,27 @@ describe('bilimusic entry build', () => {
       runBuild(root, 'production', {rolldownOptions: {output: {entryFileNames: '[name]-[hash].js'}}})
     ).rejects.toThrow(/is fixed by bilimusic/)
   })
+
+  it('bundles a CommonJS dependency from node_modules', async () => {
+    const root = await fixture({
+      ...base,
+      'src/main.ts': "import {SaxesParser} from 'saxes'\nexport const activate = (): unknown => SaxesParser\n"
+    })
+    await runBuild(root, 'production', undefined, {alias: {saxes: saxesPath}})
+
+    const archive = readPluginArchive(
+      new Uint8Array(await readFile(join(root, 'dist/plugin/production/author.entry-1.0.0.bmplugin')))
+    )
+    expect([...archive.files.keys()].sort((left, right) => left.localeCompare(right))).toEqual([
+      'code/main.js',
+      'manifest.json'
+    ])
+    const code = new TextDecoder().decode(archive.files.get('code/main.js'))
+    expect(code).toContain('text data outside of root node.')
+    expect(code).not.toContain('"saxes"')
+  })
+
+  it.todo('builds a manifest-only plugin when the plugin has no executable entry')
 
   it('rejects Node built-ins', async () => {
     const root = await fixture({
