@@ -16,10 +16,12 @@ import {defineConfig} from 'eslint/config'
 const scoped = (configs: Linter.Config[], files: string[]): Linter.Config[] =>
   configs.map(config => ({...config, files}))
 
-// These plugins still type themselves against `@types/eslint` 9 (pulled in by
-// `@types/eslint-plugin-promise`), so their plugin objects and the
-// `flat/recommended` union are not directly assignable to ESLint 10 types.
-// The rules are what this config consumes; the casts stay at this boundary.
+// sonarjs is ESM and exposes a named `configs` export. promise and security are
+// CommonJS `export =` plugins: Node exposes only their default export, so a
+// named `configs` import would fail at runtime. All three still type against
+// `@types/eslint` 9 (pulled in by `@types/eslint-plugin-promise`), so their
+// plugin objects and presets are not directly assignable to ESLint 10 types.
+// The rules are what this config consumes; the two casts stay at this boundary.
 const flatPlugin = (plugin: unknown): ESLint.Plugin => plugin as ESLint.Plugin
 const plugins: Record<string, ESLint.Plugin> = {
   promise: flatPlugin(promise),
