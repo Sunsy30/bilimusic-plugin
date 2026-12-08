@@ -13,7 +13,7 @@ import {readPackageJson} from './package-json.js'
 import {writePluginArchive} from './package-archive.js'
 import {materializePackage, resourceRoots} from './resources.js'
 import type {PluginRolldownOptions} from './rolldown-options.js'
-import {pluginRolldownOptions} from './rolldown-options.js'
+import {assertNoAuthorRolldownOptions, pluginRolldownOptions} from './rolldown-options.js'
 import type {Bundle, BundleEntry, ViewBuildPlan} from './views.js'
 import {
   DEFAULT_VIEWS_ROOT,
@@ -296,6 +296,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
           // Manifest-only plugin: Vite still runs a client environment, so give
           // it an in-memory virtual entry. `write: false` keeps code/main.js out
           // of the package; materializePackage writes manifest and resources.
+          assertNoAuthorRolldownOptions(userConfig.build)
           manifestOnly = true
           environments[CLIENT_ENVIRONMENT] = {
             build: {write: false, rolldownOptions: {input: {[MANIFEST_ONLY_INPUT]: MANIFEST_ONLY_ENTRY}}}

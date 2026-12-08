@@ -48,6 +48,16 @@ function assertFixed(options: PlainOptions, key: string, expected: unknown, path
 }
 
 /**
+ * A manifest-only plugin has no entry module, so author rolldown options would
+ * be merged into the virtual in-memory entry instead of describing real code.
+ */
+export function assertNoAuthorRolldownOptions(build: BuildOptions | undefined): void {
+  if (authorOptions(build) !== undefined) {
+    fail('build.rolldownOptions has no effect when the plugin has no entry; remove it from vite.config.ts')
+  }
+}
+
+/**
  * Builds the rolldown options that keep the plugin entry contract intact.
  *
  * Author options that do not touch the fixed fields are kept in the returned

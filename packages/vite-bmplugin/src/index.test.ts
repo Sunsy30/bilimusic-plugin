@@ -116,6 +116,14 @@ describe('bilimusic config hook', () => {
     ).not.toThrow()
   })
 
+  it('rejects author rolldown options for a manifest-only plugin', () => {
+    for (const key of ['rolldownOptions', 'rollupOptions']) {
+      expect(() => configHook(bilimusic())({build: {[key]: {input: 'src/other.ts'}}}, productionEnv)).toThrow(
+        /no effect when the plugin has no entry/
+      )
+    }
+  })
+
   it('rejects a custom base or output directory', () => {
     expect(() => configHook(bilimusic())({base: '/app/'}, productionEnv)).toThrow(/fixes base to '\.\/'/)
     expect(() => configHook(bilimusic())({build: {outDir: 'dist'}}, productionEnv)).toThrow(/fixes build.outDir/)
