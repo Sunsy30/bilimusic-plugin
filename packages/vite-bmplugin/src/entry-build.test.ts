@@ -95,6 +95,21 @@ describe('bilimusic entry build', () => {
     ])
   })
 
+  it('rejects Vite environments the adapter does not own', async () => {
+    const root = await fixture({
+      ...base,
+      'src/main.ts': 'export const activate = (): string => "ok"\n'
+    })
+    const builder = await createBuilder({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      environments: {extra: {consumer: 'client'}},
+      plugins: [bilimusic()]
+    })
+    await expect(builder.buildApp()).rejects.toThrow(/Unexpected Vite environment/)
+  })
+
   it('keeps sourcemaps in development and does not archive', async () => {
     const root = await fixture({
       ...base,

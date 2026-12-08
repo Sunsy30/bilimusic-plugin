@@ -118,9 +118,15 @@ function assertCodeBundle(bundle: Bundle, hasEntry: boolean, production: boolean
 }
 
 function environmentRank(name: string): number {
-  if (name === CLIENT_ENVIRONMENT) return 0
-  if (name === VIEWS_ENVIRONMENT) return 1
-  return 2
+  return name === CLIENT_ENVIRONMENT ? 0 : 1
+}
+
+/** The adapter owns exactly client and views; other environments would build
+ * the plugin with rules meant for a different package layout. */
+function assertPluginEnvironment(name: string): void {
+  if (name !== CLIENT_ENVIRONMENT && name !== VIEWS_ENVIRONMENT) {
+    fail(`Unexpected Vite environment for a BiliMusic plugin: ${name}; remove it from vite.config.ts`)
+  }
 }
 
 async function buildManifest(
@@ -298,9 +304,9 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     },
     async buildApp(builder: ViteBuilder): Promise<void> {
       orchestrating = true
-      const environments = Object.values(builder.environments).sort(
-        (left, right) => environmentRank(left.name) - environmentRank(right.name)
-      )
+      const environments = Object.values(builder.environments)
+      for (const environment of environments) assertPluginEnvironment(environment.name)
+      environments.sort((left, right) => environmentRank(left.name) - environmentRank(right.name))
       for (const environment of environments) await builder.build(environment)
       for (const environment of environments) {
         if (!environment.isBuilt) fail(`The ${environment.name} environment did not build`)
