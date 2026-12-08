@@ -97,6 +97,42 @@ describe('normalizeBmpluginConfig', () => {
     ).toThrow(/duplicate/)
   })
 
+  it('validates slot placement, template and tabLabel combinations', () => {
+    const valid = normalizeBmpluginConfig({
+      manifest: {
+        contributes: {
+          slots: [{id: 'top', title: 'Top', placement: 'explore.rankings', template: 'rankedList', tabLabel: 'Top'}]
+        }
+      }
+    })
+    expect(valid.manifest.contributes?.slots).toEqual([
+      {id: 'top', title: 'Top', placement: 'explore.rankings', template: 'rankedList', tabLabel: 'Top'}
+    ])
+    expect(() =>
+      normalizeBmpluginConfig({
+        manifest: {
+          contributes: {slots: [{id: 'cards', title: 'Cards', placement: 'explore.cards', template: 'rankedList'}]}
+        }
+      })
+    ).toThrow(/contributes\.slots\[0\]\.template must be 'card'.*placement is 'explore\.cards'/)
+    expect(() =>
+      normalizeBmpluginConfig({
+        manifest: {
+          contributes: {slots: [{id: 'rankings', title: 'Rankings', placement: 'explore.rankings', template: 'card'}]}
+        }
+      })
+    ).toThrow(/contributes\.slots\[0\]\.template must be 'rankedList'/)
+    expect(() =>
+      normalizeBmpluginConfig({
+        manifest: {
+          contributes: {
+            slots: [{id: 'cards', title: 'Cards', placement: 'explore.cards', template: 'card', tabLabel: 'X'}]
+          }
+        }
+      })
+    ).toThrow(/contributes\.slots\[0\]\.tabLabel is only allowed with template 'rankedList'/)
+  })
+
   it('validates configuration settings through the shared validator', () => {
     expect(() =>
       normalizeBmpluginConfig({

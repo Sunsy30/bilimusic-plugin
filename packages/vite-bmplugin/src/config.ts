@@ -190,15 +190,31 @@ function normalizeTitledEntry(value: unknown, label: string): ThemeContribution 
   }
 }
 
+const SLOT_PLACEMENTS = ['explore.cards', 'explore.rankings'] as const
+type SlotPlacement = (typeof SLOT_PLACEMENTS)[number]
+const SLOT_TEMPLATES = ['card', 'rankedList'] as const
+type SlotTemplate = (typeof SLOT_TEMPLATES)[number]
+const SLOT_TEMPLATE_BY_PLACEMENT: Record<SlotPlacement, SlotTemplate> = {
+  'explore.cards': 'card',
+  'explore.rankings': 'rankedList'
+}
+
 function normalizeSlot(value: unknown, label: string): SlotContribution {
   const slot = expectRecord(value, label)
   assertKnownKeys(slot, ['id', 'title', 'placement', 'template', 'command', 'tabLabel'], label)
   expectLocalId(slot.id, `${label}.id`)
   expectString(slot.title, `${label}.title`, 160)
-  expectEnum(slot.placement, ['explore.cards', 'explore.rankings'] as const, `${label}.placement`)
-  expectEnum(slot.template, ['card', 'rankedList'] as const, `${label}.template`)
+  const placement = expectEnum(slot.placement, SLOT_PLACEMENTS, `${label}.placement`)
+  const template = expectEnum(slot.template, SLOT_TEMPLATES, `${label}.template`)
+  const expectedTemplate = SLOT_TEMPLATE_BY_PLACEMENT[placement]
+  if (template !== expectedTemplate) {
+    fail(`${label}.template must be '${expectedTemplate}' when ${label}.placement is '${placement}'`)
+  }
   if (slot.command !== undefined) expectLocalId(slot.command, `${label}.command`)
-  if (slot.tabLabel !== undefined) expectString(slot.tabLabel, `${label}.tabLabel`, 80)
+  if (slot.tabLabel !== undefined) {
+    if (template !== 'rankedList') fail(`${label}.tabLabel is only allowed with template 'rankedList'`)
+    expectString(slot.tabLabel, `${label}.tabLabel`, 80)
+  }
   return slot as unknown as SlotContribution
 }
 
