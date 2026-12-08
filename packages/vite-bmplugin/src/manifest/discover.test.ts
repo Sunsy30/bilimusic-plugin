@@ -66,7 +66,11 @@ describe('discoverContributions', () => {
       }
     ])
     expect(result.commands).toEqual([
-      {id: 'play', manifest: {title: 'Play', placements: ['player.toolbar'], id: 'play'}}
+      {
+        id: 'play',
+        file: join(projectDir, 'src/commands/play.ts'),
+        manifest: {title: 'Play', placements: ['player.toolbar'], id: 'play'}
+      }
     ])
     expect(result.activationEvents).toEqual(['player.trackChanged', 'library.changed'])
     expect(result.configuration).toEqual({

@@ -9,7 +9,8 @@
     "node": ">=24 <25"
   },
   "files": [
-    "dist"
+    "dist",
+    "client.d.ts"
   ],
   "bin": {
     "vite-bmplugin": "./dist/cli.js"
@@ -22,6 +23,9 @@
     "./config": {
       "types": "./dist/config.d.ts",
       "default": "./dist/config.js"
+    },
+    "./client": {
+      "types": "./client.d.ts"
     },
     "./view": {
       "types": "./dist/view.d.ts",
