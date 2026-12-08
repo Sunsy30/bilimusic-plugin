@@ -1,4 +1,4 @@
-import {cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises'
+import {cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import {dirname, join, posix} from 'node:path'
@@ -94,6 +94,23 @@ describe('bilimusic views build', () => {
 
     const production = await readdir(join(root, 'dist/plugin/production'))
     expect(production.filter(name => name.endsWith('.bmplugin'))).toHaveLength(1)
+  })
+
+  it('writes view HTML under a symlinked project root', async context => {
+    const root = await fixture(base)
+    const linkParent = await mkdtemp(join(tmpdir(), 'vite-bmplugin-link-'))
+    roots.push(linkParent)
+    const linkRoot = join(linkParent, 'project')
+    try {
+      await symlink(root, linkRoot, 'junction')
+    } catch {
+      context.skip()
+      return
+    }
+    await runBuild(linkRoot)
+
+    const archive = await archiveFor(root)
+    expect([...archive.files.keys()]).toContain('views/home/index.html')
   })
 
   it('builds nested views and dedupes platform targets', async () => {

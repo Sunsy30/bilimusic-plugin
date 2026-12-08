@@ -1,4 +1,4 @@
-import {existsSync} from 'node:fs'
+import {existsSync, realpathSync} from 'node:fs'
 import {builtinModules} from 'node:module'
 import {extname, normalize, resolve, sep} from 'node:path'
 import type {ConfigEnv, Plugin, ResolvedConfig, UserConfig, ViteBuilder} from 'vite'
@@ -42,6 +42,21 @@ const ENTRY_FILE = 'code/main.js'
 
 function outputDirectory(mode: string): string {
   return mode === 'development' ? 'dist/plugin/dev/build' : 'dist/plugin/production/build'
+}
+
+/**
+ * Vite realpaths and normalizes the project root before resolving modules, so
+ * virtual ids must use the same form. Otherwise a Windows 8.3 temp path or a
+ * symlinked root makes the HTML output path escape the out directory.
+ */
+function resolvedProjectRoot(path: string, preserveSymlinks: boolean | undefined): string {
+  const resolved = resolve(path)
+  if (preserveSymlinks) return resolved.replaceAll('\\', '/')
+  try {
+    return realpathSync.native(resolved).replaceAll('\\', '/')
+  } catch {
+    return resolved.replaceAll('\\', '/')
+  }
 }
 
 function normalizedPath(path: string): string {
@@ -211,7 +226,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     name: 'bilimusic',
     enforce: 'pre',
     config(userConfig: UserConfig, environment: ConfigEnv): UserConfig | Promise<UserConfig> {
-      root = resolve(userConfig.root ?? process.cwd())
+      root = resolvedProjectRoot(userConfig.root ?? process.cwd(), userConfig.resolve?.preserveSymlinks)
       if (environment.command !== 'build') return {}
       production = environment.mode !== 'development'
       outDir = outputDirectory(environment.mode)
