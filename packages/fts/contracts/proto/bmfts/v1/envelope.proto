@@ -1,0 +1,27 @@
+// @bilimusic/fts index envelope. v1 frozen: field numbers 1-7 must never be
+// reused or change type. A breaking change needs a new format (for example
+// bmfts/2) or a schema_version increment, never an in-place edit of v1.
+syntax = "proto3";
+
+package bmfts.v1;
+
+message IndexEnvelope {
+  string format = 1;
+  uint32 schema_version = 2;
+  Engine engine = 3;
+  string config_hash = 4;
+  string tokenizer_id = 5;
+  Stats stats = 6;
+  bytes payload = 7;
+}
+
+message Engine {
+  string id = 1;
+  string version = 2;
+}
+
+message Stats {
+  uint64 documents = 1;
+  uint64 terms = 2;
+  uint64 bytes = 3;
+}

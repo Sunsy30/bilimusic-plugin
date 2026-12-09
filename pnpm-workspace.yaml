@@ -68,3 +68,6 @@ supportedArchitectures:
 
 allowBuilds:
   esbuild: true
+  # buf's postinstall links the platform binary used to generate the FTS
+  # envelope; no code is compiled at runtime.
+  '@bufbuild/buf': true

@@ -29,9 +29,12 @@ describe('published package', () => {
     roots.push(packDirectory)
     const packed = JSON.parse(
       run('npm', ['pack', '--json', '--silent', '--pack-destination', packDirectory], packageRoot)
-    ) as {filename?: string}[]
+    ) as {filename?: string; files?: {path: string}[]}[]
     const filename = packed[0]?.filename
     expect(filename).toBeDefined()
+    const packedPaths = (packed[0]?.files ?? []).map(file => file.path)
+    expect(packedPaths).toContain('contracts/proto/bmfts/v1/envelope.proto')
+    expect(packedPaths).toContain('dist/gen/bmfts/v1/envelope_pb.js')
     expect((await readdir(packDirectory)).filter(file => file.endsWith('.tgz'))).toHaveLength(1)
 
     const project = await mkdtemp(join(packageRoot, '.tmp-fts-consumer-'))
@@ -62,6 +65,7 @@ describe('published package', () => {
       `import {FTS_ERROR_CODES, type FtsDocument, type FtsEngine, type FtsError, type FtsErrorCode} from '@bilimusic/fts'
 import type {FtsFormat, FtsHit, FtsStats, IndexDescriptor, IndexEntry, IndexStore, IndexStoreCapabilities} from '@bilimusic/fts'
 import type {SearchRequest, SearchResponse, Tokenizer, TokenizerId} from '@bilimusic/fts'
+import {IndexEnvelopeSchema} from '@bilimusic/fts/envelope'
 
 export type PublicTypes = [
   FtsDocument,
@@ -82,6 +86,7 @@ export type PublicTypes = [
 ]
 
 export const codes: readonly FtsErrorCode[] = FTS_ERROR_CODES
+export const envelope = IndexEnvelopeSchema
 `,
       'utf8'
     )
