@@ -1,0 +1,519 @@
+import {FRAMEWORK_PINS, TOOLCHAIN_PINS, type PackageManager} from './pins.js'
+
+export type TemplateName = 'vanilla-ts' | 'react' | 'vue' | 'svelte' | 'view-only'
+
+export interface TemplateChoice {
+  name: TemplateName
+  description: string
+}
+
+export const TEMPLATES: readonly TemplateChoice[] = [
+  {name: 'vanilla-ts', description: 'TypeScript backend and a plain TypeScript view'},
+  {name: 'react', description: 'TypeScript backend and a React view'},
+  {name: 'vue', description: 'TypeScript backend and a Vue view'},
+  {name: 'svelte', description: 'TypeScript backend and a Svelte view'},
+  {name: 'view-only', description: 'A view with the smallest backend entry'}
+]
+
+export function isTemplateName(value: string): value is TemplateName {
+  return TEMPLATES.some(template => template.name === value)
+}
+
+export const templateNames: readonly string[] = TEMPLATES.map(template => template.name)
+
+export type FileContent = string | Uint8Array
+export type TemplateFiles = ReadonlyMap<string, FileContent>
+
+export interface TemplateContext {
+  name: string
+  id: string
+  platforms: readonly string[]
+  packageManager: PackageManager
+  packageManagerField: string | undefined
+  minimal: boolean
+}
+
+interface FrameworkParts {
+  dependencies: Record<string, string>
+  devDependencies: Record<string, string>
+  viteImports: string
+  vitePlugins: readonly string[]
+  viewEntry: string
+  viewFiles: Record<string, string>
+  typecheck: string
+  extraFiles: Record<string, string>
+}
+
+function frameworkFor(template: TemplateName): FrameworkParts {
+  if (template === 'react') {
+    return {
+      dependencies: {react: FRAMEWORK_PINS.react, 'react-dom': FRAMEWORK_PINS.reactDom},
+      devDependencies: {
+        '@types/react': FRAMEWORK_PINS.reactTypes,
+        '@types/react-dom': FRAMEWORK_PINS.reactDomTypes,
+        '@vitejs/plugin-react': FRAMEWORK_PINS.reactPlugin
+      },
+      viteImports: "import react from '@vitejs/plugin-react'",
+      vitePlugins: ['react()'],
+      viewEntry: 'main.tsx',
+      viewFiles: {
+        'main.tsx': `import {StrictMode} from 'react'
+import {createRoot} from 'react-dom/client'
+import {App} from './App'
+
+const container = document.querySelector('#app')
+if (container !== null) {
+  createRoot(container).render(
+    <StrictMode>
+      <App />
+    </StrictMode>
+  )
+}
+`,
+        'App.tsx': `export function App() {
+  return (
+    <main>
+      <h1>Home</h1>
+      <p>This view runs in the WebView. Ask the backend for data through view.request().</p>
+    </main>
+  )
+}
+`
+      },
+      typecheck: 'tsc --noEmit',
+      extraFiles: {}
+    }
+  }
+  if (template === 'vue') {
+    return {
+      dependencies: {vue: FRAMEWORK_PINS.vue},
+      devDependencies: {
+        '@vitejs/plugin-vue': FRAMEWORK_PINS.vuePlugin,
+        'vue-tsc': FRAMEWORK_PINS.vueTsc
+      },
+      viteImports: "import vue from '@vitejs/plugin-vue'",
+      vitePlugins: ['vue()'],
+      viewEntry: 'main.ts',
+      viewFiles: {
+        'main.ts': `import {createApp} from 'vue'
+import App from './App.vue'
+
+const container = document.querySelector('#app')
+if (container !== null) createApp(App).mount(container)
+`,
+        'App.vue': `<script setup lang="ts">
+const title = 'Home'
+</script>
+
+<template>
+  <main>
+    <h1>{{ title }}</h1>
+    <p>This view runs in the WebView. Ask the backend for data through view.request().</p>
+  </main>
+</template>
+`
+      },
+      typecheck: 'vue-tsc --noEmit',
+      extraFiles: {}
+    }
+  }
+  if (template === 'svelte') {
+    return {
+      dependencies: {svelte: FRAMEWORK_PINS.svelte},
+      devDependencies: {
+        '@sveltejs/vite-plugin-svelte': FRAMEWORK_PINS.sveltePlugin,
+        'svelte-check': FRAMEWORK_PINS.svelteCheck
+      },
+      viteImports: "import {svelte} from '@sveltejs/vite-plugin-svelte'",
+      vitePlugins: ['svelte()'],
+      viewEntry: 'main.svelte',
+      viewFiles: {
+        'main.svelte': `<script lang="ts">
+  const title = 'Home'
+</script>
+
+<main>
+  <h1>{title}</h1>
+  <p>This view runs in the WebView. Ask the backend for data through view.request().</p>
+</main>
+`
+      },
+      typecheck: 'svelte-check --tsconfig ./tsconfig.json',
+      extraFiles: {
+        'svelte.config.js': `import {vitePreprocess} from '@sveltejs/vite-plugin-svelte'
+
+export default {
+  preprocess: vitePreprocess()
+}
+`
+      }
+    }
+  }
+  return {
+    dependencies: {},
+    devDependencies: {},
+    viteImports: '',
+    vitePlugins: [],
+    viewEntry: 'main.ts',
+    viewFiles: {
+      'main.ts': `const container = document.querySelector('#app')
+if (container !== null) {
+  container.textContent = 'Hello from the Home view'
+}
+`
+    },
+    typecheck: 'tsc --noEmit',
+    extraFiles: {}
+  }
+}
+
+export function hasExamples(template: TemplateName, minimal: boolean): boolean {
+  return !minimal && template !== 'view-only'
+}
+
+function jsonFile(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`
+}
+
+function packageJson(template: TemplateName, context: TemplateContext): string {
+  const framework = frameworkFor(template)
+  const scripts = {
+    dev: 'vite',
+    build: 'vite build --mode production',
+    'plugin:build': 'vite build --mode production',
+    test: 'vitest run',
+    'plugin:test': 'vitest run',
+    typecheck: framework.typecheck,
+    'plugin:publish': 'vite-bmplugin publish'
+  }
+  const dependencies: Record<string, string> = {
+    '@bilimusic/plugin-sdk': TOOLCHAIN_PINS.sdk,
+    ...framework.dependencies
+  }
+  const devDependencies: Record<string, string> = {
+    '@bilimusic/plugin-tools': TOOLCHAIN_PINS.tools,
+    '@bilimusic/vite-bmplugin': TOOLCHAIN_PINS.viteBmplugin,
+    ...framework.devDependencies,
+    typescript: TOOLCHAIN_PINS.typescript,
+    vite: TOOLCHAIN_PINS.vite,
+    vitest: TOOLCHAIN_PINS.vitest
+  }
+  const manifest: Record<string, unknown> = {
+    name: context.name,
+    version: '0.1.0',
+    private: true,
+    type: 'module'
+  }
+  if (context.packageManagerField !== undefined) manifest.packageManager = context.packageManagerField
+  manifest.engines = {node: TOOLCHAIN_PINS.node}
+  manifest.scripts = scripts
+  manifest.dependencies = dependencies
+  manifest.devDependencies = devDependencies
+  return jsonFile(manifest)
+}
+
+function tsconfig(template: TemplateName): string {
+  const compilerOptions: Record<string, unknown> = {
+    target: 'ES2023',
+    lib: ['ES2023', 'DOM', 'DOM.Iterable'],
+    module: 'ESNext',
+    moduleResolution: 'Bundler',
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+    verbatimModuleSyntax: true,
+    allowImportingTsExtensions: true,
+    types: template === 'svelte' ? ['vite/client', 'svelte'] : ['vite/client']
+  }
+  if (template === 'react') compilerOptions.jsx = 'react-jsx'
+  return jsonFile({
+    compilerOptions,
+    include: ['src', 'tests', 'vite.config.ts', 'vitest.config.ts', 'e2e.config.ts', 'bmplugin.config.ts']
+  })
+}
+
+function viteConfig(template: TemplateName): string {
+  const framework = frameworkFor(template)
+  const imports = framework.viteImports.length > 0 ? `${framework.viteImports}\n` : ''
+  const plugins = framework.vitePlugins.length > 0 ? `${framework.vitePlugins.join(', ')}, ` : ''
+  return `import {defineConfig} from 'vite'
+${imports}import {bilimusic} from '@bilimusic/vite-bmplugin'
+
+export default defineConfig({
+  plugins: [
+    ${plugins}bilimusic({
+      // Defaults: entry ./src/main.ts -> code/main.js, views under ./src/views.
+      entry: './src/main.ts',
+      views: './src/views'
+    })
+  ]
+})
+`
+}
+
+function bmpluginConfig(template: TemplateName, context: TemplateContext): string {
+  const examples = hasExamples(template, context.minimal)
+  const permissions = examples ? "    permissions: ['workspace.notify'],\n" : ''
+  return `import {defineBmpluginConfig} from '@bilimusic/vite-bmplugin/config'
+
+export default defineBmpluginConfig({
+  manifest: {
+    id: ${JSON.stringify(context.id)},
+    platforms: ${JSON.stringify(context.platforms)},
+${permissions}  },
+  marketplace: {
+    name: ${JSON.stringify(context.name)},
+    description: 'A BiliMusic plugin scaffolded by create-bmplugin.',
+    category: 'tool'
+  }
+  // publish: {
+  //   registryRepo: 'owner/registry',
+  //   releaseRepo: 'owner/plugin-releases'
+  // }
+})
+`
+}
+
+function mainEntry(template: TemplateName, context: TemplateContext): string {
+  if (!hasExamples(template, context.minimal)) {
+    return `export function activate(): void {}
+`
+  }
+  return `import type {Sdk} from '@bilimusic/plugin-sdk'
+import {registerCommands} from 'virtual:bmplugin/commands'
+import config from './configuration'
+
+export async function activate(sdk: Sdk): Promise<void> {
+  registerCommands(sdk)
+  config.connect(sdk)
+}
+`
+}
+
+function manifestTest(): string {
+  return `import {readFile, readdir} from 'node:fs/promises'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {readPluginArchive} from '@bilimusic/plugin-tools/core'
+import {beforeAll, describe, expect, it} from 'vitest'
+import {createBuilder} from 'vite'
+
+const archiveDirectory = fileURLToPath(new URL('../dist/plugin/production', import.meta.url))
+
+beforeAll(async () => {
+  const builder = await createBuilder({logLevel: 'silent'})
+  await builder.buildApp()
+}, 120_000)
+
+describe('plugin package', () => {
+  it('builds one archive that passes the shared validator', async () => {
+    const archives = (await readdir(archiveDirectory)).filter(file => file.endsWith('.bmplugin'))
+    expect(archives).toHaveLength(1)
+    const name = archives.at(0) ?? ''
+    const bytes = new Uint8Array(await readFile(join(archiveDirectory, name)))
+    const archive = readPluginArchive(bytes)
+    expect(archive.manifest.format).toBe('bmplugin/1')
+    expect(archive.files.has('manifest.json')).toBe(true)
+  })
+})
+`
+}
+
+function helloTest(): string {
+  return `import {describe, expect, it} from 'vitest'
+import {greeting} from '../src/commands/lib/greeting'
+
+describe('greeting helper', () => {
+  it('greets the given name', () => {
+    expect(greeting('world')).toBe('Hello, world!')
+  })
+})
+`
+}
+
+function readme(context: TemplateContext, template: TemplateName): string {
+  const examples = hasExamples(template, context.minimal)
+  const exampleSection = examples
+    ? `
+## Replace the examples
+
+- src/commands/hello.ts declares the "hello" command and only uses the workspace.notify permission.
+- src/commands/lib/greeting.ts is a helper; only top-level src/commands/*.ts files are discovered as commands.
+- src/activation.ts contributes the player.trackChanged activation event.
+- src/configuration.ts contributes the settings field shown in the settings page.
+- src/themes/example.ts and src/icons/example.ts contribute neutral example themes.
+- assets/ receives static files copied into the package assets/ directory.
+
+Delete an example to remove its contribution from the manifest. Keep the files in sync with
+manifest.permissions in bmplugin.config.ts.
+`
+    : `
+## Next steps
+
+- Add views under src/views/<id>/ with view.config.ts and index.html.
+- Add a command in src/commands/<id>.ts and import registerCommands from virtual:bmplugin/commands in src/main.ts.
+`
+  return `# ${context.name}
+
+BiliMusic plugin scaffolded by create-bmplugin. Plugin identity lives in bmplugin.config.ts;
+package.json only carries the npm identity and version.
+
+## Commands
+
+- pnpm run dev - start the Vite dev server
+- pnpm run build / plugin:build - build dist/plugin/production/<id>-<version>.bmplugin
+- pnpm test / plugin:test - run the Vitest suite
+- pnpm run typecheck - type-check sources and tests
+- pnpm run plugin:publish - publish with vite-bmplugin
+
+Run tests with pnpm test. Do not run bilimusic-plugin test here: it hands tests/ to node --test
+and cannot run Vitest files.
+
+## Marketplace
+
+Replace marketplace/icon.png and add screenshots under marketplace/screenshots/ before
+publishing. Remove the example theme and icon theme (id "example") or replace them; they are
+placeholders, not a finished theme.
+
+Author, license, repository and homepage are intentionally not generated: confirm them yourself
+before publishing.
+${exampleSection}`
+}
+
+const marketplaceIconBase64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+
+function exampleFiles(template: TemplateName, context: TemplateContext): Record<string, string> {
+  if (!hasExamples(template, context.minimal)) return {}
+  return {
+    'src/activation.ts': `import {defineActivationEvents} from '@bilimusic/vite-bmplugin/event'
+
+export default defineActivationEvents(['player.trackChanged'])
+`,
+    'src/configuration.ts': `import {defineConfiguration, type SettingsOf} from '@bilimusic/vite-bmplugin/configuration'
+
+const config = defineConfiguration({
+  settingsVersion: 1,
+  fields: [
+    {key: 'greeting', label: 'Greeting', scope: 'device', type: 'string', maxLength: 40, default: 'Hello'}
+  ]
+})
+
+export default config
+export type Settings = SettingsOf<typeof config>
+`,
+    'src/commands/hello.ts': `import {defineCommand} from '@bilimusic/vite-bmplugin/command'
+import {greeting} from './lib/greeting.ts'
+
+export default defineCommand({
+  title: 'Say hello',
+  description: 'Shows a greeting notification.',
+  handler: async sdk => {
+    await sdk.workspace.notify({severity: 'info', message: greeting('world')})
+  }
+})
+`,
+    'src/commands/lib/greeting.ts': `export function greeting(name: string): string {
+  return \`Hello, \${name}!\`
+}
+`,
+    'src/themes/example.ts': `import {defineTheme} from '@bilimusic/vite-bmplugin/theme'
+
+export default defineTheme({
+  title: 'Example theme',
+  light: {background: '#ffffff', surface: '#f5f5f5', textPrimary: '#1a1a1a'},
+  dark: {background: '#111111', surface: '#1c1c1c', textPrimary: '#f2f2f2'}
+})
+`,
+    'src/icons/example.ts': `import {defineIconTheme} from '@bilimusic/vite-bmplugin/icon-theme'
+
+export default defineIconTheme({
+  title: 'Example icons',
+  defaults: {viewBox: '0 0 24 24', mode: 'fill'},
+  icons: {
+    play: ['M8 5v14l11-7Z'],
+    pause: ['M9 5v14M15 5v14']
+  }
+})
+`,
+    'tests/hello.test.ts': helloTest()
+  }
+}
+
+/** Builds the complete file map for one template; nothing is written here. */
+export function projectFiles(template: TemplateName, context: TemplateContext): TemplateFiles {
+  const framework = frameworkFor(template)
+  const files = new Map<string, FileContent>()
+  files.set('package.json', packageJson(template, context))
+  files.set('tsconfig.json', tsconfig(template))
+  files.set(
+    'vitest.config.ts',
+    `import {defineConfig} from 'vitest/config'
+
+export default defineConfig({
+  test: {
+    include: ['tests/**/*.test.ts']
+  }
+})
+`
+  )
+  files.set('.gitignore', 'node_modules\ndist\n*.local\n.DS_Store\n')
+  files.set('README.md', readme(context, template))
+  files.set('vite.config.ts', viteConfig(template))
+  files.set(
+    'e2e.config.ts',
+    `// Shared E2E environment placeholder. The createTestbed()/e2eEnvironment API is not
+// available yet (H3); keep CDP and cache settings here once it is.
+export default {
+  // cdp: {host: '127.0.0.1', port: 9222},
+  // offline: false,
+  // cacheDir: '<testbed cache directory>'
+}
+`
+  )
+  files.set('bmplugin.config.ts', bmpluginConfig(template, context))
+  files.set(
+    'src/env.d.ts',
+    `/// <reference types="vite/client" />
+import '@bilimusic/vite-bmplugin/client'
+`
+  )
+  files.set('src/main.ts', mainEntry(template, context))
+  files.set(
+    'src/views/home/view.config.ts',
+    `export default {
+  kind: 'view',
+  title: 'Home'
+}
+`
+  )
+  files.set(
+    'src/views/home/index.html',
+    `<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Home</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./${framework.viewEntry}"></script>
+  </body>
+</html>
+`
+  )
+  for (const [name, content] of Object.entries(framework.viewFiles)) {
+    files.set(`src/views/home/${name}`, content)
+  }
+  for (const [name, content] of Object.entries(framework.extraFiles)) files.set(name, content)
+  for (const [name, content] of Object.entries(exampleFiles(template, context))) files.set(name, content)
+  files.set('tests/manifest.test.ts', manifestTest())
+  files.set('assets/.gitkeep', '')
+  files.set('marketplace/icon.png', new Uint8Array(Buffer.from(marketplaceIconBase64, 'base64')))
+  files.set('marketplace/screenshots/.gitkeep', '')
+  if (context.minimal && template !== 'view-only') {
+    for (const directory of ['src/commands', 'src/themes', 'src/icons']) files.set(`${directory}/.gitkeep`, '')
+  }
+  return files
+}

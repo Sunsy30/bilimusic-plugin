@@ -1,0 +1,67 @@
+/* eslint-disable security/detect-non-literal-fs-filename -- the package manifest sits next to the built entry */
+import {readFileSync} from 'node:fs'
+import {relative} from 'node:path'
+import {parseCliArguments, USAGE} from './args.js'
+import {assertTargetWritable, generateProject} from './generate.js'
+import {initGit, installDependencies} from './install.js'
+import {resolveOptions} from './options.js'
+import {createPrompt, nonInteractivePrompt, type ScaffoldPrompt} from './prompts.js'
+
+export interface ScaffoldIo {
+  log(message: string): void
+  error(message: string): void
+}
+
+const consoleIo: ScaffoldIo = {
+  log: message => console.log(message),
+  error: message => console.error(message)
+}
+
+function scaffoldVersion(): string {
+  const contents = readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+  const parsed = JSON.parse(contents) as {version?: unknown}
+  return typeof parsed.version === 'string' ? parsed.version : '0.0.0'
+}
+
+function nextSteps(directory: string, install: boolean, packageManager: string): string {
+  const path = relative(process.cwd(), directory) || '.'
+  const lines = ['', 'Next steps:', `  cd ${path}`]
+  if (!install) lines.push(`  ${packageManager} install`)
+  lines.push(`  ${packageManager} run dev`, `  ${packageManager} test`)
+  return lines.join('\n')
+}
+
+/**
+ * Shared by the bin and tests: parses arguments, generates the project and
+ * optionally installs dependencies and initializes git.
+ */
+export async function createBmplugin(
+  argv: readonly string[],
+  io: ScaffoldIo = consoleIo,
+  prompt?: ScaffoldPrompt
+): Promise<void> {
+  const parsed = parseCliArguments(argv)
+  if (parsed.help) {
+    io.log(USAGE)
+    return
+  }
+  if (parsed.version) {
+    io.log(scaffoldVersion())
+    return
+  }
+  const activePrompt = prompt ?? (parsed.yes ? nonInteractivePrompt() : createPrompt())
+  try {
+    const options = await resolveOptions(parsed, activePrompt)
+    await assertTargetWritable(options, activePrompt)
+    const files = await generateProject(options)
+    io.log(`Created ${String(files.length)} files in ${options.targetDir}`)
+    if (options.install) {
+      io.log(`Installing dependencies with ${options.packageManager}...`)
+      await installDependencies(options)
+    }
+    if (options.git) await initGit(options.targetDir)
+    io.log(nextSteps(options.targetDir, options.install, options.packageManager))
+  } finally {
+    activePrompt.close()
+  }
+}
