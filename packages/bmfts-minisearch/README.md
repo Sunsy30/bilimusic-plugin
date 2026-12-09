@@ -5,10 +5,17 @@ MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插�
 
 ## 当前范围
 
-FTS-04 提供最小闭环：
+FTS-04 / FTS-05 提供最小闭环：
 
-- `createIndex(config, {tokenizer, logger?})`：规范化配置、校验 tokenizer、
-  计算 FTS-03 配置指纹，并返回 `BmftsIndex`。
+- `createIndex(config, options?)`：规范化配置、解析 tokenizer、计算 FTS-03
+  配置指纹，并返回 `BmftsIndex`。
+- 内置 `cjk-bigram-v1` 与 `unicode-v1`（FTS-05）。省略 `options.tokenizer`
+  时按 `config.tokenizerId` 解析内置实现；`options.tokenizer` 仍可用于注入
+  自定义 `Tokenizer`，其 `id` 必须与 `config.tokenizerId` 一致。
+  `cjk-bigram-v1` 做 NFKC 后把 Han 连续串切相邻 bigram、拉丁/数字按整词，
+  单字 Han 不入主索引；`unicode-v1` 按 Unicode 词边界切分，汉字连续串视为
+  一个词。二者都用 `lowercase-v1` 规范化词项。`lowercaseV1` 与
+  `resolveTokenizer` 也作为公开 API 导出。
 - `add` / `remove` / `search` / `stats` / `close`：内存索引、查询与命中裁剪。
   命中只包含 `docId`、`score`、`terms`，不返回原文或 stored fields。
 - `search` 的 `limit` 默认 20、上限 100，支持 `offset`、`operator`、`filter`、
@@ -18,9 +25,9 @@ FTS-04 提供最小闭环：
 
 尚未实现：
 
-- 默认分词器 `cjk-bigram-v1` / `unicode-v1`（FTS-05）：当前必须传入自定义
-  `Tokenizer`，其 `id` 必须与 `config.tokenizerId` 一致。
-- 查询策略细节（FTS-06）。
+- 查询策略细节（FTS-06）。其中非 Han CJK（假名、韩文等）的 bigram 处理，
+  以及拉丁/数字的子 token（如 `iphone15` → `iphone15` / `iphone` / `15`），
+  按契约表暂按整词处理，留待 FTS-06 评估。
 - 信封序列化与加载（FTS-07）：`serialize()` / `open()` 暂时以
   `unsupported_format` 拒绝。
 - `IndexStore` 与 Node/Blob 适配器（FTS-08）。
@@ -30,23 +37,29 @@ FTS-04 提供最小闭环：
 ```ts
 import {createIndex} from 'bmfts-minisearch'
 
-const tokenizer = {
-  id: 'my-tokenizer-v1',
-  tokenize(text: string) {
-    return text.toLowerCase().split(/\s+/u).filter(Boolean)
-  }
-}
+// cjk-bigram-v1 与 unicode-v1 无需传入 tokenizer。
+const index = createIndex({
+  fields: ['title', 'body'],
+  storeFields: ['title'],
+  tokenizerId: 'cjk-bigram-v1'
+})
 
-const index = createIndex(
-  {fields: ['title', 'body'], storeFields: ['title'], tokenizerId: 'my-tokenizer-v1'},
-  {tokenizer}
-)
+await index.add([
+  {id: 'a', title: '音乐', body: 'listen to music'},
+  {id: 'b', title: '播客', body: 'podcast'}
+])
+const response = await index.search({query: '音乐', limit: 10})
 
-await index.add([{id: 'a', title: 'Music', body: 'listen to music'}])
-const response = await index.search({query: 'music', limit: 10})
-
-// response.hits: [{docId: 'a', score: 1.2, terms: ['music']}]
+// response.hits: [{docId: 'a', score: 1.2, terms: ['音乐']}]
 ```
+
+自定义分词器通过 `options.tokenizer` 注入，`id` 必须与
+`config.tokenizerId` 一致；未知 id 且没有对应内置实现时抛
+`invalid_config`。
+
+内置 tokenizer 固定使用 `lowercase-v1`。`FtsConfig.processTermId` 当前只作为
+声明进入配置指纹；把它与实际 `processTerm` 的语义校验留到 FTS-07 的加载
+校验。
 
 配置非法、tokenizer id 不匹配、文档缺 id、批内重复 id 等情况分别抛出
 `invalid_config`、`invalid_document`、`duplicate_id`，调用方按 `error.code`
