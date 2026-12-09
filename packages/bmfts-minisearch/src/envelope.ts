@@ -111,6 +111,10 @@ export function encodeEnvelope(metadata: EnvelopeMetadata, payload: Uint8Array):
     size = encoded.length
     encoded = encodeAt(metadata, payload, size)
   }
+  // stats.bytes must describe the bytes it is embedded in; a schema change
+  // that breaks the fixed point must fail loudly instead of emitting an
+  // envelope that cannot be validated.
+  if (encoded.length !== size) throw new Error('bmfts envelope stats.bytes did not converge')
   return encoded
 }
 

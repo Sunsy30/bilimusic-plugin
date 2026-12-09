@@ -277,6 +277,8 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
   }
   const snapshot = (): {payload: Uint8Array; documents: number; terms: number} => {
     if (cachedSnapshot !== undefined) return cachedSnapshot
+    // Payload compression is deferred until the capacity and QuickJS results
+    // are in; see README, "序列化与压缩".
     const json = mini.toJSON()
     cachedSnapshot = {
       payload: encodeSnapshot(JSON.stringify(json)),
