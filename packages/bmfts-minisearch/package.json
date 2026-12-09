@@ -1,0 +1,36 @@
+{
+  "name": "bmfts-minisearch",
+  "version": "0.1.0",
+  "description": "MiniSearch adapter for the BiliMusic FTS contract",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node ../../node_modules/tsgo/bin/tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@bilimusic/fts": "workspace:^",
+    "minisearch": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sunsy30/bilimusic-plugin.git",
+    "directory": "packages/bmfts-minisearch"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

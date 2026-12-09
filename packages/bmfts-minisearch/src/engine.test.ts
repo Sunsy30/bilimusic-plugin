@@ -1,0 +1,257 @@
+import {readFile} from 'node:fs/promises'
+import {computeConfigHash, type FtsConfig, type FtsDocument, type IndexDescriptor, type Tokenizer} from '@bilimusic/fts'
+import {describe, expect, it} from 'vitest'
+import {createIndex, ENGINE_ID, ENGINE_VERSION, type BmftsIndex} from './engine.js'
+
+const tokenizer: Tokenizer = {
+  id: 'test-v1',
+  tokenize(text: string) {
+    return text
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(token => token.length > 0)
+  }
+}
+
+const config: FtsConfig = {
+  fields: ['title', 'body'],
+  storeFields: ['title'],
+  tokenizerId: 'test-v1'
+}
+
+function newIndex(overrides: Partial<FtsConfig> = {}): BmftsIndex {
+  return createIndex({...config, ...overrides}, {tokenizer})
+}
+
+function compareIds(left: string, right: string): number {
+  if (left < right) return -1
+  if (left > right) return 1
+  return 0
+}
+
+function sorted(ids: string[]): string[] {
+  return ids.toSorted(compareIds)
+}
+
+const documents = [
+  {id: 'a', title: 'Music podcast', body: 'Listen to music every day'},
+  {id: 'b', title: 'Cooking', body: 'Recipes and music for dinner'}
+]
+
+describe('createIndex', () => {
+  it('records a descriptor with the FTS-03 fingerprint', () => {
+    const index = newIndex()
+
+    expect(index.id).toBe(ENGINE_ID)
+    expect(index.version).toBe(ENGINE_VERSION)
+    expect(index.descriptor).toMatchObject({
+      format: 'bmfts/1',
+      schemaVersion: 1,
+      engine: {id: ENGINE_ID, version: ENGINE_VERSION},
+      tokenizerId: 'test-v1',
+      fields: ['title', 'body'],
+      storeFields: ['title']
+    })
+    expect(index.descriptor.configHash).toBe(computeConfigHash(config))
+  })
+
+  it('keeps the engine version in sync with the package version', async () => {
+    const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as {
+      version?: string
+    }
+    expect(ENGINE_VERSION).toBe(manifest.version)
+  })
+
+  it('fingerprints field order', () => {
+    expect(newIndex({fields: ['body', 'title']}).descriptor.configHash).not.toBe(newIndex().descriptor.configHash)
+  })
+
+  it('rejects a tokenizer whose id does not match the config', () => {
+    expect(() => createIndex(config, {tokenizer: {...tokenizer, id: 'other-v1'}})).toThrow(
+      expect.objectContaining({code: 'invalid_config'})
+    )
+  })
+
+  it('accepts tokenizers whose methods live on the class prototype', async () => {
+    class ClassTokenizer {
+      readonly id = 'test-v1'
+
+      tokenize(text: string): string[] {
+        return text
+          .toLowerCase()
+          .split(/[^\p{L}\p{N}]+/u)
+          .filter(token => token.length > 0)
+      }
+    }
+
+    const index = createIndex(config, {tokenizer: new ClassTokenizer()})
+    await index.add(documents)
+    const response = await index.search({query: 'music'})
+
+    expect(sorted(response.hits.map(hit => hit.docId))).toEqual(['a', 'b'])
+  })
+
+  it('rejects missing options with an invalid_config error', () => {
+    expect(() => createIndex(config, undefined as never)).toThrow(expect.objectContaining({code: 'invalid_config'}))
+  })
+
+  it('rejects configurations without searchable fields', () => {
+    expect(() => newIndex({fields: []})).toThrow(expect.objectContaining({code: 'invalid_config'}))
+  })
+})
+
+describe('add and search', () => {
+  it('indexes documents and returns contract hits only', async () => {
+    const index = newIndex()
+    await index.add(documents)
+
+    const response = await index.search({query: 'music'})
+    expect(response.total).toBe(2)
+    expect(response.truncated).toBe(false)
+    for (const hit of response.hits) {
+      expect(sorted(Object.keys(hit))).toEqual(['docId', 'score', 'terms'])
+      expect(hit.score).toBeGreaterThan(0)
+      expect(hit.terms).toContain('music')
+    }
+    expect(sorted(response.hits.map(hit => hit.docId))).toEqual(['a', 'b'])
+  })
+
+  it('supports OR and AND operators', async () => {
+    const index = newIndex()
+    await index.add(documents)
+
+    const or = await index.search({query: 'music podcast', operator: 'OR'})
+    const and = await index.search({query: 'music podcast', operator: 'AND'})
+    expect(sorted(or.hits.map(hit => hit.docId))).toEqual(['a', 'b'])
+    expect(and.hits.map(hit => hit.docId)).toEqual(['a'])
+  })
+
+  it('applies limit, offset and truncation', async () => {
+    const index = newIndex()
+    const many = Array.from({length: 5}, (_, number) => ({id: `doc-${String(number)}`, title: 'music'}))
+    await index.add(many)
+
+    const first = await index.search({query: 'music', limit: 2})
+    expect(first.hits).toHaveLength(2)
+    expect(first.total).toBe(5)
+    expect(first.truncated).toBe(true)
+
+    const last = await index.search({query: 'music', limit: 2, offset: 4})
+    expect(last.hits).toHaveLength(1)
+    expect(last.truncated).toBe(false)
+  })
+
+  it('defaults to 20 hits and caps the limit at 100', async () => {
+    const index = newIndex()
+    const many = Array.from({length: 105}, (_, number) => ({id: `doc-${String(number)}`, title: 'music'}))
+    await index.add(many)
+
+    expect((await index.search({query: 'music'})).hits).toHaveLength(20)
+    expect((await index.search({query: 'music', limit: 500})).hits).toHaveLength(100)
+  })
+
+  it('filters on stored fields and boosts matching fields', async () => {
+    const index = newIndex()
+    await index.add(documents)
+
+    const filtered = await index.search({query: 'music', filter: {title: 'Cooking'}})
+    expect(filtered.hits.map(hit => hit.docId)).toEqual(['b'])
+
+    const boosted = await index.search({query: 'music', boost: {title: 2}})
+    expect(boosted.hits[0]?.docId).toBe('a')
+  })
+
+  it('rejects invalid paging and operator values', async () => {
+    const index = newIndex()
+    await index.add(documents)
+
+    await expect(index.search({query: 'music', limit: 0})).rejects.toMatchObject({code: 'invalid_config'})
+    await expect(index.search({query: 'music', offset: -1})).rejects.toMatchObject({code: 'invalid_config'})
+    await expect(index.search({query: 'music', operator: 'XOR' as 'OR'})).rejects.toMatchObject({
+      code: 'invalid_config'
+    })
+  })
+
+  it('rejects duplicate ids within a batch', async () => {
+    const index = newIndex()
+    await expect(
+      index.add([
+        {id: 'a', title: 'one'},
+        {id: 'a', title: 'two'}
+      ])
+    ).rejects.toMatchObject({code: 'duplicate_id'})
+  })
+
+  it('rejects ids that already exist in a previous batch', async () => {
+    const index = newIndex()
+    await index.add([{id: 'a', title: 'one'}])
+    await expect(index.add([{id: 'a', title: 'two'}])).rejects.toMatchObject({code: 'duplicate_id'})
+
+    await index.remove(['a'])
+    await index.add([{id: 'a', title: 'three'}])
+    expect((await index.search({query: 'three'})).hits.map(hit => hit.docId)).toEqual(['a'])
+  })
+
+  it('rejects documents without a string id', async () => {
+    const index = newIndex()
+    await expect(index.add([{title: 'missing id'} as unknown as FtsDocument])).rejects.toMatchObject({
+      code: 'invalid_document'
+    })
+    await expect(index.add([{id: 1, title: 'numeric'} as unknown as FtsDocument])).rejects.toMatchObject({
+      code: 'invalid_document'
+    })
+  })
+
+  it('removes documents and ignores unknown ids', async () => {
+    const index = newIndex()
+    await index.add(documents)
+
+    await index.remove(['a', 'missing'])
+    const response = await index.search({query: 'music'})
+    expect(response.hits.map(hit => hit.docId)).toEqual(['b'])
+  })
+
+  it('produces the same results regardless of insertion order', async () => {
+    const first = newIndex()
+    const second = newIndex()
+    await first.add(documents)
+    await second.add([...documents].reverse())
+
+    expect(await first.search({query: 'music'})).toEqual(await second.search({query: 'music'}))
+    expect(await first.stats()).toEqual(await second.stats())
+  })
+})
+
+describe('lifecycle', () => {
+  it('reports stats', async () => {
+    const index = newIndex()
+    await index.add(documents)
+
+    const stats = await index.stats()
+    expect(stats.documents).toBe(2)
+    expect(stats.terms).toBeGreaterThan(0)
+    expect(stats.bytes).toBeGreaterThan(0)
+
+    await index.remove(['a'])
+    expect((await index.stats()).documents).toBe(1)
+  })
+
+  it('rejects serialization until the envelope codec lands', async () => {
+    const index = newIndex()
+    await index.add(documents)
+
+    await expect(index.serialize()).rejects.toMatchObject({code: 'unsupported_format'})
+    await expect(index.open({} as IndexDescriptor, new Uint8Array())).rejects.toMatchObject({
+      code: 'unsupported_format'
+    })
+  })
+
+  it('rejects operations after close and allows closing twice', async () => {
+    const index = newIndex()
+    await index.add(documents)
+    await index.close()
+    await index.close()
+
+    await expect(index.search({query: 'music'})).rejects.toMatchObject({code: 'invalid_config'})
+  })
+})
