@@ -19,6 +19,6 @@ const rootTsc = join(repoRoot, 'node_modules/typescript/bin/tsc')
 export function setup(): void {
   const tsc = existsSync(adapterTsc) ? adapterTsc : rootTsc
   execFileSync(process.execPath, [tsc, '-p', join(adapterDirectory, 'tsconfig.build.json')], {
-    stdio: 'pipe'
+    stdio: 'inherit'
   })
 }
