@@ -28,6 +28,11 @@ GitHub environment 手工触发，PR 不能发布任何产物。
   属于契约变更，需要单独评审并在发布说明中写明。
 - `bmfts-minisearch` 运行时依赖 `minisearch`（精确锁版本）与 `@bilimusic/fts`；升级
   `minisearch` 必须重跑索引兼容测试，并按需要提升 `engine.version`。
+- 不引入 `lodash-es` 一类的通用工具库。去重、分组、分页、排序都用原生
+  `Set` / `Map` 与显式循环：它们不增加插件产物体积和 QuickJS 启动开销，也便于
+  钉住跨平台行为。若 bmfts 或 bmknow 的算法确实需要深合并、深比较、防抖等
+  非平凡工具，先单独提案，走本节的依赖评审、catalog 精确锁版本和
+  `THIRD_PARTY_NOTICES.md`，并测量插件体积与启动开销。
 
 ## 发布前检查
 

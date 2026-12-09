@@ -22,10 +22,13 @@ import {resolveTokenizer} from './tokenizers.js'
 export const ENGINE_ID = 'bmfts.minisearch'
 
 /** Engine implementation version; it must match the published package version. */
-export const ENGINE_VERSION = '0.2.0'
+export const ENGINE_VERSION = '0.3.0'
 
 const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 100
+
+/** Maximum accepted query length, in UTF-16 code units. */
+export const MAX_QUERY_LENGTH = 1024
 
 /** Log sink for MiniSearch diagnostics; defaults to discarding messages. */
 export type EngineLogger = (level: 'debug' | 'info' | 'warn' | 'error', message: string, code?: string) => void
@@ -100,6 +103,34 @@ function compareIds(left: string, right: string): number {
   if (left < right) return -1
   if (left > right) return 1
   return 0
+}
+
+const NON_WORD_RUN = /[^\p{L}\p{N}]+/u
+
+/**
+ * Splits a query that produced no indexed terms into letter/digit runs. The
+ * built-in CJK tokenizer reaches this path only for single-character Han runs,
+ * which are deliberately not indexed.
+ */
+function fallbackRuns(query: string): string[] {
+  return query
+    .normalize('NFKC')
+    .split(NON_WORD_RUN)
+    .filter(run => run.length > 0)
+}
+
+function countOccurrences(text: string, term: string): number {
+  let count = 0
+  let index = text.indexOf(term)
+  while (index !== -1) {
+    count += 1
+    index = text.indexOf(term, index + term.length)
+  }
+  return count
+}
+
+function matchesFilter(document: Record<string, unknown>, filter: Record<string, unknown>): boolean {
+  return Object.entries(filter).every(([field, value]) => document[field] === value)
 }
 
 function utf8Length(code: number): number {
@@ -224,6 +255,70 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
     if (closed) throw ftsError('invalid_config', 'index is closed')
   }
 
+  // MiniSearch keeps only `storeFields`, so the adapter retains a shallow
+  // snapshot of every document to serve the single-character fallback. The
+  // snapshot shares string values with the caller's documents instead of
+  // copying text.
+  const searchableDocuments = new Map<string, Record<string, unknown>>()
+
+  const tokenizeQuery = (text: string): string[] => {
+    const terms: string[] = []
+    for (const term of tokenizer.tokenize(text)) {
+      const processed = tokenizer.processTerm === undefined ? term : tokenizer.processTerm(term)
+      if (processed !== null) terms.push(processed)
+    }
+    return terms
+  }
+
+  const countInFields = (
+    document: Record<string, unknown>,
+    term: string,
+    boost: Record<string, number> | undefined
+  ): number => {
+    let occurrences = 0
+    for (const field of normalized.fields) {
+      const value = document[field]
+      if (typeof value !== 'string') continue
+      occurrences += countOccurrences(value, term) * (boost?.[field] ?? 1)
+    }
+    return occurrences
+  }
+
+  const scanDocument = (
+    document: Record<string, unknown>,
+    runs: readonly string[],
+    boost: Record<string, number> | undefined,
+    operator: 'OR' | 'AND'
+  ): {score: number; terms: string[]} | undefined => {
+    let score = 0
+    const terms: string[] = []
+    for (const run of runs) {
+      const occurrences = countInFields(document, run, boost)
+      if (occurrences === 0) continue
+      score += occurrences
+      terms.push(run)
+    }
+    if (terms.length === 0) return undefined
+    if (operator === 'AND' && terms.length < runs.length) return undefined
+    return {score, terms}
+  }
+
+  const scanFallback = (
+    query: string,
+    operator: 'OR' | 'AND',
+    boost: Record<string, number> | undefined,
+    filter: Record<string, unknown> | undefined
+  ): FtsHit[] => {
+    const runs = [...new Set(fallbackRuns(query))]
+    const matches: FtsHit[] = []
+    for (const [docId, document] of searchableDocuments) {
+      if (filter !== undefined && !matchesFilter(document, filter)) continue
+      const match = scanDocument(document, runs, boost, operator)
+      if (match !== undefined) matches.push({docId, ...match})
+    }
+    return matches.sort((left, right) => right.score - left.score || compareIds(left.docId, right.docId))
+  }
+
   const engine: BmftsIndex = {
     id: ENGINE_ID,
     version: ENGINE_VERSION,
@@ -250,6 +345,10 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
         compareIds(left[normalized.idField] as string, right[normalized.idField] as string)
       )
       mini.addAll(sortedDocuments)
+      for (const document of sortedDocuments) {
+        const record = document as unknown as Record<string, unknown>
+        searchableDocuments.set(record[normalized.idField] as string, {...record})
+      }
     },
 
     async remove(ids: string[]): Promise<void> {
@@ -258,13 +357,20 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
       const validated = ids.map((id, index) => expectString(id, `ids[${index}]`))
       // Contract: ids that are not in the index are ignored, while MiniSearch
       // throws for them on discard.
-      for (const id of validated) if (mini.has(id)) mini.discard(id)
+      for (const id of validated) {
+        if (mini.has(id)) mini.discard(id)
+        searchableDocuments.delete(id)
+      }
     },
 
     async search(request: SearchRequest): Promise<SearchResponse> {
       assertOpen()
       const input = expectRecord(request, 'search request')
       const query = expectString(input.query, 'search.query')
+      if (query.trim().length === 0) throw ftsError('invalid_config', 'search.query must not be empty')
+      if (query.length > MAX_QUERY_LENGTH) {
+        throw ftsError('invalid_config', `search.query must not exceed ${MAX_QUERY_LENGTH} UTF-16 code units`)
+      }
       const limit = normalizeLimit(input.limit as number | undefined)
       const offset = normalizeOffset(input.offset as number | undefined)
       const operator = input.operator ?? 'OR'
@@ -273,21 +379,28 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
       }
       const boost = normalizeBoost(input.boost)
       const filter = normalizeFilter(input.filter)
-      const results = mini.search(query, {
-        combineWith: operator,
-        ...(boost === undefined ? {} : {boost}),
-        ...(filter === undefined
-          ? {}
-          : {filter: result => Object.entries(filter).every(([field, value]) => result[field] === value)})
-      })
-      const total = results.length
-      const page = results.slice(offset, offset + limit)
-      const hits: FtsHit[] = page.map(result => ({
-        docId: String(result.id),
-        score: result.score,
-        terms: [...new Set(result.terms)]
-      }))
-      return {hits, total, truncated: offset + page.length < total}
+      const queryTerms = tokenizeQuery(query)
+      const matches: FtsHit[] =
+        queryTerms.length > 0
+          ? mini
+              .search(query, {
+                combineWith: operator,
+                prefix: false,
+                fuzzy: false,
+                ...(boost === undefined ? {} : {boost}),
+                ...(filter === undefined
+                  ? {}
+                  : {filter: result => Object.entries(filter).every(([field, value]) => result[field] === value)})
+              })
+              .map(result => ({
+                docId: String(result.id),
+                score: result.score,
+                terms: [...new Set(result.terms)]
+              }))
+          : scanFallback(query, operator, boost, filter)
+      const total = matches.length
+      const page = matches.slice(offset, offset + limit)
+      return {hits: page, total, truncated: offset + page.length < total}
     },
 
     async serialize(): Promise<Uint8Array> {
@@ -314,6 +427,7 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
     async close(): Promise<void> {
       if (closed) return
       mini.removeAll()
+      searchableDocuments.clear()
       closed = true
     }
   }
