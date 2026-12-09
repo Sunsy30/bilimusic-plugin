@@ -9,10 +9,21 @@ export const UNICODE_V1_ID = 'unicode-v1'
 /** Stable id of the default term normalization step. */
 export const LOWERCASE_V1_ID = 'lowercase-v1'
 
+// Explicit ranges instead of `\p{Script=Han}` so that the module keeps working
+// in embedded runtimes with partial Unicode property support.
 const HAN_RANGES: readonly (readonly [number, number])[] = [
   [0x3400, 0x4dbf], // CJK Unified Ideographs Extension A
   [0x4e00, 0x9fff], // CJK Unified Ideographs
-  [0xf900, 0xfaff] // CJK Compatibility Ideographs
+  [0xf900, 0xfaff], // CJK Compatibility Ideographs
+  [0x20000, 0x2a6df], // Extension B
+  [0x2a700, 0x2b73f], // Extension C
+  [0x2b740, 0x2b81f], // Extension D
+  [0x2b820, 0x2ceaf], // Extension E
+  [0x2ceb0, 0x2ebef], // Extension F
+  [0x2ebf0, 0x2ee5f], // Extension I
+  [0x30000, 0x3134f], // Extension G
+  [0x31350, 0x323af], // Extension H
+  [0x2f800, 0x2fa1f] // Compatibility Ideographs Supplement
 ]
 
 function isHan(codePoint: number): boolean {
@@ -30,8 +41,8 @@ function isWordCharacter(character: string): boolean {
 }
 
 /**
- * Default term normalization: lowercases the term with the host locale rules
- * of `String.prototype.toLowerCase`.
+ * Default term normalization: lowercases the term with the Unicode default
+ * case mapping of `String.prototype.toLowerCase`.
  *
  * @param term - Term produced by a tokenizer.
  * @returns The lowercased term.

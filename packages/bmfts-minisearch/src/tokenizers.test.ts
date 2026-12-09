@@ -50,6 +50,10 @@ describe('cjk-bigram-v1', () => {
     expect(terms(cjkBigramV1, 'Ｌｉｓｔｅｎ ①')).toEqual(['listen', '1'])
   })
 
+  it('treats Extension B and later Han characters as bigrams too', () => {
+    expect(terms(cjkBigramV1, '𠮷野家')).toEqual(['𠮷野', '野家'])
+  })
+
   it('treats emoji, symbols and unknown characters as separators', () => {
     expect(terms(cjkBigramV1, '🎵音乐🎶♬ 𝄞')).toEqual(['音乐'])
     expect(() => terms(cjkBigramV1, 'a\uD800b')).not.toThrow()

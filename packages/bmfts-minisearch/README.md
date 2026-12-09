@@ -25,7 +25,9 @@ FTS-04 / FTS-05 提供最小闭环：
 
 尚未实现：
 
-- 查询策略细节（FTS-06）。
+- 查询策略细节（FTS-06）。其中非 Han CJK（假名、韩文等）的 bigram 处理，
+  以及拉丁/数字的子 token（如 `iphone15` → `iphone15` / `iphone` / `15`），
+  按契约表暂按整词处理，留待 FTS-06 评估。
 - 信封序列化与加载（FTS-07）：`serialize()` / `open()` 暂时以
   `unsupported_format` 拒绝。
 - `IndexStore` 与 Node/Blob 适配器（FTS-08）。
@@ -54,6 +56,10 @@ const response = await index.search({query: '音乐', limit: 10})
 自定义分词器通过 `options.tokenizer` 注入，`id` 必须与
 `config.tokenizerId` 一致；未知 id 且没有对应内置实现时抛
 `invalid_config`。
+
+内置 tokenizer 固定使用 `lowercase-v1`。`FtsConfig.processTermId` 当前只作为
+声明进入配置指纹；把它与实际 `processTerm` 的语义校验留到 FTS-07 的加载
+校验。
 
 配置非法、tokenizer id 不匹配、文档缺 id、批内重复 id 等情况分别抛出
 `invalid_config`、`invalid_document`、`duplicate_id`，调用方按 `error.code`
