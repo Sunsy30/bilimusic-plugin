@@ -81,6 +81,12 @@ export async function resolveOptions(parsed: CliArguments, prompt: ScaffoldPromp
   if (!PACKAGE_MANAGERS.includes(packageManager as PackageManager)) {
     fail(`Unknown package manager "${packageManager}"; expected one of ${PACKAGE_MANAGERS.join(', ')}`)
   }
+  if (template === 'monorepo' && packageManager !== 'pnpm') {
+    fail('The monorepo template uses pnpm workspaces and the pnpm --filter protocol; pass --package-manager pnpm')
+  }
+  if (template === 'monorepo' && parsed.minimal) {
+    fail('The monorepo template always generates a complete example plugin; --minimal is not supported')
+  }
   return {
     targetDir,
     template,

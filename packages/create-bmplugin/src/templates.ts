@@ -1,6 +1,6 @@
 import {FRAMEWORK_PINS, TOOLCHAIN_PINS, type PackageManager} from './pins.js'
 
-export type TemplateName = 'vanilla-ts' | 'react' | 'vue' | 'svelte' | 'view-only'
+export type TemplateName = 'vanilla-ts' | 'react' | 'vue' | 'svelte' | 'view-only' | 'monorepo'
 
 export interface TemplateChoice {
   name: TemplateName
@@ -12,7 +12,8 @@ export const TEMPLATES: readonly TemplateChoice[] = [
   {name: 'react', description: 'TypeScript backend and a React view'},
   {name: 'vue', description: 'TypeScript backend and a Vue view'},
   {name: 'svelte', description: 'TypeScript backend and a Svelte view'},
-  {name: 'view-only', description: 'A view with the smallest backend entry'}
+  {name: 'view-only', description: 'A view with the smallest backend entry'},
+  {name: 'monorepo', description: 'A pnpm workspace with one React example plugin and a shared package'}
 ]
 
 export function isTemplateName(value: string): value is TemplateName {
@@ -168,6 +169,7 @@ if (container !== null) {
 }
 
 export function hasExamples(template: TemplateName, minimal: boolean): boolean {
+  if (template === 'monorepo') return true
   return !minimal && template !== 'view-only'
 }
 
@@ -298,10 +300,15 @@ import {readPluginArchive} from '@bilimusic/plugin-tools/core'
 import {beforeAll, describe, expect, it} from 'vitest'
 import {createBuilder} from 'vite'
 
+const projectRoot = fileURLToPath(new URL('..', import.meta.url))
 const archiveDirectory = fileURLToPath(new URL('../dist/plugin/production', import.meta.url))
 
 beforeAll(async () => {
-  const builder = await createBuilder({logLevel: 'silent'})
+  const builder = await createBuilder({
+    root: projectRoot,
+    configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
+    logLevel: 'silent'
+  })
   await builder.buildApp()
 }, 120_000)
 
@@ -443,6 +450,7 @@ export default defineIconTheme({
 
 /** Builds the complete file map for one template; nothing is written here. */
 export function projectFiles(template: TemplateName, context: TemplateContext): TemplateFiles {
+  if (template === 'monorepo') return monorepoFiles(context)
   const framework = frameworkFor(template)
   const files = new Map<string, FileContent>()
   files.set('package.json', packageJson(template, context))
@@ -516,5 +524,343 @@ import '@bilimusic/vite-bmplugin/client'
   if (context.minimal && template !== 'view-only') {
     for (const directory of ['src/commands', 'src/themes', 'src/icons']) files.set(`${directory}/.gitkeep`, '')
   }
+  return files
+}
+
+function monorepoPackageNames(context: TemplateContext): {example: string; shared: string} {
+  const slash = context.name.indexOf('/')
+  if (context.name.startsWith('@') && slash > 0) {
+    const scope = context.name.slice(0, slash)
+    return {example: `${scope}/example`, shared: `${scope}/utils`}
+  }
+  return {example: `${context.name}-example`, shared: `${context.name}-utils`}
+}
+
+function monorepoRootPackageJson(context: TemplateContext): string {
+  return jsonFile({
+    name: context.name,
+    version: '0.1.0',
+    private: true,
+    type: 'module',
+    packageManager: context.packageManagerField,
+    engines: {node: TOOLCHAIN_PINS.node},
+    scripts: {
+      dev: 'node scripts/plugins.mjs dev --parallel',
+      build: 'node scripts/plugins.mjs build',
+      typecheck: 'node scripts/plugins.mjs typecheck',
+      test: 'vitest run'
+    },
+    devDependencies: {
+      '@bilimusic/plugin-tools': 'catalog:',
+      '@bilimusic/vite-bmplugin': 'catalog:',
+      '@types/react': 'catalog:',
+      '@types/react-dom': 'catalog:',
+      '@vitejs/plugin-react': 'catalog:',
+      react: 'catalog:',
+      'react-dom': 'catalog:',
+      typescript: 'catalog:',
+      vite: 'catalog:',
+      vitest: 'catalog:'
+    }
+  })
+}
+
+function monorepoWorkspaceYaml(): string {
+  return `packages:
+  - packages/*
+  - packages/shared/*
+  - tooling/*
+
+catalog:
+  '@bilimusic/plugin-sdk': ${TOOLCHAIN_PINS.sdk}
+  '@bilimusic/plugin-tools': ${TOOLCHAIN_PINS.tools}
+  '@bilimusic/vite-bmplugin': ${TOOLCHAIN_PINS.viteBmplugin}
+  '@types/react': ${FRAMEWORK_PINS.reactTypes}
+  '@types/react-dom': ${FRAMEWORK_PINS.reactDomTypes}
+  '@vitejs/plugin-react': ${FRAMEWORK_PINS.reactPlugin}
+  react: ${FRAMEWORK_PINS.react}
+  react-dom: ${FRAMEWORK_PINS.reactDom}
+  typescript: ${TOOLCHAIN_PINS.typescript}
+  vite: ${TOOLCHAIN_PINS.vite}
+  vitest: ${TOOLCHAIN_PINS.vitest}
+`
+}
+
+function monorepoTsconfigBase(): string {
+  return jsonFile({
+    compilerOptions: {
+      target: 'ES2023',
+      lib: ['ES2023', 'DOM', 'DOM.Iterable'],
+      module: 'ESNext',
+      moduleResolution: 'Bundler',
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      verbatimModuleSyntax: true,
+      allowImportingTsExtensions: true,
+      jsx: 'react-jsx',
+      types: ['vite/client']
+    }
+  })
+}
+
+function monorepoVitestConfig(): string {
+  return `import {defineConfig} from 'vitest/config'
+import {listPlugins} from './scripts/plugins.mjs'
+
+export default defineConfig({
+  test: {
+    include: listPlugins().flatMap(plugin => [\`\${plugin.dir}/tests/**/*.test.ts\`])
+  }
+})
+`
+}
+
+function monorepoPluginsScript(): string {
+  return `#!/usr/bin/env node
+// Discovers plugins under packages/* and forwards a package script to each one.
+import {existsSync, readdirSync, readFileSync} from 'node:fs'
+import {join, relative, sep} from 'node:path'
+import {spawn} from 'node:child_process'
+import {pathToFileURL} from 'node:url'
+
+const CONFIG_FILE = 'bmplugin.config.ts'
+
+function pluginName(directory) {
+  const file = join(directory, 'package.json')
+  if (!existsSync(file)) throw new Error('Plugin at ' + directory + ' has ' + CONFIG_FILE + ' but no package.json')
+  let manifest
+  try {
+    manifest = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    throw new Error('Cannot parse ' + file + ': ' + error.message)
+  }
+  if (typeof manifest.name !== 'string' || manifest.name.length === 0) {
+    throw new Error('Package at ' + directory + ' is missing a name')
+  }
+  return manifest.name
+}
+
+export function listPlugins(root = process.cwd()) {
+  const packagesDirectory = join(root, 'packages')
+  if (!existsSync(packagesDirectory)) return []
+  const plugins = []
+  const seen = new Map()
+  for (const entry of readdirSync(packagesDirectory, {withFileTypes: true})) {
+    if (!entry.isDirectory()) continue
+    const directory = join(packagesDirectory, entry.name)
+    if (!existsSync(join(directory, CONFIG_FILE))) continue
+    const name = pluginName(directory)
+    const previous = seen.get(name)
+    if (previous !== undefined) {
+      throw new Error('Duplicate plugin package name ' + name + ' in ' + previous + ' and ' + directory)
+    }
+    seen.set(name, directory)
+    plugins.push({name, dir: relative(root, directory).split(sep).join('/')})
+  }
+  return plugins.sort((left, right) => left.dir.localeCompare(right.dir))
+}
+
+function invoke(script, plugin) {
+  return new Promise(resolve => {
+    const child = spawn('pnpm', ['--filter', plugin.name, 'run', script], {
+      stdio: 'inherit',
+      shell: process.platform === 'win32'
+    })
+    child.on('error', () => resolve(1))
+    child.on('exit', code => resolve(code ?? 1))
+  })
+}
+
+async function runScript(script, plugins, parallel) {
+  if (parallel) {
+    const codes = await Promise.all(plugins.map(plugin => invoke(script, plugin)))
+    const failed = codes.find(code => code !== 0)
+    if (failed !== undefined) process.exitCode = failed
+    return
+  }
+  for (const plugin of plugins) {
+    const code = await invoke(script, plugin)
+    if (code !== 0) {
+      process.exitCode = code
+      return
+    }
+  }
+}
+
+const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href
+if (isMain) {
+  const [script, ...flags] = process.argv.slice(2)
+  if (script === undefined || script === '--help' || script === '-h') {
+    console.error('Usage: node scripts/plugins.mjs <list|script> [--parallel]')
+    process.exitCode = script === undefined ? 1 : 0
+  } else if (script === 'list') {
+    console.log(JSON.stringify(listPlugins(), null, 2))
+  } else {
+    const plugins = listPlugins()
+    if (plugins.length === 0) {
+      console.error('No plugins found under packages/*')
+      process.exitCode = 1
+    } else {
+      await runScript(script, plugins, script === 'dev' || flags.includes('--parallel'))
+    }
+  }
+}
+`
+}
+
+function monorepoReadme(context: TemplateContext, names: {example: string; shared: string}): string {
+  return `# ${context.name}
+
+BiliMusic plugin workspace scaffolded by create-bmplugin. It uses pnpm
+workspaces: every plugin lives under packages/ and every shared package lives
+under packages/shared/.
+
+## Layout
+
+- packages/example - a complete React plugin (${names.example}); discovered by scripts/plugins.mjs.
+- packages/shared/utils - a plain workspace package (${names.shared}); it has no
+  bmplugin.config.ts, so the workspace scripts ignore it.
+- scripts/plugins.mjs - enumerates packages/* entries that contain bmplugin.config.ts and runs a
+  package script in each.
+- vitest.config.mts - includes the tests of every discovered plugin.
+
+## Commands
+
+- pnpm install - install the workspace
+- pnpm run dev - start every plugin's Vite dev server in parallel
+- pnpm run build - build every plugin's production package in order
+- pnpm run typecheck - type-check every plugin in order
+- pnpm test - run every plugin's Vitest suite
+- pnpm --filter ${names.example} run plugin:publish - publish one plugin
+
+## Add a plugin
+
+Create packages/<name>/ with bmplugin.config.ts and package scripts such as build, typecheck and
+plugin:publish. scripts/plugins.mjs discovers it automatically; no root registration is needed.
+Shared packages under packages/shared/ stay out of the plugin scripts unless they contain
+bmplugin.config.ts.
+
+Subpackages do not repeat packageManager, engines or toolchain devDependencies: those live in the
+root package.json and pnpm-workspace.yaml catalog. If you run the scaffold with --no-install, run
+pnpm install to create pnpm-lock.yaml before building.
+`
+}
+
+function monorepoExamplePackageJson(name: string): string {
+  return jsonFile({
+    name,
+    version: '0.1.0',
+    private: true,
+    type: 'module',
+    scripts: {
+      dev: 'vite',
+      build: 'vite build --mode production',
+      'plugin:build': 'vite build --mode production',
+      typecheck: 'tsc --noEmit',
+      'plugin:publish': 'vite-bmplugin publish'
+    },
+    dependencies: {
+      '@bilimusic/plugin-sdk': 'catalog:',
+      react: 'catalog:',
+      'react-dom': 'catalog:'
+    }
+  })
+}
+
+function monorepoFiles(context: TemplateContext): TemplateFiles {
+  const names = monorepoPackageNames(context)
+  const files = new Map<string, FileContent>()
+  const example = 'packages/example'
+  const framework = frameworkFor('react')
+  files.set('package.json', monorepoRootPackageJson(context))
+  files.set('pnpm-workspace.yaml', monorepoWorkspaceYaml())
+  files.set('tsconfig.base.json', monorepoTsconfigBase())
+  files.set('vitest.config.mts', monorepoVitestConfig())
+  files.set('scripts/plugins.mjs', monorepoPluginsScript())
+  files.set('.gitignore', 'node_modules\ndist\n*.local\n.DS_Store\n')
+  files.set('README.md', monorepoReadme(context, names))
+
+  files.set(`${example}/package.json`, monorepoExamplePackageJson(names.example))
+  files.set(
+    `${example}/tsconfig.json`,
+    jsonFile({
+      extends: '../../tsconfig.base.json',
+      include: ['src', 'tests', 'vite.config.ts', 'bmplugin.config.ts']
+    })
+  )
+  files.set(`${example}/vite.config.ts`, viteConfig('react'))
+  files.set(`${example}/bmplugin.config.ts`, bmpluginConfig('react', context))
+  files.set(
+    `${example}/e2e.config.ts`,
+    `// Shared E2E environment placeholder. The createTestbed()/e2eEnvironment API is not
+// available yet (H3); keep CDP and cache settings here once it is.
+export default {
+  // cdp: {host: '127.0.0.1', port: 9222},
+  // offline: false,
+  // cacheDir: '<testbed cache directory>'
+}
+`
+  )
+  files.set(
+    `${example}/src/env.d.ts`,
+    `/// <reference types="vite/client" />
+import '@bilimusic/vite-bmplugin/client'
+`
+  )
+  files.set(`${example}/src/main.ts`, mainEntry('react', context))
+  files.set(
+    `${example}/src/views/home/view.config.ts`,
+    `export default {
+  kind: 'view',
+  title: 'Home'
+}
+`
+  )
+  files.set(
+    `${example}/src/views/home/index.html`,
+    `<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Home</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./${framework.viewEntry}"></script>
+  </body>
+</html>
+`
+  )
+  for (const [name, content] of Object.entries(framework.viewFiles)) {
+    files.set(`${example}/src/views/home/${name}`, content)
+  }
+  for (const [name, content] of Object.entries(exampleFiles('react', context))) {
+    files.set(`${example}/${name}`, content)
+  }
+  files.set(`${example}/tests/manifest.test.ts`, manifestTest())
+  files.set(`${example}/assets/.gitkeep`, '')
+  files.set(`${example}/marketplace/icon.png`, new Uint8Array(Buffer.from(marketplaceIconBase64, 'base64')))
+  files.set(`${example}/marketplace/screenshots/.gitkeep`, '')
+
+  files.set(
+    'packages/shared/utils/package.json',
+    jsonFile({
+      name: names.shared,
+      version: '0.1.0',
+      private: true,
+      type: 'module',
+      exports: {'.': './src/index.ts'}
+    })
+  )
+  files.set('packages/shared/utils/tsconfig.json', jsonFile({extends: '../../tsconfig.base.json', include: ['src']}))
+  files.set(
+    'packages/shared/utils/src/index.ts',
+    `export function label(name: string): string {
+  return name.trim()
+}
+`
+  )
   return files
 }
