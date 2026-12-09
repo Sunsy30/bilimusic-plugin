@@ -95,12 +95,16 @@ const role = process.argv[2] ?? ''
 const other = role === 'one' ? 'two' : 'one'
 const directory = process.env.PROBE_DIR ?? process.cwd()
 writeFileSync(join(directory, role + '.started'), '')
+// Yield the CPU while the other plugin starts; a busy loop starves the
+// Vite builds running in parallel test files.
 const deadline = Date.now() + 4000
+const sleeper = new Int32Array(new SharedArrayBuffer(4))
 while (!existsSync(join(directory, other + '.started'))) {
   if (Date.now() > deadline) {
     console.error(role + ' timed out waiting for ' + other)
     process.exit(1)
   }
+  Atomics.wait(sleeper, 0, 0, 30)
 }
 writeFileSync(join(directory, 'done'), 'ok')
 `,
