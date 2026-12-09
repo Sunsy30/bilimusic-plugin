@@ -18,7 +18,8 @@ const codes: readonly FtsErrorCode[] = FTS_ERROR_CODES
 信封：
 
 ```ts
-import {IndexEnvelopeSchema, create, toBinary} from '@bilimusic/fts/envelope'
+import {IndexEnvelopeSchema} from '@bilimusic/fts/envelope'
+import {create, toBinary} from '@bufbuild/protobuf'
 ```
 
 `FtsEngine` 由具体引擎实现（`bmfts-minisearch`）提供；`IndexStore` 由调用方
