@@ -143,12 +143,15 @@ function normalizeFilter(filter: unknown): Record<string, unknown> | undefined {
 
 function validateTokenizer(tokenizer: unknown): Tokenizer {
   const value = expectRecord(tokenizer, 'tokenizer')
-  const id = expectString(value.id, 'tokenizer.id')
+  expectString(value.id, 'tokenizer.id')
   if (typeof value.tokenize !== 'function') throw ftsError('invalid_config', 'tokenizer.tokenize must be a function')
   if (value.processTerm !== undefined && typeof value.processTerm !== 'function') {
     throw ftsError('invalid_config', 'tokenizer.processTerm must be a function when present')
   }
-  return {...(value as unknown as Tokenizer), id}
+  // Return the validated object as-is: spreading would copy only own
+  // properties and drop methods that class-based tokenizers keep on their
+  // prototype.
+  return value as unknown as Tokenizer
 }
 
 /**
@@ -194,7 +197,7 @@ export function createIndex(config: FtsConfig, options: CreateIndexOptions): Bmf
     storeFields: [...normalized.storeFields],
     tokenize: (text, field) => tokenizer.tokenize(text, field),
     processTerm: term => (tokenizer.processTerm === undefined ? term : tokenizer.processTerm(term)),
-    logger: options.logger ?? (() => {})
+    logger: options?.logger ?? (() => {})
   })
 
   const descriptor: IndexDescriptor = Object.freeze({

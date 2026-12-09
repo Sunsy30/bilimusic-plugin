@@ -72,6 +72,29 @@ describe('createIndex', () => {
     )
   })
 
+  it('accepts tokenizers whose methods live on the class prototype', async () => {
+    class ClassTokenizer {
+      readonly id = 'test-v1'
+
+      tokenize(text: string): string[] {
+        return text
+          .toLowerCase()
+          .split(/[^\p{L}\p{N}]+/u)
+          .filter(token => token.length > 0)
+      }
+    }
+
+    const index = createIndex(config, {tokenizer: new ClassTokenizer()})
+    await index.add(documents)
+    const response = await index.search({query: 'music'})
+
+    expect(sorted(response.hits.map(hit => hit.docId))).toEqual(['a', 'b'])
+  })
+
+  it('rejects missing options with an invalid_config error', () => {
+    expect(() => createIndex(config, undefined as never)).toThrow(expect.objectContaining({code: 'invalid_config'}))
+  })
+
   it('rejects configurations without searchable fields', () => {
     expect(() => newIndex({fields: []})).toThrow(expect.objectContaining({code: 'invalid_config'}))
   })
