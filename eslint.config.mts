@@ -133,6 +133,7 @@ export default defineConfig(
       'packages/vite-bmplugin/src/command.ts',
       'packages/vite-bmplugin/src/event.ts',
       'packages/vite-bmplugin/src/contract.ts',
+      'packages/vite-bmplugin/src/configuration.ts',
       'packages/vite-bmplugin/client.d.ts',
       'packages/create-bmplugin/src/index.ts',
       'packages/create-bmplugin/src/prompts.ts',

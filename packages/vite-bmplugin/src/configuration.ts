@@ -9,6 +9,7 @@ import type {
 import {BmpluginError, fail} from './errors.js'
 import {assertKnownKeys, assertUnique, expectArray, expectEnum, expectRecord, expectString} from './validation.js'
 
+/** Value type produced by one field literal from a configuration definition. */
 type FieldValue<Field extends SettingField> = Field extends {type: 'boolean'}
   ? boolean
   : Field extends {type: 'integer'}
@@ -19,36 +20,110 @@ type FieldValue<Field extends SettingField> = Field extends {type: 'boolean'}
         ? Value
         : never
 
+/**
+ * Values provided by a configuration, keyed by field key and typed by the
+ * matching field. Keep the field declaration literal — declare the fields
+ * inline in {@link defineConfiguration} or add `as const` to a separately
+ * declared array — so the keys stay narrow and each value keeps its type
+ * instead of widening to `string | number | boolean`.
+ *
+ * @see defineConfiguration
+ */
 export type SettingsOf<Fields extends readonly SettingField[]> = {
+  /** Current value of the field with this key. */
   readonly [Field in Fields[number] as Field['key']]: FieldValue<Field>
 }
 
+/**
+ * Settings snapshot whose values are typed by the configuration's fields.
+ * Defaults are applied for fields the host has not stored yet.
+ */
 export type SettingsSnapshotOf<Fields extends readonly SettingField[]> = {
+  /** Configuration schema version reported by the host. */
   readonly version: number
+  /** Revision of this snapshot; it changes whenever the host updates settings. */
   readonly revision: Revision
+  /** Current value of every declared field, with defaults applied. */
   readonly values: SettingsOf<Fields>
+  /**
+   * Reads one field from this snapshot.
+   * @param key - Key of the field to read.
+   * @returns The field's current value.
+   */
   read<Key extends keyof SettingsOf<Fields>>(key: Key): SettingsOf<Fields>[Key]
 }
 
+/**
+ * Connected view over a configuration, returned by
+ * {@link ConfigurationHandle.connect}. Reads are typed by the declared fields.
+ */
 export interface SettingsView<Fields extends readonly SettingField[]> {
+  /** Reads the full snapshot, applying defaults for fields the host omitted. */
   read(): Promise<SettingsSnapshotOf<Fields>>
+  /**
+   * Reads one field, applying its default when the host has not stored it.
+   * @param key - Key of the field to read.
+   * @returns The field's current value.
+   */
   read<Key extends keyof SettingsOf<Fields>>(key: Key): Promise<SettingsOf<Fields>[Key]>
+  /**
+   * Subscribes to snapshot updates. The listener also receives the merged
+   * defaults, and is called once per host change.
+   * @param listener - Called with each new snapshot.
+   * @returns A cleanup that removes the listener and unsubscribes once the
+   * last listener is gone.
+   */
   onChanged(listener: (snapshot: SettingsSnapshotOf<Fields>) => void): Cleanup
 }
 
+/** Host settings API that {@link ConfigurationHandle.connect} binds to. */
 export interface SettingsSdk {
+  /** Settings API exposed by the host SDK. */
   readonly settings: {
+    /** Reads the raw snapshot from the host. */
     read(): Promise<SettingsSnapshot>
+    /** Subscribes to raw snapshot updates from the host. */
     onChanged(handler: (snapshot: SettingsSnapshot) => void | Promise<void>): Cleanup
   }
 }
 
+/**
+ * Frozen configuration handle produced by {@link defineConfiguration}. Field
+ * metadata is validated immediately; typed reads and change notifications
+ * become available after {@link ConfigurationHandle.connect}.
+ */
 export interface ConfigurationHandle<Fields extends readonly SettingField[]> {
+  /** Configuration schema version declared by the plugin. */
   readonly settingsVersion: number
+  /** Frozen field definitions, preserving their literal types. */
   readonly fields: Fields
+  /**
+   * Binds the handle to the host SDK.
+   * @param sdk - Host settings API.
+   * @returns A view whose reads are typed by the declared fields.
+   */
   connect(sdk: SettingsSdk): SettingsView<Fields>
+  /**
+   * Reads the full snapshot. Requires {@link ConfigurationHandle.connect}.
+   * @returns The current snapshot with defaults applied.
+   * @throws BmpluginError when the handle is not connected.
+   */
   read(): Promise<SettingsSnapshotOf<Fields>>
+  /**
+   * Reads one field. Requires {@link ConfigurationHandle.connect}.
+   * @param key - Key of the field to read.
+   * @returns The field's current value, with its default applied.
+   * @throws BmpluginError when the handle is not connected.
+   */
   read<Key extends keyof SettingsOf<Fields>>(key: Key): Promise<SettingsOf<Fields>[Key]>
+  /**
+   * Subscribes to snapshot updates. Requires
+   * {@link ConfigurationHandle.connect}.
+   * @param listener - Called with each new snapshot.
+   * @returns A cleanup that removes the listener and unsubscribes once the
+   * last listener is gone.
+   * @throws BmpluginError when the handle is not connected.
+   */
   onChanged(listener: (snapshot: SettingsSnapshotOf<Fields>) => void): Cleanup
 }
 
@@ -114,6 +189,15 @@ function validateField(value: unknown, label: string): SettingField {
   return validateStringField(field, label)
 }
 
+/**
+ * Validates an unknown value as a plugin configuration: version, field types,
+ * key format, defaults and duplicate keys.
+ *
+ * @param value - Candidate configuration, typically parsed from JSON.
+ * @param label - Path prefix used in validation error messages.
+ * @returns The validated configuration with the declared fields.
+ * @throws BmpluginError when the shape or any field is invalid.
+ */
 export function validateConfiguration(value: unknown, label = 'configuration'): PluginConfiguration {
   const configuration = expectRecord(value, label)
   assertKnownKeys(configuration, ['settingsVersion', 'fields'], label)
@@ -202,6 +286,37 @@ function requireConnected<Fields extends readonly SettingField[]>(
   return view
 }
 
+/**
+ * Defines the plugin configuration for the `src/configuration.ts` default
+ * export. Fields are validated and frozen once, and typed reads infer each
+ * value from the declared field literal.
+ *
+ * Declare fields inline, or with `as const satisfies readonly SettingField[]`
+ * when keeping them in a variable; otherwise their keys and discriminants
+ * widen and `read('mode')` falls back to `string | number | boolean`.
+ *
+ * @example
+ * ```ts
+ * import {defineConfiguration} from '@bilimusic/vite-bmplugin/configuration'
+ *
+ * const config = defineConfiguration({
+ *   settingsVersion: 1,
+ *   fields: [
+ *     {key: 'enabled', label: 'Enabled', scope: 'device', type: 'boolean', default: true},
+ *     {key: 'mode', label: 'Mode', scope: 'device', type: 'enum', values: ['compact', 'comfortable'], default: 'compact'}
+ *   ]
+ * })
+ *
+ * const view = config.connect(sdk)
+ * const enabled = await view.read('enabled') // boolean
+ * const mode = await view.read('mode') // 'compact' | 'comfortable'
+ * ```
+ *
+ * @param definition - Schema version and field declarations.
+ * @returns A frozen handle with typed reads and change notifications.
+ * @throws BmpluginError when the definition is invalid.
+ * @see SettingsOf
+ */
 export function defineConfiguration<const Fields extends readonly SettingField[]>(definition: {
   readonly settingsVersion: number
   readonly fields: Fields
@@ -230,6 +345,15 @@ export function defineConfiguration<const Fields extends readonly SettingField[]
   return handle as unknown as Readonly<ConfigurationHandle<Fields>>
 }
 
+/**
+ * Re-validates a handle into the SDK-shaped {@link PluginConfiguration} and
+ * drops the typed helpers, for manifest or serialization code that expects
+ * plain field definitions.
+ *
+ * @param handle - Configuration handle created by {@link defineConfiguration}.
+ * @returns The plain configuration with validated field metadata.
+ * @throws BmpluginError when the handle's configuration is no longer valid.
+ */
 export function asPluginConfiguration(handle: ConfigurationHandle<readonly SettingField[]>): PluginConfiguration {
   return validateConfiguration({settingsVersion: handle.settingsVersion, fields: handle.fields})
 }

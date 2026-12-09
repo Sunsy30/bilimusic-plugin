@@ -11,6 +11,7 @@ const eslint = new ESLint({cwd: root})
 const publicEntries = [
   'packages/vite-bmplugin/src/index.ts',
   'packages/vite-bmplugin/src/config.ts',
+  'packages/vite-bmplugin/src/configuration.ts',
   'packages/create-bmplugin/src/index.ts',
   'packages/fts/src/types.ts'
 ]
