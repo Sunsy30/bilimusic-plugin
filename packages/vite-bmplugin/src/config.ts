@@ -32,8 +32,13 @@ import {
   isRecord
 } from './validation.js'
 
+/**
+ * Marketplace category. Categories are fixed by the registry; a plugin must
+ * choose one because package.json has no equivalent field.
+ */
 export type PluginCategory = 'recommendation' | 'hot-search' | 'theme' | 'tool' | 'provider'
 
+/** All valid marketplace categories, in registry order. */
 export const PLUGIN_CATEGORIES: readonly PluginCategory[] = [
   'recommendation',
   'hot-search',
@@ -42,41 +47,115 @@ export const PLUGIN_CATEGORIES: readonly PluginCategory[] = [
   'provider'
 ]
 
+/**
+ * Manifest contributions. Discovered convention files are merged into this
+ * object by id; array-valued fields listed here replace the generated value
+ * wholly when the merge rule says so.
+ */
 export interface ContributesConfig {
+  /** Explicit commands, merged by id with `src/commands/*.ts` discoveries. */
   commands?: readonly CommandContribution[]
+  /** Explicit views, merged by id with `view.config.ts` discoveries. */
   views?: readonly ViewContribution[]
+  /** Explore slot contributions. Slots have no convention file and are explicit only. */
   slots?: readonly SlotContribution[]
+  /** Legacy SDK 1 settings entries; SDK 2 plugins should use `configuration`. */
   settings?: readonly SettingContribution[]
+  /** Typed settings contribution from `defineConfiguration`, merged by field key. */
   configuration?: PluginConfiguration
+  /**
+   * Device layout hints. Requires `hostApiVersion: 2`; the title labels the
+   * safe area on devices that reserve one.
+   */
   deviceLayout?: {safeArea: {title: string}}
+  /** Explicit color themes, merged by id with `src/themes/*.ts` discoveries. */
   themes?: readonly ThemeContribution[]
+  /** Explicit icon themes, merged by id with `src/icons/*.ts` discoveries. */
   iconThemes?: readonly IconThemeContribution[]
+  /**
+   * Activation events. An explicit list replaces discovered events wholesale;
+   * write every event in `src/activation.ts` to extend it.
+   */
   activationEvents?: readonly ActivationEvent[]
 }
 
+/**
+ * Manifest fields owned by the author. Values derived from package.json or the
+ * build (`version`, `entry`, `format`, `dependencies`) are rejected here so
+ * the package has a single source for each field.
+ */
 export interface ManifestConfig {
+  /**
+   * Plugin id in `author.tool` form. Defaults to `package.json.name` only when
+   * that name already matches; an `@scope/name` must set the id explicitly.
+   */
   id?: string
+  /**
+   * Platforms the plugin supports. Read only from this field; code plugins
+   * default to desktop platforms while pure theme plugins may default to all.
+   * @default desktop platforms for code plugins, every platform for pure theme plugins
+   */
   platforms?: readonly Platform[]
+  /**
+   * Host SDK generation. Must be `2` when the plugin uses `dependencies`,
+   * `providers`, `configuration`, or `deviceLayout`.
+   * @default 2
+   */
   hostApiVersion?: 1 | 2
+  /**
+   * Minimum host application version. Defaults to a conservative value from
+   * the capability table; `deviceLayout` requires `0.5.2` or newer.
+   * @default '0.5.2'
+   */
   minAppVersion?: string
+  /** Minimum WebView version per platform. Explicit only; build targets do not infer it. */
   minWebView?: Partial<Record<Platform, string>>
+  /** Permissions shown in the consent UI. Explicit only; never inferred from code. */
   permissions?: readonly (PermissionName | PermissionRequest)[]
+  /** Capability providers exported by the plugin. Explicit only. */
   providers?: readonly ProviderDeclaration[]
+  /** Contribution overrides merged with convention discoveries. */
   contributes?: ContributesConfig
+  /** Forbidden: read from `package.json.version`. */
   version?: never
+  /** Forbidden: derived from the `entry` option and always `code/main.js`. */
   entry?: never
+  /** Forbidden: fixed to the package format. */
   format?: never
+  /** Forbidden: plugin dependencies belong at the top level of this config. */
   dependencies?: never
 }
 
+/**
+ * One plugin dependency. Keys of the dependency map are plugin ids, not npm
+ * package names; `path` and `fallbackPath` are client-only and are stripped
+ * before the dependency is written to the manifest.
+ */
 export interface DependencyEntry {
+  /** Semver range satisfied by the dependency. */
   range: string
+  /**
+   * Makes a missing `path` skip this dependency instead of failing. Range
+   * mismatches, wrong ids, and corrupt packages remain hard errors.
+   * @default false
+   */
   optional?: boolean
+  /** Platforms on which the dependency is required. */
   platforms?: readonly Platform[]
+  /**
+   * Hard local override. Tried before caches and registries; once it matches,
+   * no registry lookup happens. Missing, invalid, or out-of-range packages
+   * are errors rather than a fallback.
+   */
   path?: string
+  /**
+   * Entry-level fallback used only when no cache or registry release matches.
+   * Incompatible candidates are skipped.
+   */
   fallbackPath?: string
 }
 
+/** A dependency range string or its structured form. */
 export type DependencyValue = string | DependencyEntry
 
 /**
@@ -117,21 +196,62 @@ export interface MarketplaceMetadata {
   supportUrl?: string
 }
 
+/**
+ * Per-command publish settings. These values decide where and how a release is
+ * published; only `changelog` becomes part of the registry record.
+ */
 export interface PublishConfig {
+  /**
+   * Repository that receives the registry pull request.
+   * @default the shared registry repository
+   */
   registryRepo?: string
+  /**
+   * Repository that hosts release assets.
+   * @default derived from the git origin
+   */
   releaseRepo?: string
+  /**
+   * Release tag.
+   * @default 'plugin-<id>-v<version>'
+   */
   tag?: string
+  /** Changelog lines for this version; history stays in the registry. */
   changelog?: readonly string[]
+  /** Hook run before publishing. The default runs no tests or commands. */
   beforePublish?: () => void | Promise<void>
+  /**
+   * Computes the release without publishing.
+   * @default false
+   */
   dryRun?: boolean
+  /**
+   * Path to the GitHub CLI executable.
+   * @default 'gh'
+   */
   ghPath?: string
 }
 
+/**
+ * Contents of `bmplugin.config.ts`, the single place for plugin-domain
+ * configuration that does not fit in `vite.config.ts`.
+ */
 export interface BmpluginConfig {
+  /** Manifest fields merged with convention discoveries at build time. */
   manifest: ManifestConfig
+  /**
+   * Direct plugin dependencies keyed by plugin id. Written to the manifest
+   * without `path` and `fallbackPath`.
+   */
   dependencies?: Readonly<Record<string, DependencyValue>>
+  /**
+   * Ordered roots scanned when a client test cannot resolve a dependency from
+   * caches or the registry. Client-only; never written to the package.
+   */
   fallbackPaths?: readonly string[]
+  /** Marketplace metadata. Required in practice because `category` has no default. */
   marketplace?: Partial<MarketplaceMetadata>
+  /** Publish command settings. Not part of the built package. */
   publish?: PublishConfig
 }
 
@@ -463,6 +583,16 @@ function deepFreeze<T>(value: T, seen = new WeakSet<object>()): T {
   return Object.freeze(value)
 }
 
+/**
+ * Validates and normalizes an untrusted configuration object, applying the
+ * documented defaults and freezing the result. Unknown keys and invalid field
+ * values are rejected instead of ignored.
+ *
+ * @param value - Raw object, usually the default export of `bmplugin.config.ts`.
+ * @param label - Path shown in error messages. Defaults to `bmplugin config`.
+ * @returns A deeply frozen {@link BmpluginConfig}.
+ * @throws BmpluginError when the object is malformed or a field is invalid.
+ */
 export function normalizeBmpluginConfig(value: unknown, label = 'bmplugin config'): BmpluginConfig {
   const config = expectRecord(value, label)
   assertKnownKeys(config, ['manifest', 'dependencies', 'fallbackPaths', 'marketplace', 'publish'], label)
@@ -478,6 +608,25 @@ export function normalizeBmpluginConfig(value: unknown, label = 'bmplugin config
   return deepFreeze(normalized)
 }
 
+/**
+ * Defines the default export of `bmplugin.config.ts`. The helper validates the
+ * object eagerly and freezes it so later mutation cannot change the build or
+ * publish result; `marketplace` is required because its `category` has no
+ * package.json fallback.
+ *
+ * @example
+ * ```ts
+ * import {defineBmpluginConfig} from '@bilimusic/vite-bmplugin/config'
+ *
+ * export default defineBmpluginConfig({
+ *   manifest: {id: 'com.example.now-playing', permissions: ['player.read']},
+ *   marketplace: {category: 'tool', keywords: ['player']}
+ * })
+ * ```
+ *
+ * @throws BmpluginError when the configuration is invalid.
+ * @see {@link https://github.com/Sunsy30/bilimusic-plugin/blob/main/packages/vite-bmplugin/README.md | Adapter README}
+ */
 export function defineBmpluginConfig<const Config extends BmpluginConfig & {marketplace: MarketplaceMetadata}>(
   config: Config
 ): Readonly<Config> {

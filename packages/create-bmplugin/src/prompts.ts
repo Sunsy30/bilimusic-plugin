@@ -1,19 +1,29 @@
 import {createInterface} from 'node:readline/promises'
 import {stdin, stdout} from 'node:process'
 
+/** One selectable option in a {@link ScaffoldPrompt.select} prompt. */
 export interface PromptChoice {
+  /** Value returned when the choice is selected. */
   value: string
+  /** Text shown to the user. */
   label: string
 }
 
+/** Question interface used by {@link createBmplugin}; tests can supply a scripted prompt. */
 export interface ScaffoldPrompt {
+  /** Whether the prompt can ask questions; non-interactive prompts return fallbacks. */
   readonly interactive: boolean
+  /** Asks for free text; an empty answer returns `fallback`. */
   text(message: string, fallback: string): Promise<string>
+  /** Asks the user to choose one value; an empty answer returns `fallback`. */
   select(message: string, choices: readonly PromptChoice[], fallback: string): Promise<string>
+  /** Asks a yes/no question; an empty answer returns `fallback`. */
   confirm(message: string, fallback: boolean): Promise<boolean>
+  /** Releases the underlying input; always called when scaffolding finishes. */
   close(): void
 }
 
+/** Creates a prompt that accepts every fallback without reading input. */
 export function nonInteractivePrompt(): ScaffoldPrompt {
   return {
     interactive: false,
@@ -24,6 +34,10 @@ export function nonInteractivePrompt(): ScaffoldPrompt {
   }
 }
 
+/**
+ * Creates a terminal prompt. When stdin is not a TTY it falls back to
+ * {@link nonInteractivePrompt} so scripted runs never block.
+ */
 export function createPrompt(): ScaffoldPrompt {
   if (!stdin.isTTY) return nonInteractivePrompt()
   const readline = createInterface({input: stdin, output: stdout})
