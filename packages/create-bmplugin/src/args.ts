@@ -20,7 +20,7 @@ export interface CliArguments {
 export const USAGE = `Usage: create-bmplugin [directory] [options]
 
 Options:
-  -t, --template <name>       vanilla-ts, react, vue, svelte or view-only
+  -t, --template <name>       vanilla-ts, react, vue, svelte, view-only or monorepo
       --minimal               only the view skeleton, a minimal entry and empty directories
       --id <author.tool>      manifest id (default: derived from the package name)
       --name <package-name>   npm package name (default: directory name)
