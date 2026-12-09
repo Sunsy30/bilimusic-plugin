@@ -1,0 +1,50 @@
+{
+  "name": "create-bmplugin",
+  "version": "0.1.0",
+  "description": "Scaffold a BiliMusic plugin project",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "files": [
+    "dist"
+  ],
+  "bin": {
+    "create-bmplugin": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@bilimusic/plugin-tools": "1.1.1"
+  },
+  "devDependencies": {
+    "@bilimusic/plugin-sdk": "1.1.0",
+    "@bilimusic/vite-bmplugin": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sunsy30/bilimusic-plugin.git",
+    "directory": "packages/create-bmplugin"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}
