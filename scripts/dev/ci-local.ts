@@ -13,6 +13,9 @@ const run = (name: string, command: string): Check => [name, `pnpm run ${command
 
 const push: Check[] = [
   run('secrets', 'secrets'),
+  // Workspace packages resolve each other through their built declarations, so
+  // a fresh checkout must build before lint, typecheck and tests can see them.
+  run('build', 'build'),
   run('lint', 'lint'),
   run('format', 'format:check'),
   run('typecheck', 'typecheck'),
