@@ -4,7 +4,9 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、官方插件源�
 
 ## 状态
 
-初始化基线：工作区、工具链、本地门禁与 CI 已就位。`@bilimusic/vite-bmplugin` 已加入 `packages/vite-bmplugin`（尚未发布），带 67 个测试；其余包按后续 PR 逐个加入。
+工作区、工具链、本地门禁与 CI 已就位。`@bilimusic/vite-bmplugin` 与 `create-bmplugin`
+已加入仓库，均为 0.1.0 且尚未发布到 npm；发布前需要先完成包名注册与 npm Trusted
+Publisher 配置。
 
 ## 环境
 
@@ -30,6 +32,27 @@ pnpm ci               # pr 门禁：secrets、lint、format、typecheck、test�
 pnpm ci:full          # 追加 E2E
 ```
 
+## 创建插件
+
+`create-bmplugin` 提供单插件模板（`vanilla-ts`、`react`、`vue`、`svelte`、`view-only`）和
+`monorepo` 模板。两个包发布前，请在仓库内用构建后的 CLI：
+
+```sh
+pnpm --filter create-bmplugin build
+node packages/create-bmplugin/dist/cli.js my-plugin
+node packages/create-bmplugin/dist/cli.js my-plugins --template monorepo
+```
+
+`pnpm create bmplugin` / `npx create-bmplugin@latest` 要等包发布到 npm 后才可用，当前不可用。
+
+单插件项目生成后可直接 `pnpm install && pnpm run dev`；`--minimal` 只对单插件模板生效。
+monorepo 模板生成 `packages/example`（完整 React 示例插件）和 `packages/shared/utils`
+（普通共享包），共享包不会被视为插件；该模板要求 pnpm。生成项目的根命令
+`dev`/`build`/`typecheck` 由 `scripts/plugins.mjs` 分发，测试由根 `vitest.config.mts`
+聚合，详见下文目录规则。
+
+## 发布产物
+
 Vite 插件的发布是显式命令，`vite build` 不会触发：
 
 ```sh
@@ -49,13 +72,17 @@ CI 与本地跑同一组命令（`scripts/dev/ci-local.ts`）；本地确实无�
 ## 目录
 
 ```
-packages/    公开包与插件源码；目录用短名，发布名写在 package.json
-e2e/         契约 E2E 与夹具（MCP 客户端 ↔ mock host）
-scripts/dev/ 本地门禁
-types/       全局类型声明的占位目录
+packages/                  公开包与插件源码；目录用短名，发布名写在 package.json
+packages/create-bmplugin/  create-bmplugin 的 CLI、模板与工具链版本 pin
+e2e/                       契约 E2E 与夹具（MCP 客户端 ↔ mock host）
+scripts/dev/               本地门禁
+types/                     全局类型声明的占位目录
 ```
 
-插件包的目录规则：只有包含 `bmplugin.config.ts` 的目录才是插件包；共享代码放 `packages/shared/*` 或 `tooling/*`。
+插件包的目录规则：只有包含 `bmplugin.config.ts` 的目录才是插件包；共享代码放
+`packages/shared/*` 或 `tooling/*`。生成的 monorepo 里，`scripts/plugins.mjs` 枚举
+`packages/*` 的直接子目录并按 `bmplugin.config.ts` 判定插件，根 `vitest.config.mts`
+复用同一枚举聚合各插件的测试。
 
 ## 版本与发布
 
