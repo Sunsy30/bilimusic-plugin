@@ -26,6 +26,7 @@ pnpm lint             # ESLint + 按规则锁定的 warning 预算，基线为�
 pnpm lint:update-budget  # 只在下调预算后重写基线
 pnpm format           # oxfmt 格式化
 pnpm test             # Vitest unit + contract
+pnpm check:package    # 构建公开包并校验 npm tarball 内容
 pnpm cpd              # jscpd 重复代码扫描
 pnpm e2e              # 契约 E2E（mock host）
 pnpm ci               # pr 门禁：secrets、lint、format、typecheck、test、audit
@@ -89,6 +90,8 @@ types/                     全局类型声明的占位目录
 - 各包独立 semver；npm 包、payload `schemaVersion`、信封 `format` 与 `engine.version` 是四个独立版本轴。
 - 发布只从受保护的 GitHub environment 手工触发；PR 不能发布任何产物。
 - 已发布版本不可撤回，只能 deprecate 并升版本。
+
+版本轴、兼容策略、发布前检查与 deprecate/回滚步骤见 [docs/releasing.md](docs/releasing.md)。
 
 ## 许可证
 

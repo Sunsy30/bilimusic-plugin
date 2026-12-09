@@ -16,7 +16,8 @@ const push: Check[] = [
   run('lint', 'lint'),
   run('format', 'format:check'),
   run('typecheck', 'typecheck'),
-  run('test', 'test')
+  run('test', 'test'),
+  run('package', 'check:package')
 ]
 
 const modes: Record<string, Check[]> = {
