@@ -284,6 +284,10 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
   return {
     name: 'bilimusic',
     enforce: 'pre',
+    // The builder reloads the config file for each environment, which would
+    // create a separate plugin instance and split buildStart from buildApp.
+    // Vite's opt-in keeps one instance across the whole `vite build --app`.
+    sharedDuringBuild: true,
     config(userConfig: UserConfig, environment: ConfigEnv): UserConfig | Promise<UserConfig> {
       root = resolvedProjectRoot(userConfig.root ?? process.cwd(), userConfig.resolve?.preserveSymlinks)
       if (environment.command !== 'build') return {}
