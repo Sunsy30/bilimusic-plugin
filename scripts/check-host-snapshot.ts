@@ -51,26 +51,12 @@ export interface Snapshot {
   notYetInSdk: SnapshotNotYetInSdk[]
 }
 
-export interface InstalledContract {
-  HOST_API_VERSION: number
-  FILE_CHUNK_BYTES: number
-  PACKAGE_FORMAT: string
-  DESKTOP_PLATFORMS: string[]
-  PLUGIN_PLATFORMS: string[]
-  PLUGIN_VIEW_TARGETS: Record<string, string>
-  HOST_CONTRACTS: string[]
-  ERROR_CODES: string[]
-  EVENTS: string[]
-  METHODS: string[]
-  PERMISSIONS: string[]
-}
-
 export interface InstalledSdk {
   version: string
   toolsVersion: string
   exports: {subpath: string; types: string}[]
   namespaces: string[]
-  contract: InstalledContract
+  contract: Record<string, unknown>
   packageText: string
 }
 
@@ -83,20 +69,6 @@ interface InstalledPackage {
   name: string
   version: string
   exports?: Record<string, {types?: string}>
-}
-
-interface ContractModule {
-  HOST_API_VERSION: number
-  FILE_CHUNK_BYTES: number
-  PACKAGE_FORMAT: string
-  DESKTOP_PLATFORMS: readonly string[]
-  PLUGIN_PLATFORMS: readonly string[]
-  PLUGIN_VIEW_TARGETS: Record<string, string>
-  HOST_CONTRACTS: Record<string, unknown>
-  ERROR_CODES: readonly string[]
-  EVENTS: Record<string, unknown>
-  METHODS: Record<string, unknown>
-  PERMISSIONS: readonly string[]
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -144,6 +116,24 @@ export function readSdkNamespaces(typesEntry: string): string[] {
     .sort((left, right) => left.localeCompare(right))
 }
 
+const KEY_ONLY_CONSTANTS = new Set(['HOST_CONTRACTS', 'EVENTS', 'METHODS'])
+
+function contractValue(key: string, value: unknown): unknown {
+  if (Array.isArray(value)) return (value as unknown[]).slice()
+  if (isRecord(value)) return KEY_ONLY_CONSTANTS.has(key) ? Object.keys(value) : {...value}
+  return value
+}
+
+function collectContractValues(module: Record<string, unknown>): Record<string, unknown> {
+  const contract: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(module)) {
+    // Classes and validators are runtime helpers, not contract constants.
+    if (typeof value === 'function') continue
+    contract[key] = contractValue(key, value)
+  }
+  return contract
+}
+
 function collectPackageText(directory: string): string {
   const parts: string[] = []
   for (const entry of readdirSync(directory, {withFileTypes: true})) {
@@ -162,7 +152,7 @@ export async function inspectInstalled(root: string): Promise<InstalledSdk> {
   const toolsPackage = readJson<InstalledPackage>(join(toolsDirectory, 'package.json'))
   const rootExport = sdkPackage.exports?.['.']
   if (rootExport?.types === undefined) throw new Error('@bilimusic/plugin-sdk exports["."].types is missing')
-  const contract = (await import(pathToFileURL(join(sdkDirectory, 'contract.mjs')).href)) as ContractModule
+  const contract = (await import(pathToFileURL(join(sdkDirectory, 'contract.mjs')).href)) as Record<string, unknown>
   return {
     version: sdkPackage.version,
     toolsVersion: toolsPackage.version,
@@ -170,19 +160,7 @@ export async function inspectInstalled(root: string): Promise<InstalledSdk> {
       .map(([subpath, target]) => ({subpath, types: target.types ?? ''}))
       .sort((left, right) => left.subpath.localeCompare(right.subpath)),
     namespaces: readSdkNamespaces(resolve(sdkDirectory, rootExport.types)),
-    contract: {
-      HOST_API_VERSION: contract.HOST_API_VERSION,
-      FILE_CHUNK_BYTES: contract.FILE_CHUNK_BYTES,
-      PACKAGE_FORMAT: contract.PACKAGE_FORMAT,
-      DESKTOP_PLATFORMS: [...contract.DESKTOP_PLATFORMS],
-      PLUGIN_PLATFORMS: [...contract.PLUGIN_PLATFORMS],
-      PLUGIN_VIEW_TARGETS: {...contract.PLUGIN_VIEW_TARGETS},
-      HOST_CONTRACTS: Object.keys(contract.HOST_CONTRACTS),
-      ERROR_CODES: [...contract.ERROR_CODES],
-      EVENTS: Object.keys(contract.EVENTS),
-      METHODS: Object.keys(contract.METHODS),
-      PERMISSIONS: [...contract.PERMISSIONS]
-    },
+    contract: collectContractValues(contract),
     packageText: collectPackageText(sdkDirectory)
   }
 }
@@ -309,9 +287,8 @@ function validateNamespaces(snapshot: Snapshot, installed: InstalledSdk): string
 
 function validateContract(snapshot: Snapshot, installed: InstalledSdk): string[] {
   const problems: string[] = []
-  const installedContract = installed.contract as unknown as Record<string, unknown>
   for (const [key, entry] of Object.entries(snapshot.contract)) {
-    const installedValue = installedContract[key]
+    const installedValue = installed.contract[key]
     if (installedValue === undefined) {
       problems.push(
         `contract constant ${key} is in host-sdk.json but missing from the installed SDK; remove it in a separate snapshot PR that links the host PR/Release`
@@ -319,6 +296,13 @@ function validateContract(snapshot: Snapshot, installed: InstalledSdk): string[]
     } else if (stableJson(entry.value) !== stableJson(installedValue)) {
       problems.push(
         `contract constant ${key} changed in @bilimusic/plugin-sdk@${installed.version}: ${describeDifference(entry.value, installedValue)}; update host-sdk.json in a separate snapshot PR that links the host PR/Release`
+      )
+    }
+  }
+  for (const key of Object.keys(installed.contract)) {
+    if (!(key in snapshot.contract)) {
+      problems.push(
+        `contract constant ${key} is new in the installed SDK; add it in a separate snapshot PR that links the host PR/Release`
       )
     }
   }

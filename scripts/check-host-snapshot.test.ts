@@ -70,10 +70,19 @@ describe('host SDK snapshot', () => {
 
   it('names the changed contract constant and the added entry', () => {
     const changed = copy(installed)
-    changed.contract.PERMISSIONS = [...changed.contract.PERMISSIONS, 'new.permission']
+    const permissions = changed.contract.PERMISSIONS as string[]
+    changed.contract.PERMISSIONS = [...permissions, 'new.permission']
     const problems = report(validateSnapshot(snapshot(), changed, TOOLCHAIN_PINS))
     expect(problems).toContain('contract constant PERMISSIONS changed')
     expect(problems).toContain('added new.permission')
+  })
+
+  it('reports a contract constant that is new in the installed SDK', () => {
+    const changed = copy(installed)
+    changed.contract.FEATURE_FLAGS = ['experimental']
+    const problems = report(validateSnapshot(snapshot(), changed, TOOLCHAIN_PINS))
+    expect(problems).toContain('contract constant FEATURE_FLAGS is new')
+    expect(problems).toContain('separate snapshot PR')
   })
 
   it('fails when a notYetInSdk namespace arrives and says how to resolve it', () => {
