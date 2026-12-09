@@ -2,6 +2,7 @@ import {mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, describe, expect, it} from 'vitest'
+import {validateFiles, validateMetadata} from './check-package.js'
 
 interface PackageJson {
   name?: string
@@ -11,24 +12,10 @@ interface PackageJson {
   bin?: Record<string, string>
 }
 
-interface Checks {
-  validateFiles: (files: readonly string[]) => string[]
-  validateMetadata: (
-    packageJson: PackageJson,
-    rootPackage: PackageJson,
-    packageDirectory: string,
-    relativeDirectory: string
-  ) => string[]
-}
-
 const roots: string[] = []
 const rootPackage: PackageJson = {
   repository: {url: 'git+https://github.com/SunSy/bilimusic-plugin.git'},
   engines: {node: '>=24 <25'}
-}
-
-async function loadChecks(): Promise<Checks> {
-  return (await import(new URL('./check-package.mjs', import.meta.url).href)) as Checks
 }
 
 function packageJson(overrides: Partial<PackageJson> = {}): PackageJson {
@@ -54,21 +41,18 @@ afterEach(async () => {
 })
 
 describe('package tarball contents', () => {
-  it('accepts a whitelist with LICENSE, README and the client types', async () => {
-    const {validateFiles} = await loadChecks()
+  it('accepts a whitelist with LICENSE, README and the client types', () => {
     expect(
       validateFiles(['package.json', 'README.md', 'LICENSE', 'dist/index.js', 'dist/index.d.ts', 'client.d.ts'])
     ).toEqual([])
   })
 
-  it('requires LICENSE and README.md', async () => {
-    const {validateFiles} = await loadChecks()
+  it('requires LICENSE and README.md', () => {
     const problems = validateFiles(['package.json', 'dist/index.js'])
     expect(problems).toEqual(['tarball is missing license', 'tarball is missing readme.md'])
   })
 
-  it('rejects sourcemaps of scripts and declarations', async () => {
-    const {validateFiles} = await loadChecks()
+  it('rejects sourcemaps of scripts and declarations', () => {
     const problems = validateFiles(['README.md', 'LICENSE', 'dist/index.js.map', 'dist/index.d.ts.map'])
     expect(problems).toEqual([
       'tarball contains a sourcemap: dist/index.js.map',
@@ -76,8 +60,7 @@ describe('package tarball contents', () => {
     ])
   })
 
-  it('rejects bundled test files', async () => {
-    const {validateFiles} = await loadChecks()
+  it('rejects bundled test files', () => {
     const problems = validateFiles(['README.md', 'LICENSE', 'dist/helper.test.js', 'tests/helper.js'])
     expect(problems).toEqual([
       'tarball contains a test file: dist/helper.test.js',
@@ -88,12 +71,10 @@ describe('package tarball contents', () => {
 
 describe('package metadata', () => {
   it('accepts metadata that mirrors the monorepo', async () => {
-    const {validateMetadata} = await loadChecks()
     expect(validateMetadata(packageJson(), rootPackage, await packageDirectory(), 'packages/example')).toEqual([])
   })
 
   it('rejects license, engine and repository drift', async () => {
-    const {validateMetadata} = await loadChecks()
     const problems = validateMetadata(
       packageJson({
         license: 'Apache-2.0',
@@ -113,7 +94,6 @@ describe('package metadata', () => {
   })
 
   it('rejects bin targets that are missing or have no shebang', async () => {
-    const {validateMetadata} = await loadChecks()
     const directory = await packageDirectory('#!/usr/bin/env node\n')
     await writeFile(join(directory, 'plain.js'), 'console.log(1)\n', 'utf8')
     const missing = validateMetadata(

@@ -1,21 +1,56 @@
 #!/usr/bin/env node
-/* eslint-disable security/detect-non-literal-fs-filename -- the checker reads paths derived from the workspace package list and bin targets */
 // Verifies that every public workspace package packs a clean npm tarball.
 // Run from the repository root; it builds each package before packing it.
 import {existsSync, readFileSync, readdirSync} from 'node:fs'
 import {join, resolve} from 'node:path'
-import {fileURLToPath} from 'node:url'
 import {spawnSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
+import process from 'node:process'
+
+interface PackageJson {
+  name?: string
+  private?: boolean
+  license?: string
+  engines?: {node?: string}
+  repository?: {url?: string; directory?: string}
+  bin?: Record<string, string>
+  scripts?: Record<string, string>
+}
+
+interface RootPackageJson {
+  engines?: {node?: string}
+  repository?: {url?: string}
+}
+
+interface PackedFile {
+  path: string
+}
+
+interface NpmPackEntry {
+  files: PackedFile[]
+}
+
+interface PublicPackage {
+  directory: string
+  packageDirectory: string
+  packageJson: PackageJson & {name: string}
+}
+
+interface PackageResult {
+  name: string
+  files: number
+  problems: string[]
+}
 
 const EXPECTED_LICENSE = 'MIT'
 const TEST_DIRECTORY = /(^|\/)(tests?|__tests__)\//u
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/u
 
-function readJson(file) {
-  return JSON.parse(readFileSync(file, 'utf8'))
+function readJson<T>(file: string): T {
+  return JSON.parse(readFileSync(file, 'utf8')) as T
 }
 
-function toPosix(path) {
+function toPosix(path: string): string {
   return path.replaceAll('\\', '/')
 }
 
@@ -24,8 +59,8 @@ function toPosix(path) {
  * The list comes from `npm pack --dry-run --json`, so it already reflects the
  * `files` whitelist and npm's automatic README/LICENSE inclusion.
  */
-export function validateFiles(files) {
-  const problems = []
+export function validateFiles(files: readonly string[]): string[] {
+  const problems: string[] = []
   const paths = files.map(toPosix)
   const lowered = paths.map(path => path.toLowerCase())
   for (const required of ['license', 'readme.md']) {
@@ -39,8 +74,13 @@ export function validateFiles(files) {
 }
 
 /** Checks the fields npm publishes and the files the package metadata points at. */
-export function validateMetadata(packageJson, rootPackage, packageDirectory, relativeDirectory) {
-  const problems = []
+export function validateMetadata(
+  packageJson: PackageJson,
+  rootPackage: RootPackageJson,
+  packageDirectory: string,
+  relativeDirectory: string
+): string[] {
+  const problems: string[] = []
   if (packageJson.license !== EXPECTED_LICENSE) {
     problems.push(`license is ${String(packageJson.license ?? 'missing')}; expected ${EXPECTED_LICENSE}`)
   }
@@ -67,7 +107,7 @@ export function validateMetadata(packageJson, rootPackage, packageDirectory, rel
 }
 
 /** Public packages are the non-private package.json entries directly under packages/. */
-export function publicPackages(root = process.cwd()) {
+export function publicPackages(root = process.cwd()): PublicPackage[] {
   const packagesDirectory = join(root, 'packages')
   if (!existsSync(packagesDirectory)) return []
   return readdirSync(packagesDirectory, {withFileTypes: true})
@@ -76,13 +116,17 @@ export function publicPackages(root = process.cwd()) {
       const packageDirectory = join(packagesDirectory, entry.name)
       const manifest = join(packageDirectory, 'package.json')
       if (!existsSync(manifest)) return undefined
-      return {directory: entry.name, packageDirectory, packageJson: readJson(manifest)}
+      return {
+        directory: entry.name,
+        packageDirectory,
+        packageJson: readJson<PackageJson>(manifest)
+      }
     })
-    .filter(entry => entry !== undefined && entry.packageJson.private !== true)
+    .filter((entry): entry is PublicPackage => entry !== undefined && entry.packageJson.private !== true)
     .sort((left, right) => left.packageJson.name.localeCompare(right.packageJson.name))
 }
 
-function run(command, args, cwd) {
+function run(command: string, args: readonly string[], cwd: string): string {
   const result = spawnSync(command, args, {
     cwd,
     encoding: 'utf8',
@@ -96,15 +140,15 @@ function run(command, args, cwd) {
   return result.stdout
 }
 
-function pack(packageDirectory) {
+function pack(packageDirectory: string): string[] {
   const output = run('npm', ['pack', '--dry-run', '--json'], packageDirectory)
-  const packed = JSON.parse(output)
+  const packed = JSON.parse(output) as NpmPackEntry[]
   const entry = packed[0]
   if (entry === undefined) throw new Error(`npm pack returned no entry for ${packageDirectory}`)
   return entry.files.map(file => file.path)
 }
 
-function checkPackage(entry, rootPackage) {
+function checkPackage(entry: PublicPackage, rootPackage: RootPackageJson): PackageResult {
   const name = entry.packageJson.name
   try {
     if (typeof entry.packageJson.scripts?.build === 'string') {
@@ -124,9 +168,9 @@ function checkPackage(entry, rootPackage) {
   }
 }
 
-function main() {
+function main(): void {
   const root = process.cwd()
-  const rootPackage = readJson(join(root, 'package.json'))
+  const rootPackage = readJson<RootPackageJson>(join(root, 'package.json'))
   const packages = publicPackages(root)
   if (packages.length === 0) {
     console.error('No public packages found under packages/')

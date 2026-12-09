@@ -28,7 +28,7 @@
     "prepare": "node scripts/dev/install-hooks.ts",
     "typecheck": "node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.json && node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.scripts.json",
     "test": "vitest run --project unit --project contract",
-    "check:package": "node scripts/check-package.mjs",
+    "check:package": "node scripts/check-package.ts",
     "e2e": "vitest run --project e2e",
     "cpd": "jscpd .",
     "lint": "node scripts/dev/eslint-warning-budget.ts",
