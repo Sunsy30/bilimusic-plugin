@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {readPluginArchive} from '@bilimusic/plugin-tools/core'
 import {createBuilder} from 'vite'
-import {afterEach, beforeAll, describe, expect, it} from 'vitest'
+import {afterEach, describe, expect, it} from 'vitest'
 import type {CliArguments} from './args.js'
 import {generateProject} from './generate.js'
 import {resolveOptions} from './options.js'
@@ -132,14 +132,6 @@ async function makeWorkspace(files: Record<string, string>): Promise<string> {
   }
   return directory
 }
-
-beforeAll(() => {
-  const adapterTsc = join(packageRoot, '../vite-bmplugin/node_modules/typescript/bin/tsc')
-  const tsc = existsSync(adapterTsc) ? adapterTsc : join(packageRoot, '../../../node_modules/typescript/bin/tsc')
-  execFileSync(process.execPath, [tsc, '-p', join(packageRoot, '../vite-bmplugin/tsconfig.build.json')], {
-    stdio: 'pipe'
-  })
-}, 120_000)
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, {recursive: true, force: true})))

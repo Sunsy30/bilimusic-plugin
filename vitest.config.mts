@@ -9,6 +9,7 @@ export default defineConfig({
           name: 'unit',
           include: ['packages/*/src/**/*.test.ts', 'scripts/**/*.test.ts'],
           environment: 'node',
+          globalSetup: ['scripts/dev/vitest-global-setup.ts'],
           // Vite build tests can exceed the 5s default when several suites run
           // concurrently; logic tests still fail fast for real hangs.
           testTimeout: 20_000

@@ -1,14 +1,11 @@
-import {execFileSync} from 'node:child_process'
-import {existsSync} from 'node:fs'
 import {mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile} from 'node:fs/promises'
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {readPluginArchive} from '@bilimusic/plugin-tools/core'
 import {createBuilder} from 'vite'
-import {afterEach, beforeAll, describe, expect, it} from 'vitest'
+import {afterEach, describe, expect, it} from 'vitest'
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
-const tsc = join(packageRoot, 'node_modules/typescript/bin/tsc')
 const roots: string[] = []
 
 async function write(root: string, relativePath: string, content: string): Promise<void> {
@@ -49,12 +46,6 @@ export default defineConfig({
   await write(root, 'src/views/home/main.ts', "document.body.dataset.ready = 'yes'\n")
   return root
 }
-
-beforeAll(() => {
-  // A config file imports the published entry points, so they must be built first.
-  if (!existsSync(tsc)) throw new Error(`missing TypeScript at ${tsc}`)
-  execFileSync(process.execPath, [tsc, '-p', join(packageRoot, 'tsconfig.build.json')], {stdio: 'pipe'})
-}, 120_000)
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, {recursive: true, force: true})))
