@@ -17,6 +17,7 @@ const push: Check[] = [
   run('format', 'format:check'),
   run('typecheck', 'typecheck'),
   run('host-sdk', 'check:host-snapshot'),
+  run('proto-drift', 'check:proto-drift'),
   run('test', 'test'),
   run('package', 'check:package')
 ]

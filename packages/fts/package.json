@@ -1,6 +1,6 @@
 {
   "name": "@bilimusic/fts",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "BiliMusic full-text search contract types and error codes",
   "license": "MIT",
   "type": "module",
@@ -9,16 +9,29 @@
     "node": ">=24 <25"
   },
   "files": [
-    "dist"
+    "dist",
+    "contracts"
   ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./envelope": {
+      "types": "./dist/gen/bmfts/v1/envelope_pb.d.ts",
+      "default": "./dist/gen/bmfts/v1/envelope_pb.js"
     }
   },
   "scripts": {
-    "build": "node ../../node_modules/tsgo/bin/tsc -p tsconfig.build.json"
+    "build": "node ../../node_modules/tsgo/bin/tsc -p tsconfig.build.json",
+    "generate:proto": "buf generate && node ../../node_modules/oxfmt/bin/oxfmt -c ../../.oxfmtrc.json src/gen"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@bufbuild/protoc-gen-es": "2.17.0"
   },
   "repository": {
     "type": "git",

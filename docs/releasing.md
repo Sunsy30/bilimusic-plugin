@@ -24,6 +24,8 @@ GitHub environment 手工触发，PR 不能发布任何产物。
 - 生成的模板锁定仓库验证过的版本；升级模板依赖需要同时通过 `pnpm ci:full`。
 - 宿主仓库自己的 npm 包（`plugin-sdk`、`plugin-tools`）有独立的白名单与 sourcemap 规则，
   本仓库的 `check-package` 只适用于 `packages/*` 下的公开包。
+- `@bilimusic/fts` 的唯一运行时依赖是 `@bufbuild/protobuf`（信封编解码）；新增其他运行时依赖
+  属于契约变更，需要单独评审并在发布说明中写明。
 
 ## 发布前检查
 

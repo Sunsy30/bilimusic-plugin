@@ -44,7 +44,8 @@ export default defineConfig(
       '**/.claude/**',
       '**/.agents/**',
       '**/.local/**',
-      '**/*.d.ts'
+      '**/*.d.ts',
+      '**/src/gen/**'
     ]
   },
   {
