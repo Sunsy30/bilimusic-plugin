@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises'
 import {computeConfigHash, type FtsConfig, type FtsDocument, type IndexDescriptor, type Tokenizer} from '@bilimusic/fts'
 import {describe, expect, it} from 'vitest'
-import {createIndex, ENGINE_ID, ENGINE_VERSION, type BmftsIndex} from './engine.js'
+import {createIndex, ENGINE_ID, ENGINE_VERSION, MAX_QUERY_LENGTH, type BmftsIndex} from './engine.js'
 import {CJK_BIGRAM_V1_ID, UNICODE_V1_ID} from './tokenizers.js'
 
 const tokenizer: Tokenizer = {
@@ -38,6 +38,8 @@ const documents = [
   {id: 'a', title: 'Music podcast', body: 'Listen to music every day'},
   {id: 'b', title: 'Cooking', body: 'Recipes and music for dinner'}
 ]
+
+const scanDocuments = [{id: 'a', title: '我喜欢听音乐和播客'}]
 
 describe('createIndex', () => {
   it('records a descriptor with the FTS-03 fingerprint', () => {
@@ -244,6 +246,111 @@ describe('add and search', () => {
 
     expect(await first.search({query: 'music'})).toEqual(await second.search({query: 'music'}))
     expect(await first.stats()).toEqual(await second.stats())
+  })
+})
+
+describe('query policy', () => {
+  it('defaults to OR and intersects with AND', async () => {
+    const index = newIndex()
+    await index.add(documents)
+
+    const or = await index.search({query: 'podcast cooking'})
+    expect(sorted(or.hits.map(hit => hit.docId))).toEqual(['a', 'b'])
+
+    const and = await index.search({query: 'podcast cooking', operator: 'AND'})
+    expect(and.hits).toEqual([])
+  })
+
+  it('does not enable prefix or fuzzy matching', async () => {
+    const index = newIndex()
+    await index.add(documents)
+
+    expect((await index.search({query: 'musi'})).hits).toEqual([])
+    expect((await index.search({query: 'musix'})).hits).toEqual([])
+  })
+
+  it('rejects empty and whitespace-only queries', async () => {
+    const index = newIndex()
+    await expect(index.search({query: ''})).rejects.toMatchObject({code: 'invalid_config'})
+    await expect(index.search({query: '  \n'})).rejects.toMatchObject({code: 'invalid_config'})
+  })
+
+  it('rejects queries longer than the limit and accepts the boundary', async () => {
+    const index = newIndex()
+    await expect(index.search({query: '音'.repeat(MAX_QUERY_LENGTH + 1)})).rejects.toMatchObject({
+      code: 'invalid_config'
+    })
+    await expect(index.search({query: '音'.repeat(MAX_QUERY_LENGTH)})).resolves.toMatchObject({hits: []})
+  })
+
+  it('falls back to a document scan for single Han queries', async () => {
+    const index = createIndex({fields: ['title'], tokenizerId: CJK_BIGRAM_V1_ID})
+    await index.add(scanDocuments)
+
+    const response = await index.search({query: '音'})
+
+    expect(sorted(response.hits.map(hit => hit.docId))).toEqual(['a'])
+    expect(response.hits[0]?.terms).toEqual(['音'])
+    expect(response.truncated).toBe(false)
+  })
+
+  it('pages and truncates fallback hits', async () => {
+    const index = createIndex({fields: ['title'], tokenizerId: CJK_BIGRAM_V1_ID})
+    await index.add([
+      {id: 'a', title: '听音乐'},
+      {id: 'b', title: '音乐播放器'}
+    ])
+
+    const first = await index.search({query: '音', limit: 1})
+    expect(first.total).toBe(2)
+    expect(first.truncated).toBe(true)
+    expect(first.hits).toHaveLength(1)
+
+    const second = await index.search({query: '音', limit: 1, offset: 1})
+    expect(second.hits).toHaveLength(1)
+    expect(second.truncated).toBe(false)
+    expect(new Set([first.hits[0]?.docId, second.hits[0]?.docId])).toEqual(new Set(['a', 'b']))
+  })
+
+  it('combines fallback runs with OR and AND', async () => {
+    const index = createIndex({fields: ['title'], tokenizerId: CJK_BIGRAM_V1_ID})
+    await index.add([
+      {id: 'a', title: '听音乐'},
+      {id: 'b', title: '播客'}
+    ])
+
+    const or = await index.search({query: '音 播'})
+    expect(sorted(or.hits.map(hit => hit.docId))).toEqual(['a', 'b'])
+
+    const and = await index.search({query: '音 播', operator: 'AND'})
+    expect(and.hits).toEqual([])
+  })
+
+  it('applies filters and field boosts to fallback hits', async () => {
+    const index = createIndex({fields: ['title', 'body'], storeFields: ['kind'], tokenizerId: CJK_BIGRAM_V1_ID})
+    await index.add([
+      {id: 'a', title: '听音乐', body: '', kind: 'song'},
+      {id: 'b', title: '播客', body: '音乐', kind: 'talk'}
+    ])
+
+    const filtered = await index.search({query: '音', filter: {kind: 'song'}})
+    expect(filtered.hits.map(hit => hit.docId)).toEqual(['a'])
+
+    const boosted = await index.search({query: '音', boost: {body: 3}})
+    expect(boosted.hits[0]?.docId).toBe('b')
+    expect(boosted.hits[0]?.score).toBe(3)
+  })
+
+  it('forgets fallback documents after remove', async () => {
+    const index = createIndex({fields: ['title'], tokenizerId: CJK_BIGRAM_V1_ID})
+    await index.add([
+      {id: 'a', title: '听音乐'},
+      {id: 'b', title: '音乐播放器'}
+    ])
+    await index.remove(['a'])
+
+    const response = await index.search({query: '音'})
+    expect(response.hits.map(hit => hit.docId)).toEqual(['b'])
   })
 })
 

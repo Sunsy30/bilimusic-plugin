@@ -20,16 +20,24 @@ FTS-04 / FTS-05 提供最小闭环：
   命中只包含 `docId`、`score`、`terms`，不返回原文或 stored fields。
 - `search` 的 `limit` 默认 20、上限 100，支持 `offset`、`operator`、`filter`、
   `boost`。
+- 查询策略（FTS-06）：默认 `OR`，可显式 `AND`；`prefix` / `fuzzy` 固定关闭。
+  空或纯空白查询、超过 `MAX_QUERY_LENGTH`（1024 UTF-16 码元）的查询抛
+  `invalid_config`。整条查询分不出任何索引词项时（内置 `cjk-bigram-v1` 下的
+  单字 Han 查询），回退扫描保留的文档快照，并同样应用 `operator`、`filter`、
+  `boost` 与分页；带索引词项的混合查询不走扫描。
+- 适配器保留每篇文档的浅拷贝用于单字回退（字符串与原文档共享），不进入
+  序列化信封。
 - `descriptor` 记录 `format`、`schemaVersion`、引擎版本、`configHash`、
   `fields` / `storeFields` 与 `tokenizerId`，供 manifest 持久化。
 
 尚未实现：
 
-- 查询策略细节（FTS-06）。其中非 Han CJK（假名、韩文等）的 bigram 处理，
-  以及拉丁/数字的子 token（如 `iphone15` → `iphone15` / `iphone` / `15`），
-  按契约表暂按整词处理，留待 FTS-06 评估。
+- 非 Han CJK（假名、韩文等）的 bigram 处理，以及拉丁/数字的子 token
+  （如 `iphone15` → `iphone15` / `iphone` / `15`）：按契约表暂按整词处理，
+  后续评估时先补测试。
 - 信封序列化与加载（FTS-07）：`serialize()` / `open()` 暂时以
-  `unsupported_format` 拒绝。
+  `unsupported_format` 拒绝。单字回退依赖的内存快照不在信封里，加载后是否
+  恢复需在 FTS-07 一并确定。
 - `IndexStore` 与 Node/Blob 适配器（FTS-08）。
 
 ## 使用
