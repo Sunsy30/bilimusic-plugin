@@ -621,7 +621,7 @@ function monorepoPluginsScript(): string {
 // Discovers plugins under packages/* and forwards a package script to each one.
 import {existsSync, readdirSync, readFileSync} from 'node:fs'
 import {join, relative, sep} from 'node:path'
-import {spawnSync} from 'node:child_process'
+import {spawn} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
 
 const CONFIG_FILE = 'bmplugin.config.ts'
@@ -661,22 +661,28 @@ export function listPlugins(root = process.cwd()) {
   return plugins.sort((left, right) => left.dir.localeCompare(right.dir))
 }
 
-function runScript(script, plugins, parallel) {
-  const invoke = plugin =>
-    spawnSync('pnpm', ['--filter', plugin.name, 'run', script], {
+function invoke(script, plugin) {
+  return new Promise(resolve => {
+    const child = spawn('pnpm', ['--filter', plugin.name, 'run', script], {
       stdio: 'inherit',
       shell: process.platform === 'win32'
     })
+    child.on('error', () => resolve(1))
+    child.on('exit', code => resolve(code ?? 1))
+  })
+}
+
+async function runScript(script, plugins, parallel) {
   if (parallel) {
-    const results = plugins.map(invoke)
-    const failed = results.find(result => result.status !== 0)
-    if (failed !== undefined) process.exitCode = failed.status ?? 1
+    const codes = await Promise.all(plugins.map(plugin => invoke(script, plugin)))
+    const failed = codes.find(code => code !== 0)
+    if (failed !== undefined) process.exitCode = failed
     return
   }
   for (const plugin of plugins) {
-    const result = invoke(plugin)
-    if (result.status !== 0) {
-      process.exitCode = result.status ?? 1
+    const code = await invoke(script, plugin)
+    if (code !== 0) {
+      process.exitCode = code
       return
     }
   }
@@ -696,7 +702,7 @@ if (isMain) {
       console.error('No plugins found under packages/*')
       process.exitCode = 1
     } else {
-      runScript(script, plugins, script === 'dev' || flags.includes('--parallel'))
+      await runScript(script, plugins, script === 'dev' || flags.includes('--parallel'))
     }
   }
 }
@@ -751,7 +757,6 @@ function monorepoExamplePackageJson(name: string): string {
       dev: 'vite',
       build: 'vite build --mode production',
       'plugin:build': 'vite build --mode production',
-      'plugin:test': 'vitest run',
       typecheck: 'tsc --noEmit',
       'plugin:publish': 'vite-bmplugin publish'
     },

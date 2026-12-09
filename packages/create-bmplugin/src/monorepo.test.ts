@@ -63,6 +63,62 @@ async function listPluginsFrom(directory: string): Promise<PluginEntry[]> {
   return module.listPlugins(directory)
 }
 
+async function makeRunnerWorkspace(): Promise<{directory: string; witness: string}> {
+  const directory = await mkdtemp(join(packageRoot, '.tmp-mono-runner-'))
+  roots.push(directory)
+  await generate(directory)
+  await rm(join(directory, 'packages/example'), {recursive: true, force: true})
+  await rm(join(directory, 'packages/shared'), {recursive: true, force: true})
+  const witness = join(directory, 'witness')
+  await mkdir(witness, {recursive: true})
+  for (const role of ['one', 'two']) {
+    const plugin = join(directory, 'packages', role)
+    await mkdir(plugin, {recursive: true})
+    await writeFile(join(plugin, 'bmplugin.config.ts'), 'export default {}\n', 'utf8')
+    await writeFile(
+      join(plugin, 'package.json'),
+      JSON.stringify({
+        name: `probe-${role}`,
+        version: '0.1.0',
+        private: true,
+        type: 'module',
+        scripts: {probe: `node probe.mjs ${role}`, serial: `node serial.mjs ${role}`}
+      }),
+      'utf8'
+    )
+    await writeFile(
+      join(plugin, 'probe.mjs'),
+      `import {existsSync, writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+
+const role = process.argv[2] ?? ''
+const other = role === 'one' ? 'two' : 'one'
+const directory = process.env.PROBE_DIR ?? process.cwd()
+writeFileSync(join(directory, role + '.started'), '')
+const deadline = Date.now() + 4000
+while (!existsSync(join(directory, other + '.started'))) {
+  if (Date.now() > deadline) {
+    console.error(role + ' timed out waiting for ' + other)
+    process.exit(1)
+  }
+}
+writeFileSync(join(directory, 'done'), 'ok')
+`,
+      'utf8'
+    )
+    await writeFile(
+      join(plugin, 'serial.mjs'),
+      `import {writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+
+writeFileSync(join(process.env.PROBE_DIR ?? process.cwd(), (process.argv[2] ?? '') + '.ran'), '')
+`,
+      'utf8'
+    )
+  }
+  return {directory, witness}
+}
+
 async function makeWorkspace(files: Record<string, string>): Promise<string> {
   const directory = await mkdtemp(join(packageRoot, '.tmp-mono-errors-'))
   roots.push(directory)
@@ -148,6 +204,7 @@ describe('monorepo template', () => {
     }
     expect(example.scripts).toMatchObject({build: 'vite build --mode production', typecheck: 'tsc --noEmit'})
     expect(example.scripts?.test).toBeUndefined()
+    expect(example.scripts?.['plugin:test']).toBeUndefined()
     expect(example.dependencies).toMatchObject({
       '@bilimusic/plugin-sdk': 'catalog:',
       react: 'catalog:',
@@ -218,6 +275,35 @@ describe('monorepo template', () => {
     expect(() => list(duplicate)).toThrow(/Duplicate plugin package name/u)
   })
 
+  it('runs plugin scripts in parallel when asked', async () => {
+    const {directory, witness} = await makeRunnerWorkspace()
+
+    execFileSync(process.execPath, [join(directory, 'scripts/plugins.mjs'), 'probe', '--parallel'], {
+      cwd: directory,
+      env: {...process.env, PROBE_DIR: witness},
+      stdio: 'pipe',
+      timeout: 60_000
+    })
+
+    expect(existsSync(join(witness, 'one.started'))).toBe(true)
+    expect(existsSync(join(witness, 'two.started'))).toBe(true)
+    expect(existsSync(join(witness, 'done'))).toBe(true)
+  }, 90_000)
+
+  it('runs every plugin serially by default', async () => {
+    const {directory, witness} = await makeRunnerWorkspace()
+
+    execFileSync(process.execPath, [join(directory, 'scripts/plugins.mjs'), 'serial'], {
+      cwd: directory,
+      env: {...process.env, PROBE_DIR: witness},
+      stdio: 'pipe',
+      timeout: 60_000
+    })
+
+    expect(existsSync(join(witness, 'one.ran'))).toBe(true)
+    expect(existsSync(join(witness, 'two.ran'))).toBe(true)
+  }, 90_000)
+
   it('type-checks and builds the example plugin', async () => {
     const directory = await mkdtemp(join(packageRoot, '.tmp-mono-'))
     roots.push(directory)
@@ -275,5 +361,11 @@ describe('monorepo options', () => {
     await expect(
       resolveOptions(argumentsFor('ignored-project', {packageManager: 'npm'}), fakePrompt())
     ).rejects.toThrow(/pnpm workspaces/u)
+  })
+
+  it('rejects --minimal', async () => {
+    await expect(resolveOptions(argumentsFor('ignored-project', {minimal: true}), fakePrompt())).rejects.toThrow(
+      /--minimal is not supported/u
+    )
   })
 })
