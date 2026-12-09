@@ -137,6 +137,7 @@ export default defineConfig(
       'packages/vite-bmplugin/client.d.ts',
       'packages/create-bmplugin/src/index.ts',
       'packages/create-bmplugin/src/prompts.ts',
+      'packages/fts/src/config.ts',
       'packages/fts/src/index.ts',
       'packages/fts/src/types.ts',
       'packages/fts/src/errors.ts'

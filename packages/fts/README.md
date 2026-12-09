@@ -1,6 +1,6 @@
 # @bilimusic/fts
 
-BiliMusic 全文检索的契约包：纯 TypeScript 类型、错误码与后续的配置指纹、
+BiliMusic 全文检索的契约包：纯 TypeScript 类型、错误码、配置指纹与
 信封编解码。不包含引擎、存储或 UI 实现。
 
 契约来源是设计文档的 FTS 契约（类型、错误码与版本规则）。`./envelope`
@@ -14,6 +14,25 @@ import {FTS_ERROR_CODES, type FtsErrorCode} from '@bilimusic/fts'
 
 const codes: readonly FtsErrorCode[] = FTS_ERROR_CODES
 ```
+
+## 配置指纹
+
+`computeConfigHash` 按契约 §4.1 计算索引的 `configHash`，覆盖 `idField`、
+`fields`、`storeFields`、`tokenizerId` 与 `processTermId`。`normalizeFtsConfig`
+先应用默认值（`idField: 'id'`、`storeFields: []`、`processTermId:
+'lowercase-v1'`）、校验并冻结配置。
+
+```ts
+import {computeConfigHash, normalizeFtsConfig} from '@bilimusic/fts'
+
+const config = normalizeFtsConfig({fields: ['title', 'body'], tokenizerId: 'cjk-bigram-v1'})
+const hash = computeConfigHash(config) // 'fnv1a32:...'
+```
+
+对象属性顺序、JSON 空白和配置来源不影响结果；`fields` / `storeFields` 的
+数组顺序参与指纹，改变顺序必须重建索引。哈希对规范化 JSON 的 UTF-8 字节
+做 FNV-1a 32 位，输出 `fnv1a32:<8 位小写十六进制>`。它只用于一致性拒绝，
+不是安全校验。
 
 信封：
 

@@ -1,6 +1,6 @@
 {
   "name": "@bilimusic/fts",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "BiliMusic full-text search contract types and error codes",
   "license": "MIT",
   "type": "module",
