@@ -34,15 +34,23 @@ FTS-04 / FTS-05 提供最小闭环：
   序列化信封。
 - `descriptor` 记录 `format`、`schemaVersion`、引擎版本、`configHash`、
   `fields` / `storeFields` 与 `tokenizerId`，供 manifest 持久化。
+- 信封（FTS-07）：`serialize()` 输出完整的 `bmfts/1` Protobuf 信封，`stats.bytes`
+  是包含 header 的精确信封长度；`open(descriptor, payload)` 按契约顺序校验
+  解码、`format`/`schemaVersion`、`engine.id`/`engine.version`（要求精确等于
+  当前引擎版本）、descriptor 与信封的 header、`configHash`、`tokenizerId`、
+  `fields`/`storeFields` 顺序、`stats` 与 payload 一致性，分别映射到
+  `parse_error`、`unsupported_format`、`config_mismatch`、`invalid_config`。
+  打开前索引必须为空。
 
 尚未实现：
 
 - 非 Han CJK（假名、韩文等）的 bigram 处理，以及拉丁/数字的子 token
   （如 `iphone15` → `iphone15` / `iphone` / `15`）：按契约表暂按整词处理，
   后续评估时先补测试。
-- 信封序列化与加载（FTS-07）：`serialize()` / `open()` 暂时以
-  `unsupported_format` 拒绝。单字回退依赖的内存快照不在信封里，加载后是否
-  恢复需在 FTS-07 一并确定。
+- 单字回退依赖的内存快照不在信封里，`open()` 之后不恢复；加载后的单字查询
+  返回空结果，需要原文回退的调用方（bmknow）应自行扫描原文。多批 `add` 的
+  内部 id 顺序由 MiniSearch 决定，只有同一批文档按 id 排序后构建才能保证
+  序列化字节稳定。
 - `IndexStore` 与 Node/Blob 适配器（FTS-08）。
 
 ## 使用

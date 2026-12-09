@@ -14,6 +14,14 @@ import {
   type Tokenizer
 } from '@bilimusic/fts'
 import MiniSearch from 'minisearch'
+import {
+  decodeEnvelope,
+  decodeSnapshot,
+  encodeEnvelope,
+  encodeSnapshot,
+  ENVELOPE_FORMAT,
+  ENVELOPE_SCHEMA_VERSION
+} from './envelope.js'
 import {resolveTokenizer} from './tokenizers.js'
 
 /* eslint-disable @typescript-eslint/require-await -- FtsEngine methods are asynchronous by contract while MiniSearch is synchronous; this adapter returns already-settled promises. */
@@ -22,7 +30,7 @@ import {resolveTokenizer} from './tokenizers.js'
 export const ENGINE_ID = 'bmfts.minisearch'
 
 /** Engine implementation version; it must match the published package version. */
-export const ENGINE_VERSION = '0.3.0'
+export const ENGINE_VERSION = '0.4.0'
 
 const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 100
@@ -105,6 +113,10 @@ function compareIds(left: string, right: string): number {
   return 0
 }
 
+function sameStrings(left: readonly unknown[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index])
+}
+
 const NON_WORD_RUN = /[^\p{L}\p{N}]+/u
 
 /**
@@ -131,19 +143,6 @@ function countOccurrences(text: string, term: string): number {
 
 function matchesFilter(document: Record<string, unknown>, filter: Record<string, unknown>): boolean {
   return Object.entries(filter).every(([field, value]) => document[field] === value)
-}
-
-function utf8Length(code: number): number {
-  if (code < 0x80) return 1
-  if (code < 0x800) return 2
-  if (code < 0x10000) return 3
-  return 4
-}
-
-function utf8ByteLength(text: string): number {
-  let bytes = 0
-  for (const character of text) bytes += utf8Length(character.codePointAt(0) ?? 0)
-  return bytes
 }
 
 function normalizeLimit(limit: number | undefined): number {
@@ -193,9 +192,8 @@ function validateTokenizer(tokenizer: unknown): Tokenizer {
  * engine is built; fields must not be empty, because MiniSearch needs at least
  * one searchable field.
  *
- * Serialization and loading are not implemented yet: they arrive with the
- * envelope codec (FTS-07). Until then `serialize()` and `open()` reject with
- * `unsupported_format`.
+ * `serialize()` writes a complete `bmfts/1` Protobuf envelope and `open()`
+ * validates one against the descriptor and this engine's configuration.
  *
  * @example
  * ```ts
@@ -230,18 +228,19 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
     )
   }
 
-  const mini = new MiniSearch<FtsDocument>({
+  const miniOptions = () => ({
     idField: normalized.idField,
     fields: [...normalized.fields],
     storeFields: [...normalized.storeFields],
-    tokenize: (text, field) => tokenizer.tokenize(text, field),
-    processTerm: term => (tokenizer.processTerm === undefined ? term : tokenizer.processTerm(term)),
+    tokenize: (text: string, field?: string) => tokenizer.tokenize(text, field),
+    processTerm: (term: string) => (tokenizer.processTerm === undefined ? term : tokenizer.processTerm(term)),
     logger: options?.logger ?? (() => {})
   })
+  let mini = new MiniSearch<FtsDocument>(miniOptions())
 
   const descriptor: IndexDescriptor = Object.freeze({
-    format: 'bmfts/1',
-    schemaVersion: 1,
+    format: ENVELOPE_FORMAT,
+    schemaVersion: ENVELOPE_SCHEMA_VERSION,
     engine: Object.freeze({id: ENGINE_ID, version: ENGINE_VERSION}),
     configHash: computeConfigHash(normalized),
     fields: [...normalized.fields],
@@ -268,6 +267,39 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
       if (processed !== null) terms.push(processed)
     }
     return terms
+  }
+
+  let cachedSnapshot: {payload: Uint8Array; documents: number; terms: number} | undefined
+  let cachedEnvelope: Uint8Array | undefined
+  const invalidateEnvelope = (): void => {
+    cachedSnapshot = undefined
+    cachedEnvelope = undefined
+  }
+  const snapshot = (): {payload: Uint8Array; documents: number; terms: number} => {
+    if (cachedSnapshot !== undefined) return cachedSnapshot
+    const json = mini.toJSON()
+    cachedSnapshot = {
+      payload: encodeSnapshot(JSON.stringify(json)),
+      documents: mini.documentCount,
+      terms: json.index.length
+    }
+    return cachedSnapshot
+  }
+  const envelopeBytes = (): Uint8Array => {
+    if (cachedEnvelope !== undefined) return cachedEnvelope
+    const current = snapshot()
+    cachedEnvelope = encodeEnvelope(
+      {
+        engineId: ENGINE_ID,
+        engineVersion: ENGINE_VERSION,
+        configHash: descriptor.configHash,
+        tokenizerId: descriptor.tokenizerId,
+        documents: current.documents,
+        terms: current.terms
+      },
+      current.payload
+    )
+    return cachedEnvelope
   }
 
   const countInFields = (
@@ -345,6 +377,7 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
         compareIds(left[normalized.idField] as string, right[normalized.idField] as string)
       )
       mini.addAll(sortedDocuments)
+      invalidateEnvelope()
       for (const document of sortedDocuments) {
         const record = document as unknown as Record<string, unknown>
         searchableDocuments.set(record[normalized.idField] as string, {...record})
@@ -361,6 +394,7 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
         if (mini.has(id)) mini.discard(id)
         searchableDocuments.delete(id)
       }
+      invalidateEnvelope()
     },
 
     async search(request: SearchRequest): Promise<SearchResponse> {
@@ -405,29 +439,104 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
 
     async serialize(): Promise<Uint8Array> {
       assertOpen()
-      throw ftsError('unsupported_format', 'index envelope encoding is not implemented yet (FTS-07)')
+      return new Uint8Array(envelopeBytes())
     },
 
-    async open(_descriptor: IndexDescriptor, _payload: Uint8Array): Promise<void> {
+    async open(descriptor: IndexDescriptor, payload: Uint8Array): Promise<void> {
       assertOpen()
-      throw ftsError('unsupported_format', 'index envelope decoding is not implemented yet (FTS-07)')
+      if (mini.documentCount > 0 || searchableDocuments.size > 0) {
+        throw ftsError('invalid_config', 'open requires an empty index')
+      }
+      if (!(payload instanceof Uint8Array)) {
+        throw ftsError('parse_error', 'index envelope payload must be a Uint8Array')
+      }
+      let envelope
+      try {
+        envelope = decodeEnvelope(payload)
+      } catch {
+        throw ftsError('parse_error', 'index envelope could not be decoded')
+      }
+      const target = expectRecord(descriptor, 'index descriptor')
+      if (envelope.format !== ENVELOPE_FORMAT || envelope.schemaVersion !== ENVELOPE_SCHEMA_VERSION) {
+        throw ftsError(
+          'unsupported_format',
+          `unsupported index envelope ${envelope.format || '(missing format)'}/${envelope.schemaVersion}`
+        )
+      }
+      const envelopeEngine = envelope.engine
+      if (
+        envelopeEngine === undefined ||
+        envelopeEngine.id !== ENGINE_ID ||
+        envelopeEngine.version !== ENGINE_VERSION
+      ) {
+        throw ftsError(
+          'unsupported_format',
+          `unsupported engine ${envelopeEngine?.id ?? '(missing)'}@${envelopeEngine?.version ?? '(missing)'}`
+        )
+      }
+      const descriptorEngine = target.engine as {id?: unknown; version?: unknown} | null
+      if (
+        typeof target.format !== 'string' ||
+        typeof target.schemaVersion !== 'number' ||
+        typeof target.configHash !== 'string' ||
+        typeof target.tokenizerId !== 'string' ||
+        descriptorEngine === null ||
+        typeof descriptorEngine !== 'object' ||
+        typeof descriptorEngine.id !== 'string' ||
+        typeof descriptorEngine.version !== 'string' ||
+        !Array.isArray(target.fields) ||
+        !Array.isArray(target.storeFields)
+      ) {
+        throw ftsError('invalid_config', 'index descriptor is malformed')
+      }
+      if (
+        target.format !== envelope.format ||
+        target.schemaVersion !== envelope.schemaVersion ||
+        descriptorEngine.id !== envelopeEngine.id ||
+        descriptorEngine.version !== envelopeEngine.version
+      ) {
+        throw ftsError('config_mismatch', 'index descriptor header does not match the envelope')
+      }
+      const expectedHash = computeConfigHash(normalized)
+      if (target.configHash !== envelope.configHash || target.configHash !== expectedHash) {
+        throw ftsError('config_mismatch', 'index config hash does not match this engine configuration')
+      }
+      if (target.tokenizerId !== envelope.tokenizerId || target.tokenizerId !== normalized.tokenizerId) {
+        throw ftsError('config_mismatch', 'index tokenizer id does not match this engine configuration')
+      }
+      if (!sameStrings(target.fields, normalized.fields) || !sameStrings(target.storeFields, normalized.storeFields)) {
+        throw ftsError('invalid_config', 'index fields or storeFields do not match this engine configuration')
+      }
+      const stats = envelope.stats
+      if (stats === undefined) throw ftsError('parse_error', 'index envelope is missing stats')
+      if (Number(stats.bytes) !== payload.byteLength) {
+        throw ftsError('parse_error', 'index stats bytes do not match the envelope size')
+      }
+      let loaded: MiniSearch<FtsDocument>
+      try {
+        loaded = MiniSearch.loadJSON<FtsDocument>(decodeSnapshot(envelope.payload), miniOptions())
+      } catch {
+        throw ftsError('parse_error', 'index payload is not a valid MiniSearch snapshot')
+      }
+      if (BigInt(loaded.documentCount) !== stats.documents || BigInt(loaded.toJSON().index.length) !== stats.terms) {
+        throw ftsError('parse_error', 'index stats do not match the loaded payload')
+      }
+      mini = loaded
+      searchableDocuments.clear()
+      invalidateEnvelope()
     },
 
     async stats(): Promise<FtsStats> {
       assertOpen()
-      const json = mini.toJSON()
-      return {
-        documents: mini.documentCount,
-        terms: json.index.length,
-        // Interim payload size; envelope overhead is added with FTS-07.
-        bytes: utf8ByteLength(JSON.stringify(json))
-      }
+      const current = snapshot()
+      return {documents: current.documents, terms: current.terms, bytes: envelopeBytes().length}
     },
 
     async close(): Promise<void> {
       if (closed) return
       mini.removeAll()
       searchableDocuments.clear()
+      invalidateEnvelope()
       closed = true
     }
   }

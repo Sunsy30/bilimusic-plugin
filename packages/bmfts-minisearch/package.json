@@ -1,6 +1,6 @@
 {
   "name": "bmfts-minisearch",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "MiniSearch adapter for the BiliMusic FTS contract",
   "license": "MIT",
   "type": "module",
@@ -21,6 +21,7 @@
     "build": "node ../../node_modules/tsgo/bin/tsc -p tsconfig.build.json"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
     "@bilimusic/fts": "workspace:^",
     "minisearch": "catalog:"
   },

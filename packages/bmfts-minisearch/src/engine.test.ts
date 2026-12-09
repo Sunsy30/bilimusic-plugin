@@ -1,7 +1,11 @@
 import {readFile} from 'node:fs/promises'
 import {computeConfigHash, type FtsConfig, type FtsDocument, type IndexDescriptor, type Tokenizer} from '@bilimusic/fts'
+import type {IndexEnvelope} from '@bilimusic/fts/envelope'
+import {IndexEnvelopeSchema} from '@bilimusic/fts/envelope'
+import {fromBinary, toBinary} from '@bufbuild/protobuf'
 import {describe, expect, it} from 'vitest'
 import {createIndex, ENGINE_ID, ENGINE_VERSION, MAX_QUERY_LENGTH, type BmftsIndex} from './engine.js'
+import {ENVELOPE_FORMAT, ENVELOPE_SCHEMA_VERSION} from './envelope.js'
 import {MAX_QUERY_LENGTH as PUBLIC_MAX_QUERY_LENGTH} from './index.js'
 import {CJK_BIGRAM_V1_ID, UNICODE_V1_ID} from './tokenizers.js'
 
@@ -41,6 +45,12 @@ const documents = [
 ]
 
 const scanDocuments = [{id: 'a', title: '我喜欢听音乐和播客'}]
+
+function rewriteEnvelope(bytes: Uint8Array, mutate: (message: IndexEnvelope) => void): Uint8Array {
+  const message = fromBinary(IndexEnvelopeSchema, bytes)
+  mutate(message)
+  return toBinary(IndexEnvelopeSchema, message)
+}
 
 describe('createIndex', () => {
   it('records a descriptor with the FTS-03 fingerprint', () => {
@@ -359,6 +369,157 @@ describe('query policy', () => {
   })
 })
 
+describe('envelope', () => {
+  async function serialized(): Promise<{index: BmftsIndex; bytes: Uint8Array}> {
+    const index = newIndex()
+    await index.add(documents)
+    return {index, bytes: await index.serialize()}
+  }
+
+  it('serializes the bmfts/1 envelope with descriptor and stats values', async () => {
+    const {index, bytes} = await serialized()
+    const envelope = fromBinary(IndexEnvelopeSchema, bytes)
+
+    expect(envelope.format).toBe(ENVELOPE_FORMAT)
+    expect(envelope.schemaVersion).toBe(ENVELOPE_SCHEMA_VERSION)
+    expect(envelope.engine).toMatchObject({id: ENGINE_ID, version: ENGINE_VERSION})
+    expect(envelope.configHash).toBe(index.descriptor.configHash)
+    expect(envelope.tokenizerId).toBe(index.descriptor.tokenizerId)
+    expect(envelope.stats?.documents).toBe(2n)
+    expect(envelope.stats?.bytes).toBe(BigInt(bytes.length))
+    expect(envelope.payload.length).toBeGreaterThan(0)
+  })
+
+  it('serializes deterministically and reflects mutations', async () => {
+    const first = newIndex()
+    const empty = await first.serialize()
+    await first.add(documents)
+    const filled = await first.serialize()
+    expect(filled).not.toEqual(empty)
+    expect(await first.serialize()).toEqual(filled)
+
+    const second = newIndex()
+    await second.add([...documents].reverse())
+    expect(await second.serialize()).toEqual(filled)
+  })
+
+  it('opens a serialized envelope and keeps search working', async () => {
+    const {index, bytes} = await serialized()
+    const target = newIndex()
+    await target.open(index.descriptor, bytes)
+
+    expect((await target.stats()).documents).toBe(2)
+    const response = await target.search({query: 'music'})
+    expect(sorted(response.hits.map(hit => hit.docId))).toEqual(['a', 'b'])
+
+    // MiniSearch may reorder internal maps after loading, so bytes are not
+    // required to match, but the reserialized envelope must stay consistent.
+    const reserialized = fromBinary(IndexEnvelopeSchema, await target.serialize())
+    expect(reserialized.configHash).toBe(index.descriptor.configHash)
+    expect(reserialized.stats?.documents).toBe(2n)
+  })
+
+  it('does not restore fallback snapshots after open', async () => {
+    const source = createIndex({fields: ['title'], tokenizerId: CJK_BIGRAM_V1_ID})
+    await source.add([{id: 'a', title: '我喜欢听音乐'}])
+    const target = createIndex({fields: ['title'], tokenizerId: CJK_BIGRAM_V1_ID})
+    await target.open(source.descriptor, await source.serialize())
+
+    expect((await target.search({query: '音乐'})).hits.map(hit => hit.docId)).toEqual(['a'])
+    expect((await target.search({query: '音'})).hits).toEqual([])
+  })
+
+  it('rejects opening onto a non-empty index', async () => {
+    const {index, bytes} = await serialized()
+    await expect(index.open(index.descriptor, bytes)).rejects.toMatchObject({code: 'invalid_config'})
+  })
+
+  it('rejects unsupported formats, schema versions and engine versions', async () => {
+    const {index, bytes} = await serialized()
+    const target = newIndex()
+
+    await expect(
+      target.open(
+        index.descriptor,
+        rewriteEnvelope(bytes, message => (message.format = 'bmknow/1'))
+      )
+    ).rejects.toMatchObject({code: 'unsupported_format'})
+    await expect(
+      target.open(
+        index.descriptor,
+        rewriteEnvelope(bytes, message => (message.schemaVersion = 2))
+      )
+    ).rejects.toMatchObject({code: 'unsupported_format'})
+    await expect(
+      target.open(
+        index.descriptor,
+        rewriteEnvelope(bytes, message => {
+          if (message.engine !== undefined) message.engine.version = '0.0.1'
+        })
+      )
+    ).rejects.toMatchObject({code: 'unsupported_format'})
+  })
+
+  it('rejects descriptor and configuration mismatches', async () => {
+    const {index, bytes} = await serialized()
+    const target = newIndex()
+
+    await expect(target.open({...index.descriptor, configHash: 'fnv1a32:00000000'}, bytes)).rejects.toMatchObject({
+      code: 'config_mismatch'
+    })
+    await expect(target.open({...index.descriptor, tokenizerId: 'other-v1'}, bytes)).rejects.toMatchObject({
+      code: 'config_mismatch'
+    })
+    await expect(
+      target.open({...index.descriptor, fields: [...index.descriptor.fields].reverse()}, bytes)
+    ).rejects.toMatchObject({code: 'invalid_config'})
+    await expect(
+      target.open(
+        index.descriptor,
+        rewriteEnvelope(bytes, message => (message.configHash = 'fnv1a32:00000000'))
+      )
+    ).rejects.toMatchObject({code: 'config_mismatch'})
+    await expect(target.open({} as IndexDescriptor, bytes)).rejects.toMatchObject({code: 'invalid_config'})
+  })
+
+  it('maps corrupted, truncated and malformed payloads to parse_error', async () => {
+    const {index, bytes} = await serialized()
+    const target = newIndex()
+
+    await expect(target.open(index.descriptor, bytes.slice(0, 5))).rejects.toMatchObject({code: 'parse_error'})
+    await expect(target.open(index.descriptor, new Uint8Array([1, 2, 3]))).rejects.toMatchObject({code: 'parse_error'})
+    await expect(target.open(index.descriptor, undefined as never)).rejects.toMatchObject({code: 'parse_error'})
+    await expect(
+      target.open(
+        index.descriptor,
+        rewriteEnvelope(bytes, message => message.payload.fill(0x20))
+      )
+    ).rejects.toMatchObject({code: 'parse_error'})
+  })
+
+  it('rejects envelopes whose stats do not match their contents', async () => {
+    const {index, bytes} = await serialized()
+    const target = newIndex()
+
+    await expect(
+      target.open(
+        index.descriptor,
+        rewriteEnvelope(bytes, message => {
+          if (message.stats !== undefined) message.stats.documents += 1n
+        })
+      )
+    ).rejects.toMatchObject({code: 'parse_error'})
+    await expect(
+      target.open(
+        index.descriptor,
+        rewriteEnvelope(bytes, message => {
+          if (message.stats !== undefined) message.stats.bytes = 0n
+        })
+      )
+    ).rejects.toMatchObject({code: 'parse_error'})
+  })
+})
+
 describe('lifecycle', () => {
   it('reports stats', async () => {
     const index = newIndex()
@@ -373,14 +534,12 @@ describe('lifecycle', () => {
     expect((await index.stats()).documents).toBe(1)
   })
 
-  it('rejects serialization until the envelope codec lands', async () => {
+  it('reports the serialized envelope size as stats bytes', async () => {
     const index = newIndex()
     await index.add(documents)
-
-    await expect(index.serialize()).rejects.toMatchObject({code: 'unsupported_format'})
-    await expect(index.open({} as IndexDescriptor, new Uint8Array())).rejects.toMatchObject({
-      code: 'unsupported_format'
-    })
+    const stats = await index.stats()
+    const envelope = await index.serialize()
+    expect(stats.bytes).toBe(envelope.length)
   })
 
   it('rejects operations after close and allows closing twice', async () => {

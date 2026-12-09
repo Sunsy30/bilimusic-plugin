@@ -305,6 +305,9 @@ importers:
       '@bilimusic/fts':
         specifier: workspace:^
         version: link:../fts
+      '@bufbuild/protobuf':
+        specifier: 2.17.0
+        version: 2.17.0
       minisearch:
         specifier: 'catalog:'
         version: 7.2.0
