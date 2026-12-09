@@ -1,6 +1,6 @@
 {
   "name": "bmfts-minisearch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MiniSearch adapter for the BiliMusic FTS contract",
   "license": "MIT",
   "type": "module",

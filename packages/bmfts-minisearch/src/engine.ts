@@ -14,6 +14,7 @@ import {
   type Tokenizer
 } from '@bilimusic/fts'
 import MiniSearch from 'minisearch'
+import {resolveTokenizer} from './tokenizers.js'
 
 /* eslint-disable @typescript-eslint/require-await -- FtsEngine methods are asynchronous by contract while MiniSearch is synchronous; this adapter returns already-settled promises. */
 
@@ -21,7 +22,7 @@ import MiniSearch from 'minisearch'
 export const ENGINE_ID = 'bmfts.minisearch'
 
 /** Engine implementation version; it must match the published package version. */
-export const ENGINE_VERSION = '0.1.0'
+export const ENGINE_VERSION = '0.2.0'
 
 const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 100
@@ -32,11 +33,12 @@ export type EngineLogger = (level: 'debug' | 'info' | 'warn' | 'error', message:
 /** Inputs required to create an index. */
 export interface CreateIndexOptions {
   /**
-   * Tokenizer used for both indexing and queries. Its id must match
-   * {@link FtsConfig.tokenizerId}; otherwise creation fails with
-   * `invalid_config`.
+   * Tokenizer used for both indexing and queries. When omitted, the built-in
+   * tokenizer registered for {@link FtsConfig.tokenizerId} is used; an id
+   * without a built-in tokenizer fails with `invalid_config`. When provided,
+   * its id must match `config.tokenizerId` for the same reason.
    */
-  readonly tokenizer: Tokenizer
+  readonly tokenizer?: Tokenizer
   /**
    * Optional log sink. The default discards messages, because embedded
    * runtimes may not provide `console`.
@@ -175,15 +177,21 @@ function validateTokenizer(tokenizer: unknown): Tokenizer {
  * ```
  *
  * @param config - Configuration that determines the index structure.
- * @param options - Tokenizer and optional logger.
+ * @param options - Optional tokenizer override and logger. Built-in
+ * tokenizers cover `cjk-bigram-v1` and `unicode-v1`.
  * @returns An engine whose descriptor records the config fingerprint.
  * @throws FtsError with code `invalid_config` when the configuration or
- * tokenizer is invalid or their ids do not match.
+ * tokenizer is invalid, no built-in tokenizer matches, or their ids do not
+ * match.
  */
-export function createIndex(config: FtsConfig, options: CreateIndexOptions): BmftsIndex {
+export function createIndex(config: FtsConfig, options?: CreateIndexOptions): BmftsIndex {
   const normalized = normalizeFtsConfig(config)
   if (normalized.fields.length === 0) throw ftsError('invalid_config', 'fts config.fields must not be empty')
-  const tokenizer = validateTokenizer(options?.tokenizer)
+  const tokenizer =
+    options?.tokenizer === undefined ? resolveTokenizer(normalized.tokenizerId) : validateTokenizer(options.tokenizer)
+  if (tokenizer === undefined) {
+    throw ftsError('invalid_config', `no built-in tokenizer for fts config.tokenizerId ${normalized.tokenizerId}`)
+  }
   if (tokenizer.id !== normalized.tokenizerId) {
     throw ftsError(
       'invalid_config',

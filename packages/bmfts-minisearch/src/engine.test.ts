@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises'
 import {computeConfigHash, type FtsConfig, type FtsDocument, type IndexDescriptor, type Tokenizer} from '@bilimusic/fts'
 import {describe, expect, it} from 'vitest'
 import {createIndex, ENGINE_ID, ENGINE_VERSION, type BmftsIndex} from './engine.js'
+import {CJK_BIGRAM_V1_ID, UNICODE_V1_ID} from './tokenizers.js'
 
 const tokenizer: Tokenizer = {
   id: 'test-v1',
@@ -93,6 +94,30 @@ describe('createIndex', () => {
 
   it('rejects missing options with an invalid_config error', () => {
     expect(() => createIndex(config, undefined as never)).toThrow(expect.objectContaining({code: 'invalid_config'}))
+  })
+
+  it('uses the built-in tokenizer selected by the config', async () => {
+    const index = createIndex({fields: ['title'], tokenizerId: CJK_BIGRAM_V1_ID})
+    await index.add([
+      {id: 'a', title: '我喜欢听音乐'},
+      {id: 'b', title: 'Podcast'}
+    ])
+    const response = await index.search({query: '音乐'})
+
+    expect(response.hits.map(hit => hit.docId)).toEqual(['a'])
+    expect(index.descriptor.tokenizerId).toBe(CJK_BIGRAM_V1_ID)
+    await index.close()
+  })
+
+  it('resolves the unicode fallback tokenizer by id', () => {
+    const index = createIndex({fields: ['title'], tokenizerId: UNICODE_V1_ID})
+    expect(index.descriptor.tokenizerId).toBe(UNICODE_V1_ID)
+  })
+
+  it('rejects tokenizer ids without a built-in tokenizer', () => {
+    expect(() => createIndex({fields: ['title'], tokenizerId: 'missing-v1'})).toThrow(
+      expect.objectContaining({code: 'invalid_config'})
+    )
   })
 
   it('rejects configurations without searchable fields', () => {
