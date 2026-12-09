@@ -33,7 +33,7 @@ interface NpmPackEntry {
 interface PublicPackage {
   directory: string
   packageDirectory: string
-  packageJson: PackageJson & {name: string}
+  packageJson: PackageJson
 }
 
 interface PackageResult {
@@ -123,7 +123,9 @@ export function publicPackages(root = process.cwd()): PublicPackage[] {
       }
     })
     .filter((entry): entry is PublicPackage => entry !== undefined && entry.packageJson.private !== true)
-    .sort((left, right) => left.packageJson.name.localeCompare(right.packageJson.name))
+    .sort((left, right) =>
+      (left.packageJson.name ?? left.directory).localeCompare(right.packageJson.name ?? right.directory)
+    )
 }
 
 function run(command: string, args: readonly string[], cwd: string): string {
@@ -141,7 +143,9 @@ function run(command: string, args: readonly string[], cwd: string): string {
 }
 
 function pack(packageDirectory: string): string[] {
-  const output = run('npm', ['pack', '--dry-run', '--json'], packageDirectory)
+  // npm 11 prints lifecycle banners on stdout; --silent keeps the JSON parseable
+  // if a package ever gains a prepack or prepare script.
+  const output = run('npm', ['pack', '--dry-run', '--json', '--silent'], packageDirectory)
   const packed = JSON.parse(output) as NpmPackEntry[]
   const entry = packed[0]
   if (entry === undefined) throw new Error(`npm pack returned no entry for ${packageDirectory}`)
@@ -150,6 +154,13 @@ function pack(packageDirectory: string): string[] {
 
 function checkPackage(entry: PublicPackage, rootPackage: RootPackageJson): PackageResult {
   const name = entry.packageJson.name
+  if (typeof name !== 'string' || name.length === 0) {
+    return {
+      name: `packages/${entry.directory}`,
+      files: 0,
+      problems: ['package.json is missing a name']
+    }
+  }
   try {
     if (typeof entry.packageJson.scripts?.build === 'string') {
       run('pnpm', ['--filter', name, 'run', 'build'], process.cwd())

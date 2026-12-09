@@ -1,8 +1,8 @@
-import {mkdtemp, rm, writeFile} from 'node:fs/promises'
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, describe, expect, it} from 'vitest'
-import {validateFiles, validateMetadata} from './check-package.js'
+import {publicPackages, validateFiles, validateMetadata} from './check-package.js'
 
 interface PackageJson {
   name?: string
@@ -66,6 +66,21 @@ describe('package tarball contents', () => {
       'tarball contains a test file: dist/helper.test.js',
       'tarball contains a test file: tests/helper.js'
     ])
+  })
+})
+
+describe('public package discovery', () => {
+  it('keeps packages without a name so the checker can report them', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'check-package-root-'))
+    roots.push(root)
+    await mkdir(join(root, 'packages/unnamed'), {recursive: true})
+    await writeFile(join(root, 'packages/unnamed/package.json'), '{}', 'utf8')
+    await mkdir(join(root, 'packages/private'), {recursive: true})
+    await writeFile(join(root, 'packages/private/package.json'), '{"name": "hidden", "private": true}', 'utf8')
+
+    const packages = publicPackages(root)
+    expect(packages.map(entry => entry.directory)).toEqual(['unnamed'])
+    expect(packages[0]?.packageJson.name).toBeUndefined()
   })
 })
 
