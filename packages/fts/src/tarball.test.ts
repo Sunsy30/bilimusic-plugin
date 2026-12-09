@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process'
 import {existsSync, readFileSync} from 'node:fs'
-import {mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises'
+import {cp, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {dirname, join, relative} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -69,7 +69,12 @@ describe('published package', () => {
     // A fresh CI runner has an empty npm cache, so the runtime dependency is
     // provided as a local tarball. npm still has to satisfy the dependency
     // range declared by @bilimusic/fts, so a wrong or missing range fails here.
-    const protobuf = pack(packageDirectory('@bufbuild/protobuf', require.resolve('@bufbuild/protobuf')), packDirectory)
+    // npm 11 crashes ("Exit handler never called!") when packing a package
+    // inside pnpm's node_modules/.pnpm store, so pack a staging copy instead.
+    const protobufSource = packageDirectory('@bufbuild/protobuf', require.resolve('@bufbuild/protobuf'))
+    const protobufStage = join(packDirectory, 'protobuf')
+    await cp(protobufSource, protobufStage, {recursive: true})
+    const protobuf = pack(protobufStage, packDirectory)
     const protobufFilename = protobuf.filename
     expect(protobufFilename).toBeDefined()
     expect((await readdir(packDirectory)).filter(file => file.endsWith('.tgz'))).toHaveLength(2)
