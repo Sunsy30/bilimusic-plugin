@@ -174,6 +174,29 @@ function assertPluginEnvironment(name: string): void {
   }
 }
 
+/**
+ * Vite instantiates plugins per environment when they come from a config file,
+ * so one `bilimusic()` call in vite.config.ts yields separate plugin objects for
+ * the `buildApp` hook and for each environment build. Orchestrated builds share
+ * this state through one entry per project root: the environment that runs
+ * buildStart owns the manifest, and the buildApp instance finalizes the package.
+ */
+interface SharedBuildState {
+  orchestrating: boolean
+  manifest: PluginManifest | undefined
+  contributions: DiscoveredContributions | undefined
+}
+
+const sharedBuildStates = new Map<string, SharedBuildState>()
+
+function sharedBuildState(root: string): SharedBuildState {
+  const existing = sharedBuildStates.get(root)
+  if (existing !== undefined) return existing
+  const state: SharedBuildState = {orchestrating: false, manifest: undefined, contributions: undefined}
+  sharedBuildStates.set(root, state)
+  return state
+}
+
 interface BuiltPlugin {
   manifest: PluginManifest
   contributions: DiscoveredContributions
@@ -219,8 +242,8 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
   let viewPlan: ViewBuildPlan | undefined
   let manifestOnly = false
   let commandsImported = false
-  let orchestrating = false
   let failed = false
+  let shared = sharedBuildState(process.cwd())
 
   function manifestFor(): Promise<BuiltPlugin> {
     if (manifestPromise === undefined || manifestRoot !== root) {
@@ -234,17 +257,21 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     const built = await manifestFor()
     manifest = built.manifest
     contributions = built.contributions
+    shared.manifest = built.manifest
+    shared.contributions = built.contributions
     return built
   }
 
   async function finalizePackage(): Promise<void> {
-    if (manifest === undefined || contributions === undefined) {
+    const builtManifest = shared.manifest ?? manifest
+    const builtContributions = shared.contributions ?? contributions
+    if (builtManifest === undefined || builtContributions === undefined) {
       fail('Cannot write package resources before buildStart')
     }
     await materializePackage({
       packageDir: resolve(root, outDir),
-      manifest,
-      contributions,
+      manifest: builtManifest,
+      contributions: builtContributions,
       roots: resourceRoots(root, options),
       manifestOnly
     })
@@ -286,6 +313,10 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     enforce: 'pre',
     config(userConfig: UserConfig, environment: ConfigEnv): UserConfig | Promise<UserConfig> {
       root = resolvedProjectRoot(userConfig.root ?? process.cwd(), userConfig.resolve?.preserveSymlinks)
+      shared = sharedBuildState(root)
+      shared.orchestrating = false
+      shared.manifest = undefined
+      shared.contributions = undefined
       if (environment.command !== 'build') return {}
       manifestOnly = false
       production = environment.mode !== 'development'
@@ -414,7 +445,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
       }
     },
     async buildApp(builder: ViteBuilder): Promise<void> {
-      orchestrating = true
+      shared.orchestrating = true
       const environments = Object.values(builder.environments)
       for (const environment of environments) assertPluginEnvironment(environment.name)
       environments.sort((left, right) => environmentRank(left.name) - environmentRank(right.name))
@@ -423,11 +454,12 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         if (!environment.isBuilt) fail(`The ${environment.name} environment did not build`)
       }
       await finalizePackage()
-      if (!production || manifest === undefined) return
-      await writePluginArchive(resolve(root, outDir), manifest)
+      const builtManifest = shared.manifest ?? manifest
+      if (!production || builtManifest === undefined) return
+      await writePluginArchive(resolve(root, outDir), builtManifest)
     },
     async closeBundle(): Promise<void> {
-      if (orchestrating || manifest === undefined || failed) return
+      if (shared.orchestrating || manifest === undefined || failed) return
       await finalizePackage()
       if (!production) return
       await writePluginArchive(resolve(root, outDir), manifest)
