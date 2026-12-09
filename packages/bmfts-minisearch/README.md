@@ -51,6 +51,15 @@ FTS-04 / FTS-05 提供最小闭环：
   返回空结果，需要原文回退的调用方（bmknow）应自行扫描原文。多批 `add` 的
   内部 id 顺序由 MiniSearch 决定，只有同一批文档按 id 排序后构建才能保证
   序列化字节稳定。
+
+### 序列化与压缩
+
+`payload` 目前是未压缩的 MiniSearch JSON。移动端 Blob 与内存都紧张，压缩
+能明显减小产物，但需要先回答：QuickJS 下用哪种纯 JS 解压实现、依赖体积、
+1 MB 索引的解压 CPU 与堆峰值，以及是否值得为此提升 `engine.version` 并补
+兼容测试。这些数据由 FTS-12（容量基准）与 FTS-10（QuickJS spike）提供，
+因此压缩留到两者之后评审排期，当前不做；若届时决定实施，再单独开 PR。
+
 - `IndexStore` 与 Node/Blob 适配器（FTS-08）。
 
 ## 使用
