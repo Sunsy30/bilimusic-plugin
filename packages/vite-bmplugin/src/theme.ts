@@ -2,12 +2,41 @@ import type {ThemeDocument} from '@bilimusic/plugin-sdk/theme'
 import {validateThemeDocument} from '@bilimusic/plugin-sdk/theme'
 import {assertKnownKeys, expectRecord, expectString} from './validation.js'
 
-export type ThemeInput = ThemeDocument & {title: string}
+/**
+ * Author input for {@link defineTheme}: a theme document plus the title shown
+ * in the settings UI. The title is also stored in the generated manifest
+ * contribution and removed from the emitted theme JSON.
+ */
+export type ThemeInput = ThemeDocument & {
+  /** Display title shown in the settings UI. */
+  title: string
+}
 
+/** A theme as returned by {@link defineTheme}. */
 export interface ThemeDefinition extends ThemeInput {
+  /** Discriminator added by {@link defineTheme}. */
   kind: 'theme'
 }
 
+/**
+ * Defines a color theme for a `src/themes/<id>.ts` default export. The adapter
+ * validates the document, emits `themes/<id>.json`, and records
+ * `{id, title, entry}` in `manifest.contributes.themes`. The id comes from the
+ * file name and the title is removed from the JSON.
+ *
+ * @example
+ * ```ts
+ * export default defineTheme({
+ *   title: 'Lantern',
+ *   light: {background: '#fff6e8', surface: '#fffaf2'},
+ *   dark: {background: '#20160f', surface: '#291d15'}
+ * })
+ * ```
+ *
+ * @throws BmpluginError when the document fails theme validation or contains
+ * unknown keys.
+ * @see {@link https://github.com/Sunsy30/bilimusic-plugin/blob/main/packages/vite-bmplugin/README.md | Adapter README}
+ */
 export function defineTheme<const Definition extends ThemeInput>(
   definition: Definition
 ): Readonly<Definition & {kind: 'theme'}> {

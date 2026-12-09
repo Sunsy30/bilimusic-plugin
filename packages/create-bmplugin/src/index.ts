@@ -7,8 +7,11 @@ import {initGit, installDependencies} from './install.js'
 import {resolveOptions} from './options.js'
 import {createPrompt, nonInteractivePrompt, type ScaffoldPrompt} from './prompts.js'
 
+/** Output sink used by {@link createBmplugin}; tests pass a recorder instead of the console. */
 export interface ScaffoldIo {
+  /** Writes an informational line. */
   log(message: string): void
+  /** Writes an error line. */
   error(message: string): void
 }
 
@@ -32,8 +35,27 @@ function nextSteps(directory: string, install: boolean, packageManager: string):
 }
 
 /**
- * Shared by the bin and tests: parses arguments, generates the project and
- * optionally installs dependencies and initializes git.
+ * Scaffolds a BiliMusic plugin project. Shared by the bin and tests: parses
+ * arguments, prompts for missing options, writes the project, and optionally
+ * installs dependencies and initializes git.
+ *
+ * `--help` and `--version` print to `io` and return without touching the
+ * filesystem. The active prompt is always closed, including when generation
+ * fails.
+ *
+ * @param argv - Arguments after the executable name, for example `['my-plugin']`.
+ * @param io - Output sink. Defaults to the console.
+ * @param prompt - Prompt implementation. Defaults to a terminal prompt, or a
+ * non-interactive one when `--yes` is passed.
+ * @returns A promise that resolves after the project is generated.
+ *
+ * @example
+ * ```sh
+ * pnpm create bmplugin my-plugin --template=react --yes
+ * ```
+ *
+ * @throws When the target directory is not writable or generation, dependency
+ * installation, or git initialization fails.
  */
 export async function createBmplugin(
   argv: readonly string[],

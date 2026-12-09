@@ -3,25 +3,64 @@ import type {CommandContribution} from './contract.js'
 import {PLACEMENTS} from './contract.js'
 import {assertKnownKeys, expectArray, expectEnum, expectRecord, expectString, fail} from './validation.js'
 
+/**
+ * Command handler. It runs in the backend QuickJS context, receives the SDK,
+ * the invocation arguments, and the command context, and may return a JSON
+ * value or nothing.
+ */
 export type CommandHandler = (sdk: Sdk, args: Json, context: CommandContext) => Json | void | Promise<Json | void>
 
+/** Author input for {@link defineCommand}. */
 export interface CommandInput {
+  /**
+   * Display title. The id comes from the file name.
+   * @default the command id
+   */
   title?: string
+  /** Optional description shown in the command palette. */
   description?: string
+  /** Icon slot name or package-relative icon path. */
   icon?: string
+  /** Default keyboard shortcut, for example `Ctrl+Shift+P`. */
   shortcut?: string
+  /**
+   * Places where the host exposes the command.
+   * @default []
+   */
   placements?: readonly Placement[]
+  /** Function bound to the command in the backend QuickJS context. */
   handler: CommandHandler
 }
 
-export type CommandManifest = Omit<CommandContribution, 'id' | 'title'> & {title?: string}
+/**
+ * Manifest fields of a command, excluding `id` and the resolved title. This is
+ * the pure-data part that the adapter merges into the manifest.
+ */
+export type CommandManifest = Omit<CommandContribution, 'id' | 'title'> & {
+  /** Title supplied by the author; the adapter falls back to the command id when absent. */
+  title?: string
+}
 
+/** A command as returned by {@link defineCommand}. */
 export interface CommandDefinition {
+  /** Discriminator added by {@link defineCommand}. */
   kind: 'command'
+  /** Pure data read during the build; no handler code is serialized. */
   manifest: CommandManifest
+  /** Runtime handler registered through `virtual:bmplugin/commands`. */
   handler: CommandHandler
 }
 
+/**
+ * Validates a command manifest fragment. Unknown keys and invalid field types
+ * are rejected; a missing title is allowed because the adapter falls back to
+ * the command id.
+ *
+ * @param value - Untrusted command manifest.
+ * @param label - Path shown in error messages. Defaults to `command manifest`.
+ * @returns A frozen manifest fragment.
+ * @throws BmpluginError when a field is invalid or unknown.
+ */
 export function validateCommandContribution(value: unknown, label = 'command manifest'): CommandManifest {
   const command = expectRecord(value, label)
   assertKnownKeys(command, ['title', 'description', 'icon', 'shortcut', 'placements'], label)
@@ -39,6 +78,27 @@ export function validateCommandContribution(value: unknown, label = 'command man
   return Object.freeze(manifest)
 }
 
+/**
+ * Defines a command for a `src/commands/<id>.ts` default export. The adapter
+ * reads the returned manifest during the build and bundles the handler into
+ * `code/main.js`; commands never become separate entry points. The id is taken
+ * from the file name.
+ *
+ * @example
+ * ```ts
+ * export default defineCommand({
+ *   title: 'Play / pause',
+ *   placements: ['player.toolbar'],
+ *   handler: async sdk => {
+ *     const {status} = await sdk.player.getState()
+ *     await sdk.player.run({kind: status === 'playing' ? 'pause' : 'resume'})
+ *   }
+ * })
+ * ```
+ *
+ * @throws BmpluginError when the definition contains unknown keys, invalid
+ * manifest fields, or a handler that is not a function.
+ */
 export function defineCommand<const Definition extends CommandInput>(
   definition: Definition
 ): Readonly<CommandDefinition> {

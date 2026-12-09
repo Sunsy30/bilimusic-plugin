@@ -55,6 +55,7 @@
     "eslint-plugin-promise": "catalog:",
     "eslint-plugin-security": "catalog:",
     "eslint-plugin-sonarjs": "catalog:",
+    "eslint-plugin-jsdoc": "catalog:",
     "globals": "catalog:",
     "jiti": "catalog:",
     "oxfmt": "catalog:",

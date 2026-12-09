@@ -27,13 +27,54 @@ import {
   viewRolldownOptions
 } from './views.js'
 
+/**
+ * Options for the {@link bilimusic} Vite plugin. Every option is optional and
+ * defaults to the conventional plugin layout; paths are resolved against the
+ * Vite root.
+ */
 export interface BmpluginOptions {
+  /**
+   * Backend entry module. Defaults to `src/main.ts`; `.ts`, `.tsx`, `.jsx`,
+   * `.js`, and `.mjs` are accepted. Set to `false` to build a manifest-only
+   * plugin. The bundle is always emitted as `code/main.js`.
+   * @default 'src/main.ts'
+   */
   entry?: string | false
+  /**
+   * Root scanned for view directories. Defaults to `src/views`; every
+   * `view.config.ts` below it contributes a `views` entry.
+   * @default 'src/views'
+   */
   views?: string
+  /**
+   * Root of color theme modules. Defaults to `src/themes`; top-level `*.ts`
+   * files must default-export a {@link defineTheme} result.
+   * @default 'src/themes'
+   */
   themes?: string
+  /**
+   * Root of icon theme modules. Defaults to `src/icons`; top-level `*.ts`
+   * files must default-export a {@link defineIconTheme} result.
+   * @default 'src/icons'
+   */
   icons?: string
+  /**
+   * Root of command modules. Defaults to `src/commands`; top-level `*.ts`
+   * files must default-export a {@link defineCommand} result.
+   * @default 'src/commands'
+   */
   commands?: string
+  /**
+   * Activation event module. Defaults to `src/activation.ts`; it must
+   * default-export a {@link defineActivationEvents} result.
+   * @default 'src/activation.ts'
+   */
   activation?: string
+  /**
+   * Settings module. Defaults to `src/configuration.ts`; it must
+   * default-export a `defineConfiguration` result.
+   * @default 'src/configuration.ts'
+   */
   configuration?: string
 }
 
@@ -206,6 +247,27 @@ function fixedConfig(
   return {base: './', build, environments, builder: {}}
 }
 
+/**
+ * Creates the BiliMusic Vite adapter. During `vite build` it fixes the package
+ * layout (`dist/plugin/dev/build` or `dist/plugin/production/build`), builds
+ * the backend and view environments, discovers convention modules, writes
+ * `manifest.json`, and validates the emitted bundle.
+ *
+ * Add it to `vite.config.ts` alongside your framework plugins. Author build options that
+ * would change the package layout (`base`, `build.outDir`,
+ * `rolldownOptions`) make the build fail with an actionable error.
+ *
+ * @param options - Adapter paths; all are optional.
+ * @returns A Vite plugin instance.
+ *
+ * @example
+ * ```ts
+ * import {defineConfig} from 'vite'
+ * import {bilimusic} from '@bilimusic/vite-bmplugin'
+ *
+ * export default defineConfig({plugins: [bilimusic()]})
+ * ```
+ */
 export function bilimusic(options: BmpluginOptions = {}): Plugin {
   let root = process.cwd()
   let outDir = outputDirectory('production')
