@@ -1,13 +1,28 @@
 import type {SettingField, SettingsSnapshot} from '@bilimusic/plugin-sdk'
-import {describe, expect, it, vi} from 'vitest'
-import {asPluginConfiguration, defineConfiguration, validateConfiguration, type SettingsSdk} from './configuration.js'
+import {describe, expect, expectTypeOf, it, vi} from 'vitest'
+import {
+  asPluginConfiguration,
+  defineConfiguration,
+  validateConfiguration,
+  type ConfigurationHandle,
+  type SettingsOf,
+  type SettingsSdk,
+  type SettingsView
+} from './configuration.js'
 
-const fields: readonly SettingField[] = [
+const fields = [
   {key: 'enabled', label: 'Enabled', scope: 'device', type: 'boolean', default: true},
   {key: 'mode', label: 'Mode', scope: 'account', type: 'enum', values: ['compact', 'comfortable'], default: 'compact'},
   {key: 'count', label: 'Count', scope: 'device', type: 'integer', min: 1, max: 9, default: 3},
   {key: 'name', label: 'Name', scope: 'device', type: 'string', maxLength: 20, default: 'default'}
-]
+] as const satisfies readonly SettingField[]
+
+// `as const` keeps every key and discriminant literal. These assertions guard
+// the inference path: dropping it widens `SettingsOf` to a union of every
+// value type and the checks below stop compiling.
+type Settings = SettingsOf<typeof fields>
+declare const _typedView: SettingsView<typeof fields>
+declare const _typedHandle: ConfigurationHandle<typeof fields>
 
 interface Harness {
   sdk: SettingsSdk
@@ -108,6 +123,30 @@ describe('defineConfiguration', () => {
     expect(h.unsubscribe).toHaveBeenCalledTimes(1)
     h.emit({version: 6, revision: 'rev-4', values: {enabled: true}})
     expect(second).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('typed reads', () => {
+  it('maps each field key to its value type', () => {
+    expectTypeOf<Settings>().toEqualTypeOf<{
+      readonly enabled: boolean
+      readonly mode: 'compact' | 'comfortable'
+      readonly count: number
+      readonly name: string
+    }>()
+  })
+
+  it('infers view and handle reads from the key', () => {
+    expectTypeOf<Awaited<ReturnType<typeof _typedView.read<'enabled'>>>>().toEqualTypeOf<boolean>()
+    expectTypeOf<Awaited<ReturnType<typeof _typedView.read<'mode'>>>>().toEqualTypeOf<'compact' | 'comfortable'>()
+    expectTypeOf<Awaited<ReturnType<typeof _typedView.read<'count'>>>>().toEqualTypeOf<number>()
+    expectTypeOf<Awaited<ReturnType<typeof _typedView.read<'name'>>>>().toEqualTypeOf<string>()
+    expectTypeOf<Awaited<ReturnType<typeof _typedHandle.read<'mode'>>>>().toEqualTypeOf<'compact' | 'comfortable'>()
+  })
+
+  it('accepts only declared keys', () => {
+    expectTypeOf<Parameters<typeof _typedView.read>[0]>().toEqualTypeOf<'enabled' | 'mode' | 'count' | 'name'>()
+    expectTypeOf<Parameters<typeof _typedHandle.read>[0]>().toEqualTypeOf<'enabled' | 'mode' | 'count' | 'name'>()
   })
 })
 
