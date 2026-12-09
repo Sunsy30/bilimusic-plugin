@@ -113,12 +113,23 @@ describe('published package', () => {
     )
     await writeFile(
       join(project, 'main.ts'),
-      `import {FTS_ERROR_CODES, type FtsDocument, type FtsEngine, type FtsError, type FtsErrorCode} from '@bilimusic/fts'
+      `import {
+  computeConfigHash,
+  FTS_ERROR_CODES,
+  normalizeFtsConfig,
+  type FtsConfig,
+  type FtsDocument,
+  type FtsEngine,
+  type FtsError,
+  type FtsErrorCode,
+  type NormalizedFtsConfig
+} from '@bilimusic/fts'
 import type {FtsFormat, FtsHit, FtsStats, IndexDescriptor, IndexEntry, IndexStore, IndexStoreCapabilities} from '@bilimusic/fts'
 import type {SearchRequest, SearchResponse, Tokenizer, TokenizerId} from '@bilimusic/fts'
 import {IndexEnvelopeSchema} from '@bilimusic/fts/envelope'
 
 export type PublicTypes = [
+  FtsConfig,
   FtsDocument,
   FtsEngine,
   FtsError,
@@ -130,6 +141,7 @@ export type PublicTypes = [
   IndexEntry,
   IndexStore,
   IndexStoreCapabilities,
+  NormalizedFtsConfig,
   SearchRequest,
   SearchResponse,
   Tokenizer,
@@ -137,6 +149,7 @@ export type PublicTypes = [
 ]
 
 export const codes: readonly FtsErrorCode[] = FTS_ERROR_CODES
+export const configHash = computeConfigHash(normalizeFtsConfig({fields: ['title'], tokenizerId: 'unicode-v1'}))
 export const envelope = IndexEnvelopeSchema
 `,
       'utf8'
