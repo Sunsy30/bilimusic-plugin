@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises'
 import {computeConfigHash, type FtsConfig, type FtsDocument, type IndexDescriptor, type Tokenizer} from '@bilimusic/fts'
 import {describe, expect, it} from 'vitest'
 import {createIndex, ENGINE_ID, ENGINE_VERSION, MAX_QUERY_LENGTH, type BmftsIndex} from './engine.js'
+import {MAX_QUERY_LENGTH as PUBLIC_MAX_QUERY_LENGTH} from './index.js'
 import {CJK_BIGRAM_V1_ID, UNICODE_V1_ID} from './tokenizers.js'
 
 const tokenizer: Tokenizer = {
@@ -273,6 +274,10 @@ describe('query policy', () => {
     const index = newIndex()
     await expect(index.search({query: ''})).rejects.toMatchObject({code: 'invalid_config'})
     await expect(index.search({query: '  \n'})).rejects.toMatchObject({code: 'invalid_config'})
+  })
+
+  it('re-exports the query length limit from the public entry', () => {
+    expect(PUBLIC_MAX_QUERY_LENGTH).toBe(MAX_QUERY_LENGTH)
   })
 
   it('rejects queries longer than the limit and accepts the boundary', async () => {

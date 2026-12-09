@@ -369,7 +369,7 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
       const query = expectString(input.query, 'search.query')
       if (query.trim().length === 0) throw ftsError('invalid_config', 'search.query must not be empty')
       if (query.length > MAX_QUERY_LENGTH) {
-        throw ftsError('invalid_config', `search.query must not exceed ${MAX_QUERY_LENGTH} characters`)
+        throw ftsError('invalid_config', `search.query must not exceed ${MAX_QUERY_LENGTH} UTF-16 code units`)
       }
       const limit = normalizeLimit(input.limit as number | undefined)
       const offset = normalizeOffset(input.offset as number | undefined)

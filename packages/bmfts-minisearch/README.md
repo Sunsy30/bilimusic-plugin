@@ -21,10 +21,15 @@ FTS-04 / FTS-05 提供最小闭环：
 - `search` 的 `limit` 默认 20、上限 100，支持 `offset`、`operator`、`filter`、
   `boost`。
 - 查询策略（FTS-06）：默认 `OR`，可显式 `AND`；`prefix` / `fuzzy` 固定关闭。
-  空或纯空白查询、超过 `MAX_QUERY_LENGTH`（1024 UTF-16 码元）的查询抛
-  `invalid_config`。整条查询分不出任何索引词项时（内置 `cjk-bigram-v1` 下的
-  单字 Han 查询），回退扫描保留的文档快照，并同样应用 `operator`、`filter`、
-  `boost` 与分页；带索引词项的混合查询不走扫描。
+  空或纯空白查询、超过 `MAX_QUERY_LENGTH`（1024 UTF-16 码元，从包入口导出）
+  的查询抛 `invalid_config`。整条查询分不出任何索引词项时（内置
+  `cjk-bigram-v1` 下的单字 Han 查询），回退扫描保留的文档快照，并同样应用
+  `operator`、`filter`、`boost` 与分页。
+- 回退策略的已知边界：混合查询（如 `音 music`）只要分出一个索引词项就整体
+  走倒排索引，单字 Han 部分被忽略；合并倒排与扫描结果留作后续项。回退的
+  扫描串只做 NFKC、不应用 tokenizer 的 `processTerm`，且区分大小写；内置
+  `cjk-bigram-v1` 下回退只可能触发在单字 Han 上，因此当前没有实际影响，
+  扩展到其他 tokenizer 前需先补规范化。
 - 适配器保留每篇文档的浅拷贝用于单字回退（字符串与原文档共享），不进入
   序列化信封。
 - `descriptor` 记录 `format`、`schemaVersion`、引擎版本、`configHash`、
