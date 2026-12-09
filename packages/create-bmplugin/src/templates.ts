@@ -333,6 +333,7 @@ describe('greeting helper', () => {
 
 function readme(context: TemplateContext, template: TemplateName): string {
   const examples = hasExamples(template, context.minimal)
+  const pm = context.packageManager
   const exampleSection = examples
     ? `
 ## Replace the examples
@@ -360,13 +361,13 @@ package.json only carries the npm identity and version.
 
 ## Commands
 
-- pnpm run dev - start the Vite dev server
-- pnpm run build / plugin:build - build dist/plugin/production/<id>-<version>.bmplugin
-- pnpm test / plugin:test - run the Vitest suite
-- pnpm run typecheck - type-check sources and tests
-- pnpm run plugin:publish - publish with vite-bmplugin
+- ${pm} run dev - start the Vite dev server
+- ${pm} run build / plugin:build - build dist/plugin/production/<id>-<version>.bmplugin
+- ${pm} test / plugin:test - run the Vitest suite
+- ${pm} run typecheck - type-check sources and tests
+- ${pm} run plugin:publish - publish with vite-bmplugin
 
-Run tests with pnpm test. Do not run bilimusic-plugin test here: it hands tests/ to node --test
+Run tests with ${pm} test. Do not run bilimusic-plugin test here: it hands tests/ to node --test
 and cannot run Vitest files.
 
 ## Marketplace
@@ -400,7 +401,7 @@ const config = defineConfiguration({
 })
 
 export default config
-export type Settings = SettingsOf<typeof config>
+export type Settings = SettingsOf<(typeof config)['fields']>
 `,
     'src/commands/hello.ts': `import {defineCommand} from '@bilimusic/vite-bmplugin/command'
 import {greeting} from './lib/greeting.ts'

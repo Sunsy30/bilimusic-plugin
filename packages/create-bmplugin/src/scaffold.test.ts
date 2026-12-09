@@ -184,6 +184,14 @@ describe('scaffold generation', () => {
     expect(env).toContain("import '@bilimusic/vite-bmplugin/client'")
   })
 
+  it('writes the README commands with the selected package manager', async () => {
+    const {directory} = await scaffold('vanilla-ts', {packageManager: 'npm'})
+    const readme = await readFile(join(directory, 'README.md'), 'utf8')
+    expect(readme).toContain('npm run dev')
+    expect(readme).toContain('npm test')
+    expect(readme).not.toContain('pnpm')
+  })
+
   it('writes the framework view entry points', async () => {
     const react = await scaffold('react')
     expect(react.files).toContain('src/views/home/main.tsx')

@@ -17,13 +17,14 @@ const adapterDirectory = join(repoRoot, 'packages/vite-bmplugin')
 const adapterTsc = join(adapterDirectory, 'node_modules/typescript/bin/tsc')
 const rootTsc = join(repoRoot, 'node_modules/typescript/bin/tsc')
 const vitestBin = join(packageRoot, 'node_modules/vitest/vitest.mjs')
+const typescriptBin = join(packageRoot, 'node_modules/typescript/bin/tsc')
 
 const roots: string[] = []
 
-function argumentsFor(target: string): CliArguments {
+function argumentsFor(target: string, template: 'vanilla-ts' | 'react' = 'vanilla-ts'): CliArguments {
   return {
     target,
-    template: 'vanilla-ts',
+    template,
     name: undefined,
     id: undefined,
     platforms: undefined,
@@ -38,8 +39,16 @@ function argumentsFor(target: string): CliArguments {
   }
 }
 
-function generate(directory: string): Promise<readonly string[]> {
-  return resolveOptions(argumentsFor(directory), fakePrompt()).then(generateProject)
+function generate(directory: string, template?: 'vanilla-ts' | 'react'): Promise<readonly string[]> {
+  return resolveOptions(argumentsFor(directory, template), fakePrompt()).then(generateProject)
+}
+
+function typecheck(directory: string): string {
+  return execFileSync(process.execPath, [typescriptBin, '--noEmit', '-p', 'tsconfig.json'], {
+    cwd: directory,
+    stdio: 'pipe',
+    encoding: 'utf8'
+  })
 }
 
 function fakePrompt() {
@@ -93,6 +102,24 @@ describe('generated project', () => {
     expect(built.manifest.contributes?.iconThemes?.map(theme => theme.id)).toEqual(['example'])
     expect(built.manifest.contributes?.activationEvents).toEqual(['player.trackChanged'])
     expect(built.manifest.contributes?.configuration?.fields).toHaveLength(1)
+  }, 120_000)
+
+  // vue-tsc and svelte-check are not installed in this workspace, so only the
+  // templates whose dependencies resolve here can be type-checked for real.
+  it('type-checks the generated vanilla-ts project', async () => {
+    const directory = await mkdtemp(join(packageRoot, '.tmp-typecheck-'))
+    roots.push(directory)
+    await generate(directory)
+
+    expect(typecheck(directory).trim()).toBe('')
+  }, 120_000)
+
+  it('type-checks the generated React project', async () => {
+    const directory = await mkdtemp(join(packageRoot, '.tmp-typecheck-react-'))
+    roots.push(directory)
+    await generate(directory, 'react')
+
+    expect(typecheck(directory).trim()).toBe('')
   }, 120_000)
 
   it('runs the generated Vitest suite', async () => {
