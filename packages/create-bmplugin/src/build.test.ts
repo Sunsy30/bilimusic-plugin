@@ -1,21 +1,16 @@
 import {execFileSync} from 'node:child_process'
-import {existsSync} from 'node:fs'
 import {mkdtemp, readFile, readdir, rm} from 'node:fs/promises'
 import {basename, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {readPluginArchive} from '@bilimusic/plugin-tools/core'
 import {createBuilder} from 'vite'
-import {afterEach, beforeAll, describe, expect, it} from 'vitest'
+import {afterEach, describe, expect, it} from 'vitest'
 import type {CliArguments} from './args.js'
 import {generateProject} from './generate.js'
 import {sanitizePackageName} from './names.js'
 import {resolveOptions} from './options.js'
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
-const repoRoot = fileURLToPath(new URL('../../..', import.meta.url))
-const adapterDirectory = join(repoRoot, 'packages/vite-bmplugin')
-const adapterTsc = join(adapterDirectory, 'node_modules/typescript/bin/tsc')
-const rootTsc = join(repoRoot, 'node_modules/typescript/bin/tsc')
 const vitestBin = join(packageRoot, 'node_modules/vitest/vitest.mjs')
 const typescriptBin = join(packageRoot, 'node_modules/typescript/bin/tsc')
 
@@ -69,12 +64,6 @@ async function archive(directory: string) {
   const bytes = new Uint8Array(await readFile(join(archiveDirectory, archives[0] ?? '')))
   return readPluginArchive(bytes)
 }
-
-beforeAll(() => {
-  // Generated projects import the adapter by package name, so its dist must be current.
-  const tsc = existsSync(adapterTsc) ? adapterTsc : rootTsc
-  execFileSync(process.execPath, [tsc, '-p', join(adapterDirectory, 'tsconfig.build.json')], {stdio: 'pipe'})
-}, 120_000)
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, {recursive: true, force: true})))
