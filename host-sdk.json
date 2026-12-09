@@ -1,0 +1,358 @@
+{
+  "schema": 1,
+  "packages": {
+    "sdk": {
+      "name": "@bilimusic/plugin-sdk",
+      "version": "1.1.0",
+      "source": "packages/create-bmplugin/src/pins.ts TOOLCHAIN_PINS.sdk; resolved from packages/vite-bmplugin"
+    },
+    "tools": {
+      "name": "@bilimusic/plugin-tools",
+      "version": "1.1.1",
+      "source": "packages/create-bmplugin/src/pins.ts TOOLCHAIN_PINS.tools; resolved from packages/vite-bmplugin"
+    }
+  },
+  "exports": [
+    {
+      "subpath": ".",
+      "types": "./sdk.d.mts",
+      "source": "@bilimusic/plugin-sdk@1.1.0 package.json exports['.'].types"
+    },
+    {
+      "subpath": "./view",
+      "types": "./view.d.mts",
+      "source": "@bilimusic/plugin-sdk@1.1.0 package.json exports['./view'].types"
+    },
+    {
+      "subpath": "./contract",
+      "types": "./contract.d.mts",
+      "source": "@bilimusic/plugin-sdk@1.1.0 package.json exports['./contract'].types"
+    },
+    {
+      "subpath": "./theme",
+      "types": "./theme.d.mts",
+      "source": "@bilimusic/plugin-sdk@1.1.0 package.json exports['./theme'].types"
+    },
+    {
+      "subpath": "./permissions",
+      "types": "./permissions.d.mts",
+      "source": "@bilimusic/plugin-sdk@1.1.0 package.json exports['./permissions'].types"
+    }
+  ],
+  "sdkNamespaces": [
+    {
+      "name": "accounts",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "audio",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "catalog",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "chapters",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "clipboard",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "commands",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "diagnostics",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "downloads",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "extensions",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "files",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "host",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "http",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "library",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "lyrics",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "metadata",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "notifications",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "player",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "settings",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "statistics",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "storage",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "tasks",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "views",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "workspace",
+      "source": "@bilimusic/plugin-sdk@1.1.0 dist/sdk.d.mts interface Sdk"
+    }
+  ],
+  "contract": {
+    "HOST_API_VERSION": {
+      "value": 2,
+      "source": "@bilimusic/plugin-sdk@1.1.0 contract.mjs HOST_API_VERSION"
+    },
+    "FILE_CHUNK_BYTES": {
+      "value": 524288,
+      "source": "@bilimusic/plugin-sdk@1.1.0 contract.mjs FILE_CHUNK_BYTES"
+    },
+    "PACKAGE_FORMAT": {
+      "value": "bmplugin/1",
+      "source": "@bilimusic/plugin-sdk@1.1.0 contract.mjs PACKAGE_FORMAT"
+    },
+    "DESKTOP_PLATFORMS": {
+      "value": ["macos", "windows", "linux"],
+      "source": "@bilimusic/plugin-sdk@1.1.0 contract.mjs DESKTOP_PLATFORMS"
+    },
+    "PLUGIN_PLATFORMS": {
+      "value": ["macos", "windows", "linux", "ios", "android", "car", "harmony"],
+      "source": "@bilimusic/plugin-sdk@1.1.0 contract.mjs PLUGIN_PLATFORMS"
+    },
+    "PLUGIN_VIEW_TARGETS": {
+      "value": {
+        "macos": "safari15",
+        "windows": "chrome105",
+        "linux": "safari15",
+        "ios": "ios15",
+        "android": "chrome91",
+        "car": "chrome66",
+        "harmony": "chrome114"
+      },
+      "source": "@bilimusic/plugin-sdk@1.1.0 contract.mjs PLUGIN_VIEW_TARGETS"
+    },
+    "HOST_CONTRACTS": {
+      "value": ["catalog.video-search", "catalog.recording-search", "catalog.lyrics-search"],
+      "source": "@bilimusic/plugin-sdk@1.1.0 contract.mjs HOST_CONTRACTS (keys)"
+    },
+    "ERROR_CODES": {
+      "value": [
+        "invalid_argument",
+        "unsupported",
+        "not_found",
+        "permission_denied",
+        "user_cancelled",
+        "cancelled",
+        "stale_context",
+        "conflict",
+        "read_only",
+        "auth_required",
+        "verification_required",
+        "offline",
+        "upstream_error",
+        "rate_limited",
+        "busy",
+        "limit_exceeded",
+        "timeout",
+        "internal"
+      ],
+      "source": "@bilimusic/plugin-sdk@1.1.0 contract.mjs ERROR_CODES"
+    },
+    "EVENTS": {
+      "value": [
+        "host.permissionChanged",
+        "workspace.appearanceChanged",
+        "workspace.visibilityChanged",
+        "settings.changed",
+        "views.opened",
+        "views.closed",
+        "views.slotVisibilityChanged",
+        "player.trackChanged",
+        "player.stateChanged",
+        "player.positionChanged",
+        "player.queueChanged",
+        "library.changed",
+        "chapters.changed",
+        "downloads.changed",
+        "accounts.connectionChanged",
+        "accounts.sessionChanged",
+        "tasks.changed",
+        "extensions.providersChanged"
+      ],
+      "source": "@bilimusic/plugin-sdk@1.1.0 contract.mjs EVENTS (keys)"
+    },
+    "METHODS": {
+      "value": [
+        "host.getInfo",
+        "host.requestPermission",
+        "commands.bind",
+        "commands.execute",
+        "views.open",
+        "views.close",
+        "views.handle",
+        "views.post",
+        "views.createArtwork",
+        "views.referenceArtwork",
+        "views.publishSlot",
+        "workspace.open",
+        "workspace.showActions",
+        "workspace.notify",
+        "notifications.send",
+        "workspace.prompt",
+        "workspace.updateProgress",
+        "workspace.getAppearance",
+        "settings.get",
+        "settings.read",
+        "settings.update",
+        "diagnostics.log",
+        "diagnostics.readOwn",
+        "player.getState",
+        "player.getQueue",
+        "player.run",
+        "player.editQueue",
+        "catalog.search",
+        "catalog.resolve",
+        "catalog.readCollection",
+        "catalog.matchExternal",
+        "library.listPlaylists",
+        "library.listTracks",
+        "library.resolveSelection",
+        "library.choosePlaylist",
+        "library.commit",
+        "metadata.read",
+        "lyrics.read",
+        "chapters.readCurrent",
+        "chapters.commit",
+        "statistics.query",
+        "downloads.list",
+        "downloads.request",
+        "downloads.manage",
+        "files.pick",
+        "files.read",
+        "files.write",
+        "files.release",
+        "clipboard.read",
+        "clipboard.write",
+        "audio.probe",
+        "audio.sample",
+        "http.request",
+        "accounts.list",
+        "accounts.connect",
+        "accounts.disconnect",
+        "accounts.request",
+        "storage.get",
+        "storage.scan",
+        "storage.commit",
+        "tasks.schedule",
+        "tasks.list",
+        "tasks.cancel",
+        "extensions.provide",
+        "extensions.list",
+        "extensions.call"
+      ],
+      "source": "@bilimusic/plugin-sdk@1.1.0 contract.mjs METHODS (keys)"
+    },
+    "PERMISSIONS": {
+      "value": [
+        "accounts.connect",
+        "accounts.request",
+        "audio.capture",
+        "audio.current",
+        "audio.decode",
+        "catalog.search",
+        "chapters.read",
+        "chapters.write",
+        "clipboard.read",
+        "clipboard.write",
+        "downloads.manage",
+        "downloads.read",
+        "downloads.request",
+        "extensions.call",
+        "extensions.provide",
+        "files.read",
+        "files.write",
+        "http.request",
+        "library.read",
+        "library.write",
+        "lyrics.read",
+        "lyrics.write",
+        "metadata.read",
+        "metadata.write",
+        "notifications.send",
+        "player.control",
+        "player.queue.write",
+        "player.read",
+        "statistics.read",
+        "tasks.background",
+        "views.contribute",
+        "views.open",
+        "workspace.external",
+        "workspace.notify"
+      ],
+      "source": "@bilimusic/plugin-sdk@1.1.0 contract.mjs PERMISSIONS"
+    }
+  },
+  "notYetInSdk": [
+    {
+      "id": "MCP-03",
+      "api": "mcp.registerTool",
+      "reason": "Not in @bilimusic/plugin-sdk@1.1.0: no mcp namespace and no registerTool export.",
+      "probes": [
+        {
+          "kind": "sdkNamespace",
+          "value": "mcp"
+        },
+        {
+          "kind": "packageText",
+          "value": "registerTool"
+        }
+      ]
+    },
+    {
+      "id": "BLOB-02/03/06/08/09",
+      "api": "blob write/read/quota",
+      "reason": "Not in @bilimusic/plugin-sdk@1.1.0: storage is KV-only (StorageApi get/scan/commit) and no blob API exists.",
+      "probes": [
+        {
+          "kind": "packageText",
+          "value": "blob"
+        }
+      ]
+    }
+  ]
+}

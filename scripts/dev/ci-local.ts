@@ -16,6 +16,7 @@ const push: Check[] = [
   run('lint', 'lint'),
   run('format', 'format:check'),
   run('typecheck', 'typecheck'),
+  run('host-sdk', 'check:host-snapshot'),
   run('test', 'test'),
   run('package', 'check:package')
 ]

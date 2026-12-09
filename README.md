@@ -27,6 +27,7 @@ pnpm lint:update-budget  # 只在下调预算后重写基线
 pnpm format           # oxfmt 格式化
 pnpm test             # Vitest unit + contract
 pnpm check:package    # 构建公开包并校验 npm tarball 内容
+pnpm check:host-snapshot # 校验已安装宿主 SDK 与 host-sdk.json 快照一致
 pnpm cpd              # jscpd 重复代码扫描
 pnpm e2e              # 契约 E2E（mock host）
 pnpm ci               # pr 门禁：secrets、lint、format、typecheck、test、audit
