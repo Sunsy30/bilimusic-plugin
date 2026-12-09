@@ -10,10 +10,18 @@ const packageJson = JSON.parse(readFileSync(join(packageRoot, 'package.json'), '
   dependencies?: Record<string, string>
 }
 
-function packageDirectory(entry: string): string {
+function packageDirectory(name: string, entry: string): string {
   let directory = dirname(entry)
-  while (!existsSync(join(directory, 'package.json'))) directory = dirname(directory)
-  return directory
+  while (true) {
+    const manifestPath = join(directory, 'package.json')
+    if (existsSync(manifestPath)) {
+      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {name?: string}
+      if (manifest.name === name) return directory
+    }
+    const parent = dirname(directory)
+    if (parent === directory) throw new Error(`cannot find the package root for ${name}`)
+    directory = parent
+  }
 }
 
 describe('published metadata', () => {
@@ -23,7 +31,10 @@ describe('published metadata', () => {
 
   it('keeps the runtime dependency free of transitive dependencies', () => {
     const protobuf = JSON.parse(
-      readFileSync(join(packageDirectory(require.resolve('@bufbuild/protobuf')), 'package.json'), 'utf8')
+      readFileSync(
+        join(packageDirectory('@bufbuild/protobuf', require.resolve('@bufbuild/protobuf')), 'package.json'),
+        'utf8'
+      )
     ) as {dependencies?: Record<string, string>}
     expect(Object.keys(protobuf.dependencies ?? {})).toEqual([])
   })
