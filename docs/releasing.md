@@ -5,12 +5,12 @@ GitHub environment 手工触发，PR 不能发布任何产物。
 
 ## 版本轴
 
-| 轴           | 位置                                                     | 规则                                                                     |
-| ------------ | -------------------------------------------------------- | ------------------------------------------------------------------------ |
-| npm 包版本   | `@bilimusic/vite-bmplugin`、`create-bmplugin`            | 各自独立 semver，独立发版；一个包升级不要求另一个同步升级                |
-| 工具链依赖   | `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools`       | 由 `packages/create-bmplugin/src/pins.ts` 固定版本，本仓库不随其版本联动 |
-| 宿主 API     | manifest `hostApiVersion`、`minAppVersion`               | 描述插件与宿主应用的 API 契约，升级需要宿主侧同步                        |
-| 插件产物契约 | payload `schemaVersion`、信封 `format`、`engine.version` | 各自独立；任一变化都必须显式升级并说明迁移方式                           |
+| 轴           | 位置                                                              | 规则                                                                     |
+| ------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| npm 包版本   | `@bilimusic/vite-bmplugin`、`create-bmplugin`、`bmfts-minisearch` | 各自独立 semver，独立发版；一个包升级不要求另一个同步升级                |
+| 工具链依赖   | `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools`                | 由 `packages/create-bmplugin/src/pins.ts` 固定版本，本仓库不随其版本联动 |
+| 宿主 API     | manifest `hostApiVersion`、`minAppVersion`                        | 描述插件与宿主应用的 API 契约，升级需要宿主侧同步                        |
+| 插件产物契约 | payload `schemaVersion`、信封 `format`、`engine.version`          | 各自独立；任一变化都必须显式升级并说明迁移方式                           |
 
 跨包升级依赖时，同时更新 `pins.ts`、生成模板和本文件，`pins.test.ts` 会拦住漂移。
 
@@ -26,6 +26,8 @@ GitHub environment 手工触发，PR 不能发布任何产物。
   本仓库的 `check-package` 只适用于 `packages/*` 下的公开包。
 - `@bilimusic/fts` 的唯一运行时依赖是 `@bufbuild/protobuf`（信封编解码）；新增其他运行时依赖
   属于契约变更，需要单独评审并在发布说明中写明。
+- `bmfts-minisearch` 运行时依赖 `minisearch`（精确锁版本）与 `@bilimusic/fts`；升级
+  `minisearch` 必须重跑索引兼容测试，并按需要提升 `engine.version`。
 
 ## 发布前检查
 

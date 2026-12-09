@@ -7,6 +7,7 @@
 
 - `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools` — 第一方包，由独立仓库维护。
 - `vite`（MIT）— `@bilimusic/vite-bmplugin` 的 peer dependency。
+- `minisearch` 7.2.0（MIT）— `bmfts-minisearch` 的引擎依赖。
 
 ## 构建、测试与模板工具链（不随包发布）
 
@@ -29,6 +30,5 @@
 
 ## 计划中的第三方组件（随对应包引入时补齐）
 
-- minisearch（bmfts-minisearch）
 - @bufbuild/protobuf（FTS 信封）
 - msgpack（索引 payload）
