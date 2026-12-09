@@ -135,6 +135,8 @@ export default defineConfig(
       'packages/vite-bmplugin/src/contract.ts',
       'packages/vite-bmplugin/src/configuration.ts',
       'packages/vite-bmplugin/client.d.ts',
+      'packages/bmfts-minisearch/src/engine.ts',
+      'packages/bmfts-minisearch/src/index.ts',
       'packages/create-bmplugin/src/index.ts',
       'packages/create-bmplugin/src/prompts.ts',
       'packages/fts/src/config.ts',

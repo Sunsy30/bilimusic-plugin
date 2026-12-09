@@ -12,6 +12,8 @@ const publicEntries = [
   'packages/vite-bmplugin/src/index.ts',
   'packages/vite-bmplugin/src/config.ts',
   'packages/vite-bmplugin/src/configuration.ts',
+  'packages/bmfts-minisearch/src/engine.ts',
+  'packages/bmfts-minisearch/src/index.ts',
   'packages/create-bmplugin/src/index.ts',
   'packages/fts/src/config.ts',
   'packages/fts/src/types.ts'
