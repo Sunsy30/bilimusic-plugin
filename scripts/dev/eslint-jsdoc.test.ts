@@ -34,10 +34,28 @@ export interface PartiallyDocumented {
   good: string
   bad: string
 }
+
+/** Documented type. */
+export interface NestedMembers {
+  /** Documented member. */
+  value: {
+    /** Documented nested member. */
+    good: string
+    bad: string
+  }
+}
+
+/** Documented alias. */
+export type AliasMembers = {
+  /** Documented member. */
+  good: string
+  bad: string
+}
 `
-    // Two for the undocumented interface (declaration and member), one for the
-    // undocumented member of the partially documented interface.
-    expect(await jsdocErrors(filePath, source)).toBe(3)
+    // Two for the undocumented interface (declaration and member), then one
+    // each for the undocumented member of the partially documented interface,
+    // the nested type literal, and the exported type alias.
+    expect(await jsdocErrors(filePath, source)).toBe(5)
   })
 
   it('covers the client virtual module declarations', async () => {

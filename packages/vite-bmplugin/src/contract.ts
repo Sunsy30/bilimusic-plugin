@@ -92,8 +92,11 @@ export interface IconThemeContribution {
 
 /** Layout metadata for devices that reserve a safe area. */
 export interface DeviceLayoutContribution {
-  /** Label for the reserved area, for example a car display's status strip. */
-  safeArea: {title: string}
+  /** Reserved display area. */
+  safeArea: {
+    /** Label for the area, for example a car display's status strip. */
+    title: string
+  }
 }
 
 /**

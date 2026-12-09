@@ -7,7 +7,10 @@ import {assertKnownKeys, expectRecord, expectString} from './validation.js'
  * in the settings UI. The title is also stored in the generated manifest
  * contribution and removed from the emitted theme JSON.
  */
-export type ThemeInput = ThemeDocument & {title: string}
+export type ThemeInput = ThemeDocument & {
+  /** Display title shown in the settings UI. */
+  title: string
+}
 
 /** A theme as returned by {@link defineTheme}. */
 export interface ThemeDefinition extends ThemeInput {

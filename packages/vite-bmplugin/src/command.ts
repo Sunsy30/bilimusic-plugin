@@ -36,7 +36,10 @@ export interface CommandInput {
  * Manifest fields of a command, excluding `id` and the resolved title. This is
  * the pure-data part that the adapter merges into the manifest.
  */
-export type CommandManifest = Omit<CommandContribution, 'id' | 'title'> & {title?: string}
+export type CommandManifest = Omit<CommandContribution, 'id' | 'title'> & {
+  /** Title supplied by the author; the adapter falls back to the command id when absent. */
+  title?: string
+}
 
 /** A command as returned by {@link defineCommand}. */
 export interface CommandDefinition {
@@ -87,7 +90,8 @@ export function validateCommandContribution(value: unknown, label = 'command man
  *   title: 'Play / pause',
  *   placements: ['player.toolbar'],
  *   handler: async sdk => {
- *     await sdk.player.play()
+ *     const {status} = await sdk.player.getState()
+ *     await sdk.player.run({kind: status === 'playing' ? 'pause' : 'resume'})
  *   }
  * })
  * ```

@@ -161,8 +161,10 @@ export default defineConfig(
             'ExportNamedDeclaration > TSInterfaceDeclaration',
             'ExportNamedDeclaration > TSTypeAliasDeclaration',
             'ExportNamedDeclaration > VariableDeclaration',
-            'ExportNamedDeclaration > TSInterfaceDeclaration > TSInterfaceBody > TSPropertySignature',
-            'ExportNamedDeclaration > TSInterfaceDeclaration > TSInterfaceBody > TSMethodSignature'
+            'ExportNamedDeclaration TSInterfaceDeclaration TSPropertySignature',
+            'ExportNamedDeclaration TSInterfaceDeclaration TSMethodSignature',
+            'ExportNamedDeclaration TSTypeAliasDeclaration TSPropertySignature',
+            'ExportNamedDeclaration TSTypeAliasDeclaration TSMethodSignature'
           ]
         }
       ]

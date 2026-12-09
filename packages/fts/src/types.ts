@@ -33,7 +33,12 @@ export interface IndexDescriptor {
   /** Version of the engine envelope layout pointed to by this descriptor. */
   schemaVersion: number
   /** Engine that produced the index, including its implementation version. */
-  engine: {id: string; version: string}
+  engine: {
+    /** Registered engine id, for example `bmfts.minisearch`. */
+    id: string
+    /** Engine implementation or snapshot version. */
+    version: string
+  }
   /**
    * Stable hash of every configuration input that affects the index
    * structure. `createdAt` and other metadata are excluded.
@@ -188,7 +193,19 @@ export interface IndexStore {
   readonly capabilities?: IndexStoreCapabilities
   /** Reads a byte range. Required when `capabilities.readRange` is true. */
   readRange?(key: string, offset: number, length: number): Promise<Uint8Array>
-  /** Appends bytes and returns the new size and content hash. Required when
-   * `capabilities.append` is true. */
-  append?(key: string, bytes: Uint8Array): Promise<{key: string; bytes: number; hash: string}>
+  /**
+   * Appends bytes and returns the new size and content hash. Required when
+   * `capabilities.append` is true.
+   */
+  append?(
+    key: string,
+    bytes: Uint8Array
+  ): Promise<{
+    /** Store key the bytes were appended to. */
+    key: string
+    /** Total size after the append. */
+    bytes: number
+    /** Opaque content hash returned by the store. */
+    hash: string
+  }>
 }

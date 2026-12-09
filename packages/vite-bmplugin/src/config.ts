@@ -67,7 +67,13 @@ export interface ContributesConfig {
    * Device layout hints. Requires `hostApiVersion: 2`; the title labels the
    * safe area on devices that reserve one.
    */
-  deviceLayout?: {safeArea: {title: string}}
+  deviceLayout?: {
+    /** Safe-area metadata for devices that reserve part of the display. */
+    safeArea: {
+      /** Label shown for the reserved area. */
+      title: string
+    }
+  }
   /** Explicit color themes, merged by id with `src/themes/*.ts` discoveries. */
   themes?: readonly ThemeContribution[]
   /** Explicit icon themes, merged by id with `src/icons/*.ts` discoveries. */

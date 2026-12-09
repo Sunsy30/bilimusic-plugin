@@ -10,9 +10,7 @@ export interface ViewDefinition {
   kind: 'view'
   /**
    * View id. Defaults to the directory name that contains `view.config.ts`;
-   * it must match `^[a-z][a-z0-9_-]{0,63}import {assertKnownKeys, expectEnum, expectLocalId, expectRecord, expectString, fail} from './validation.js'
-
-. Set it explicitly for nested
+   * it must match `^[a-z][a-z0-9_-]{0,63}$`. Set it explicitly for nested
    * directories to avoid duplicate ids across groups.
    * @default the directory name that contains `view.config.ts`
    */
