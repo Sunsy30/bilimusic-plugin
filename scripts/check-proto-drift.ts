@@ -75,14 +75,17 @@ function main(): void {
     const generated = join(temporary, 'gen')
     // buf only takes the output path from its template, so point the committed
     // template at the temporary directory instead of writing into src/gen.
-    const template = readFileSync(join(packageDirectory, 'buf.gen.yaml'), 'utf8').replace(
-      'out: src/gen',
-      `out: '${generated.split('\\').join('/')}'`
-    )
+    const source = readFileSync(join(packageDirectory, 'buf.gen.yaml'), 'utf8')
+    if (!source.includes('out: src/gen')) {
+      throw new Error('buf.gen.yaml must keep "out: src/gen" so the drift check can redirect it')
+    }
+    const template = source.replace('out: src/gen', `out: '${generated.split('\\').join('/')}'`)
     const templatePath = join(temporary, 'buf.gen.yaml')
     writeFileSync(templatePath, template)
     const binDirectory = join(packageDirectory, 'node_modules/.bin')
     const env = {...process.env, PATH: binDirectory + delimiter + (process.env.PATH ?? '')}
+    // Linting needs no baseline; the breaking check needs --against and stays manual.
+    run(process.execPath, [join(packageDirectory, 'node_modules/@bufbuild/buf/bin/buf'), 'lint'], packageDirectory, env)
     run(
       process.execPath,
       [join(packageDirectory, 'node_modules/@bufbuild/buf/bin/buf'), 'generate', '--template', templatePath],
