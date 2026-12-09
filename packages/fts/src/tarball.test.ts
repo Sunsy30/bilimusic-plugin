@@ -6,7 +6,8 @@ import {afterEach, describe, expect, it} from 'vitest'
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url))
-const tsc = join(repoRoot, 'node_modules/tsgo/bin/tsc')
+// Consumers are most likely on the pinned TypeScript 6, so check with it.
+const tsc = join(repoRoot, 'node_modules/typescript/bin/tsc')
 const roots: string[] = []
 
 function run(command: string, args: string[], cwd: string): string {
