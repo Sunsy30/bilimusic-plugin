@@ -22,7 +22,8 @@
     }
   },
   "scripts": {
-    "build": "node ../../node_modules/tsgo/bin/tsc -p tsconfig.build.json"
+    "build": "node ../../node_modules/tsgo/bin/tsc -p tsconfig.build.json",
+    "bench": "node --expose-gc bench/music-3k.ts"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",

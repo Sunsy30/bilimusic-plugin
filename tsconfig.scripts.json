@@ -6,5 +6,5 @@
     "types": ["node"],
     "erasableSyntaxOnly": true
   },
-  "include": ["types/**/*.d.ts", "scripts/**/*.ts", "eslint.config.mts"]
+  "include": ["types/**/*.d.ts", "scripts/**/*.ts", "packages/*/bench/**/*.ts", "eslint.config.mts"]
 }

@@ -179,7 +179,7 @@ export default defineConfig(
   },
   {
     // Test fixtures and build scripts read paths and launch tools by design.
-    files: ['**/*.test.{ts,mts,mjs}', 'e2e/**/*.{ts,mts}', 'scripts/**/*.ts'],
+    files: ['**/*.test.{ts,mts,mjs}', 'e2e/**/*.{ts,mts}', 'scripts/**/*.ts', 'packages/*/bench/**/*.ts'],
     rules: {
       'security/detect-child-process': 'off',
       'security/detect-non-literal-fs-filename': 'off',
