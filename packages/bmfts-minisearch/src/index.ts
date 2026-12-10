@@ -9,3 +9,4 @@ export {
   unicodeV1,
   UNICODE_V1_ID
 } from './tokenizers.js'
+export {createMemoryIndexStore} from './store.js'
