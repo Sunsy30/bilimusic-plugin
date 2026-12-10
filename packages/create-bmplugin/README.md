@@ -12,8 +12,9 @@ node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 
 ## 模板
 
-- `vanilla-ts`（默认）— TypeScript 后端与普通 TypeScript 视图
-- `react`、`vue`、`svelte` — 对应框架的视图
+- `svelte`（默认，推荐）— TypeScript 后端与 Svelte 5 视图，附 Svelte 官方 AI 工具
+- `vanilla-ts` — TypeScript 后端与普通 TypeScript 视图
+- `react`、`vue` — 对应框架的视图；已存在但不在第一批推荐范围内
 - `view-only` — 最小后端入口加一个视图
 - `monorepo` — pnpm workspace，生成完整 React 示例插件与普通共享包
 
@@ -27,6 +28,11 @@ node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 - `--package-manager <pnpm|npm|yarn|bun>` — monorepo 模板要求 pnpm
 
 生成项目的依赖固定在仓库已验证的版本，清单见 `src/pins.ts`；`pins.test.ts` 会在版本漂移时失败。
+
+Svelte 模板额外写入 `.mcp.json`、`AGENTS.md`、`.claude/CLAUDE.md`、
+`.claude/agents/svelte-file-editor.md` 与 `.claude/skills/` 下的两个官方 skills。
+Claude Code 打开项目后批准本地 `@sveltejs/mcp` 即可；上游说明见
+[svelte.dev/docs/ai](https://svelte.dev/docs/ai)。
 
 ## 生成后
 

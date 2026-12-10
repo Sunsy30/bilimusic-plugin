@@ -134,7 +134,7 @@ describe('scaffold options', () => {
       prompt
     )
     expect(requested).toEqual(['Project directory', 'Select a template'])
-    expect(options.template).toBe('vanilla-ts')
+    expect(options.template).toBe('svelte')
     expect(basename(options.targetDir)).toBe('from-prompt-dir')
   })
 })
@@ -205,7 +205,19 @@ describe('scaffold generation', () => {
     const svelte = await scaffold('svelte')
     expect(svelte.files).toContain('src/views/home/main.svelte')
     expect(svelte.files).toContain('svelte.config.js')
+    expect(svelte.files).toEqual(
+      expect.arrayContaining([
+        '.mcp.json',
+        'AGENTS.md',
+        '.claude/CLAUDE.md',
+        '.claude/agents/svelte-file-editor.md',
+        '.claude/skills/svelte-code-writer/SKILL.md',
+        '.claude/skills/svelte-core-bestpractices/SKILL.md',
+        '.claude/skills/svelte-core-bestpractices/references/each.md'
+      ])
+    )
     expect(await readFile(join(svelte.directory, 'package.json'), 'utf8')).toContain('svelte-check')
+    expect(await readFile(join(svelte.directory, '.mcp.json'), 'utf8')).toContain('@sveltejs/mcp')
   })
 
   it('keeps the view-only template to a view and a minimal entry', async () => {

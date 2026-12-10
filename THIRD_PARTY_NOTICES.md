@@ -28,6 +28,11 @@
 
 这些包只用于构建、测试和 `create-bmplugin` 生成的模板；版本以 `pins.ts` 与 pnpm catalog 为准。
 
+`create-bmplugin` 的 Svelte 模板附带来自
+[github.com/sveltejs/ai-tools](https://github.com/sveltejs/ai-tools)（MIT）的 AGENTS.md 说明、
+`svelte-file-editor` 子代理与两个 Svelte skills，固定在上游 commit
+5c3ad9bac30f332e3e539d0a36a2c7822c44def2。
+
 ## 计划中的第三方组件（随对应包引入时补齐）
 
 - @bufbuild/protobuf（FTS 信封，`@bilimusic/fts` 与 `bmfts-minisearch`）

@@ -57,7 +57,7 @@ function resolveTemplate(parsed: CliArguments, prompt: ScaffoldPrompt): Promise<
   return prompt.select(
     'Select a template',
     TEMPLATES.map(template => ({value: template.name, label: `${template.name} - ${template.description}`})),
-    'vanilla-ts'
+    'svelte'
   )
 }
 

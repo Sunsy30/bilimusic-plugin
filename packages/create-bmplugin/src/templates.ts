@@ -1,4 +1,5 @@
 import {FRAMEWORK_PINS, TOOLCHAIN_PINS, type PackageManager} from './pins.js'
+import {SVELTE_AI_FILES} from './svelte-ai.js'
 
 export type TemplateName = 'vanilla-ts' | 'react' | 'vue' | 'svelte' | 'view-only' | 'monorepo'
 
@@ -8,10 +9,10 @@ export interface TemplateChoice {
 }
 
 export const TEMPLATES: readonly TemplateChoice[] = [
+  {name: 'svelte', description: 'TypeScript backend and a Svelte 5 view (recommended)'},
   {name: 'vanilla-ts', description: 'TypeScript backend and a plain TypeScript view'},
   {name: 'react', description: 'TypeScript backend and a React view'},
   {name: 'vue', description: 'TypeScript backend and a Vue view'},
-  {name: 'svelte', description: 'TypeScript backend and a Svelte view'},
   {name: 'view-only', description: 'A view with the smallest backend entry'},
   {name: 'monorepo', description: 'A pnpm workspace with one React example plugin and a shared package'}
 ]
@@ -141,6 +142,7 @@ const title = 'Home'
       },
       typecheck: 'svelte-check --tsconfig ./tsconfig.json',
       extraFiles: {
+        ...SVELTE_AI_FILES,
         'svelte.config.js': `import {vitePreprocess} from '@sveltejs/vite-plugin-svelte'
 
 export default {
@@ -376,6 +378,20 @@ package.json only carries the npm identity and version.
 
 Run tests with ${pm} test. Do not run bilimusic-plugin test here: it hands tests/ to node --test
 and cannot run Vitest files.
+${
+  template === 'svelte'
+    ? `
+
+## Svelte AI tooling
+
+The template ships the official Svelte AI setup: .mcp.json starts @sveltejs/mcp,
+AGENTS.md and .claude/CLAUDE.md describe the MCP tools, and .claude/agents/ plus
+.claude/skills/ provide the svelte-file-editor agent and Svelte best-practice
+skills. Approve the MCP server when Claude Code asks; the other files load
+automatically. See https://svelte.dev/docs/ai for the upstream instructions.
+`
+    : ''
+}
 
 ## Marketplace
 
