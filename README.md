@@ -36,7 +36,7 @@ pnpm ci:full          # 追加 E2E
 
 ## 创建插件
 
-`create-bmplugin` 提供单插件模板（`vanilla-ts`、`react`、`vue`、`svelte`、`view-only`）和
+`create-bmplugin` 提供单插件模板（`vanilla-ts`、`svelte`、`react`、`vue`、`view-only`）和
 `monorepo` 模板。两个包发布前，请在仓库内用构建后的 CLI：
 
 ```sh
