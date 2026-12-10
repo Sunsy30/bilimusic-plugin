@@ -1,4 +1,4 @@
-# @bilimusic/fts
+# bmfts
 
 BiliMusic 全文检索的契约包：纯 TypeScript 类型、错误码、配置指纹与
 信封编解码。不包含引擎、存储或 UI 实现。
@@ -9,8 +9,8 @@ BiliMusic 全文检索的契约包：纯 TypeScript 类型、错误码、配置�
 ## 使用
 
 ```ts
-import type {FtsEngine, IndexDescriptor, IndexStore} from '@bilimusic/fts'
-import {FTS_ERROR_CODES, type FtsErrorCode} from '@bilimusic/fts'
+import type {FtsEngine, IndexDescriptor, IndexStore} from 'bmfts'
+import {FTS_ERROR_CODES, type FtsErrorCode} from 'bmfts'
 
 const codes: readonly FtsErrorCode[] = FTS_ERROR_CODES
 ```
@@ -23,7 +23,7 @@ const codes: readonly FtsErrorCode[] = FTS_ERROR_CODES
 'lowercase-v1'`）、校验并冻结配置。
 
 ```ts
-import {computeConfigHash, normalizeFtsConfig} from '@bilimusic/fts'
+import {computeConfigHash, normalizeFtsConfig} from 'bmfts'
 
 const config = normalizeFtsConfig({fields: ['title', 'body'], tokenizerId: 'cjk-bigram-v1'})
 const hash = computeConfigHash(config) // 'fnv1a32:...'
@@ -37,7 +37,7 @@ const hash = computeConfigHash(config) // 'fnv1a32:...'
 信封：
 
 ```ts
-import {IndexEnvelopeSchema} from '@bilimusic/fts/envelope'
+import {IndexEnvelopeSchema} from 'bmfts/envelope'
 import {create, toBinary} from '@bufbuild/protobuf'
 ```
 
@@ -52,7 +52,7 @@ import {create, toBinary} from '@bufbuild/protobuf'
 
 信封的唯一 schema 信源是 `contracts/proto/bmfts/v1/envelope.proto`，该文件随包发布。
 生成代码提交在 `src/gen/`，不要手工修改：改动 proto 后运行
-`pnpm --filter @bilimusic/fts run generate:proto`，再用 `pnpm check:proto-drift`
+`pnpm --filter bmfts run generate:proto`，再用 `pnpm check:proto-drift`
 确认提交的生成物与 proto 一致。v1 的字段号已冻结。
 
 ## 版本

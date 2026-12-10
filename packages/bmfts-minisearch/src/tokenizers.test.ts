@@ -1,4 +1,4 @@
-import type {Tokenizer} from '@bilimusic/fts'
+import type {Tokenizer} from 'bmfts'
 import {describe, expect, it} from 'vitest'
 import {
   cjkBigramV1,

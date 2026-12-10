@@ -1,5 +1,5 @@
-import type {IndexEnvelope} from '@bilimusic/fts/envelope'
-import {EngineSchema, IndexEnvelopeSchema, StatsSchema} from '@bilimusic/fts/envelope'
+import type {IndexEnvelope} from 'bmfts/envelope'
+import {EngineSchema, IndexEnvelopeSchema, StatsSchema} from 'bmfts/envelope'
 import {create, fromBinary, toBinary} from '@bufbuild/protobuf'
 
 /** Registered envelope format written by this engine. */

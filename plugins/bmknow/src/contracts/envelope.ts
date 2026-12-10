@@ -1,6 +1,6 @@
 import {create, fromBinary, toBinary} from '@bufbuild/protobuf'
-import type {FtsStats, IndexDescriptor} from '@bilimusic/fts'
-import {EngineSchema, IndexEnvelopeSchema, StatsSchema, type IndexEnvelope} from '@bilimusic/fts/envelope'
+import type {FtsStats, IndexDescriptor} from 'bmfts'
+import {EngineSchema, IndexEnvelopeSchema, StatsSchema, type IndexEnvelope} from 'bmfts/envelope'
 import {ENGINE_FORMAT, ENGINE_SCHEMA_VERSION} from './descriptor.ts'
 import {bmknowError} from './errors.ts'
 import {decodeBmknowPayload, encodeBmknowPayload, parseBmknowPayload} from './payload.ts'

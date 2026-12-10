@@ -1,4 +1,4 @@
-import {computeConfigHash, type FtsConfig, type FtsFormat, type IndexDescriptor, type TokenizerId} from '@bilimusic/fts'
+import {computeConfigHash, type FtsConfig, type FtsFormat, type IndexDescriptor, type TokenizerId} from 'bmfts'
 import {bmknowError} from './errors.ts'
 
 /** Engine format referenced by every bmknow manifest. */

@@ -1,4 +1,4 @@
-import type {FtsError, FtsErrorCode} from '@bilimusic/fts'
+import type {FtsError, FtsErrorCode} from 'bmfts'
 
 /**
  * Creates an error carrying one registered FTS code. Messages never include

@@ -1,4 +1,4 @@
-import type {IndexStore} from '@bilimusic/fts'
+import type {IndexStore} from 'bmfts'
 import {describe, expect, it} from 'vitest'
 import {MAX_KEY_BYTES} from './store-utils.js'
 

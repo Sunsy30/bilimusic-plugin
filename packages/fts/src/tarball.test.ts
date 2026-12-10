@@ -68,7 +68,7 @@ describe('published package', () => {
 
     // A fresh CI runner has an empty npm cache, so the runtime dependency is
     // provided as a local tarball. npm still has to satisfy the dependency
-    // range declared by @bilimusic/fts, so a wrong or missing range fails here.
+    // range declared by bmfts, so a wrong or missing range fails here.
     // npm 11 crashes ("Exit handler never called!") when packing a package
     // inside pnpm's node_modules/.pnpm store, so pack a staging copy instead.
     const protobufSource = packageDirectory('@bufbuild/protobuf', require.resolve('@bufbuild/protobuf'))
@@ -123,10 +123,10 @@ describe('published package', () => {
   type FtsError,
   type FtsErrorCode,
   type NormalizedFtsConfig
-} from '@bilimusic/fts'
-import type {FtsFormat, FtsHit, FtsStats, IndexDescriptor, IndexEntry, IndexStore, IndexStoreCapabilities} from '@bilimusic/fts'
-import type {SearchRequest, SearchResponse, Tokenizer, TokenizerId} from '@bilimusic/fts'
-import {IndexEnvelopeSchema} from '@bilimusic/fts/envelope'
+} from 'bmfts'
+import type {FtsFormat, FtsHit, FtsStats, IndexDescriptor, IndexEntry, IndexStore, IndexStoreCapabilities} from 'bmfts'
+import type {SearchRequest, SearchResponse, Tokenizer, TokenizerId} from 'bmfts'
+import {IndexEnvelopeSchema} from 'bmfts/envelope'
 
 export type PublicTypes = [
   FtsConfig,
@@ -168,10 +168,10 @@ export const envelope = IndexEnvelopeSchema
       project
     )
     run(process.execPath, [tsc, '--noEmit', '-p', project], project)
-    const installed = JSON.parse(await readFile(join(project, 'node_modules/@bilimusic/fts/package.json'), 'utf8')) as {
+    const installed = JSON.parse(await readFile(join(project, 'node_modules/bmfts/package.json'), 'utf8')) as {
       name?: string
     }
-    expect(installed.name).toBe('@bilimusic/fts')
+    expect(installed.name).toBe('bmfts')
     const installedProtobuf = JSON.parse(
       await readFile(join(project, 'node_modules/@bufbuild/protobuf/package.json'), 'utf8')
     ) as {version?: string}

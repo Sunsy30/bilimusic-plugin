@@ -17,7 +17,7 @@ import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import process from 'node:process'
 import {fileURLToPath} from 'node:url'
-import type {FtsDocument, IndexDescriptor} from '@bilimusic/fts'
+import type {FtsDocument, IndexDescriptor} from 'bmfts'
 import {createIndex, createMemoryIndexStore, ENGINE_ID, ENGINE_VERSION, type BmftsIndex} from '../dist/index.js'
 
 interface CorpusDocument {

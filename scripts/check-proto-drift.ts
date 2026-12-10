@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url'
 import process from 'node:process'
 
 const PACKAGE_DIRECTORY = 'packages/fts'
-const REGENERATE = 'run pnpm --filter @bilimusic/fts run generate:proto and commit the result'
+const REGENERATE = 'run pnpm --filter bmfts run generate:proto and commit the result'
 
 export function normalize(text: string): string {
   const lineEndings = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n')

@@ -1,4 +1,4 @@
-// @bilimusic/fts index envelope. v1 frozen: field numbers 1-7 must never be
+// bmfts index envelope. v1 frozen: field numbers 1-7 must never be
 // reused or change type. A breaking change needs a new format (for example
 // bmfts/2) or a schema_version increment, never an in-place edit of v1.
 
