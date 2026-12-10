@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - plugins/*
 catalog:
   # typescript-eslint (8.x) supports <6.1.0; TypeScript 7 is the native Go
   # compiler used only for type-checking and lives in the `tsgo` alias.

@@ -1,0 +1,161 @@
+:root {
+  color-scheme: light dark;
+  --bmknow-bg: #f6f7f9;
+  --bmknow-surface: #ffffff;
+  --bmknow-text: #1b1f24;
+  --bmknow-muted: #5b6572;
+  --bmknow-border: #d5dae1;
+  --bmknow-accent: #2563eb;
+  --bmknow-accent-text: #ffffff;
+  --bmknow-danger: #b42318;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bmknow-bg: #14161a;
+    --bmknow-surface: #1d2026;
+    --bmknow-text: #f2f4f7;
+    --bmknow-muted: #a2acb9;
+    --bmknow-border: #343a44;
+    --bmknow-accent: #7aa2ff;
+    --bmknow-accent-text: #0b1020;
+    --bmknow-danger: #ff8a80;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bmknow-bg);
+  color: var(--bmknow-text);
+  font:
+    15px/1.5 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+
+.page {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+h1 {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+
+.lead {
+  margin: 0 0 24px;
+  color: var(--bmknow-muted);
+}
+
+.panel {
+  padding: 20px;
+  border: 1px solid var(--bmknow-border);
+  border-radius: 12px;
+  background: var(--bmknow-surface);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field--wide {
+  grid-column: 1 / -1;
+}
+
+label {
+  font-weight: 600;
+}
+
+input,
+select {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--bmknow-border);
+  border-radius: 8px;
+  background: var(--bmknow-bg);
+  color: inherit;
+  font: inherit;
+}
+
+input:focus-visible,
+select:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--bmknow-accent);
+  outline-offset: 2px;
+}
+
+.hint {
+  margin: 0;
+  color: var(--bmknow-muted);
+  font-size: 13px;
+}
+
+.error {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--bmknow-danger);
+  font-size: 13px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+button {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--bmknow-accent);
+  color: var(--bmknow-accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.secondary {
+  border-color: var(--bmknow-border);
+  background: transparent;
+  color: inherit;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bmknow-bg);
+  font-size: 13px;
+}
+
+@media (max-width: 560px) {
+  .page {
+    padding: 16px 12px 32px;
+  }
+
+  .panel {
+    padding: 16px;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
