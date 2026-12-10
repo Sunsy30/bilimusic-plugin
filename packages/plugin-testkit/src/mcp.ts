@@ -1,5 +1,6 @@
 import {PluginError} from '@bilimusic/plugin-sdk'
 import type {Json, PermissionName} from '@bilimusic/plugin-sdk'
+import {isToolName} from './ids.js'
 import {assertGranted, isPermissionName} from './permissions.js'
 
 /** Tool risk levels from D-31. */
@@ -43,8 +44,6 @@ export interface MockMcp {
 
 const RISKS: ReadonlySet<string> = new Set(['read', 'write', 'destructive', 'external'])
 const CONFIRMS: ReadonlySet<string> = new Set(['never', 'always', 'risk'])
-const TOOL_NAME = /^[a-z0-9-]+\.[a-z0-9][a-z0-9._-]*$/u
-
 function compareToolNames(left: MockToolDescriptor, right: MockToolDescriptor): number {
   if (left.name < right.name) return -1
   if (left.name > right.name) return 1
@@ -59,7 +58,7 @@ function compareToolNames(left: MockToolDescriptor, right: MockToolDescriptor): 
  * @param pluginId - Plugin id that owns the tool name prefix.
  */
 export function validateToolDescriptor(descriptor: MockToolDescriptor, pluginId: string): void {
-  if (typeof descriptor.name !== 'string' || !TOOL_NAME.test(descriptor.name)) {
+  if (typeof descriptor.name !== 'string' || !isToolName(descriptor.name)) {
     throw new PluginError('invalid_argument', 'tool name must be <pluginId>.<tool> in lowercase', {field: 'name'})
   }
   if (!descriptor.name.startsWith(`${pluginId}.`)) {

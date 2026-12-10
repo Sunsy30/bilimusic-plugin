@@ -21,4 +21,5 @@ export {
 } from './mcp.js'
 export {assertGranted, isPermissionName, validatePermissionRequests} from './permissions.js'
 export {loadPluginFixture, type PluginFixture} from './fixtures.js'
+export {isLocalId, isPluginId, isToolName} from './ids.js'
 export {EventBus} from './events.js'
