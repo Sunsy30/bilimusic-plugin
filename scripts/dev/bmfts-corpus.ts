@@ -191,6 +191,34 @@ export function buildManifest(text: string): CorpusManifest {
 }
 
 /**
+ * Renders the manifest in the repository's canonical JSON style: two-space
+ * indentation with short primitive arrays on one line, matching oxfmt so a
+ * fresh generation never leaves a formatting diff.
+ *
+ * @param manifest - Manifest to render.
+ * @returns Manifest text with a trailing newline.
+ */
+function inlineArray(values: readonly string[]): string {
+  return `[${values.map(value => JSON.stringify(value)).join(', ')}]`
+}
+
+export function renderManifest(manifest: CorpusManifest): string {
+  return `{
+  "schema": ${String(manifest.schema)},
+  "generator": ${JSON.stringify(manifest.generator)},
+  "generatorVersion": ${String(manifest.generatorVersion)},
+  "seed": ${String(manifest.seed)},
+  "count": ${String(manifest.count)},
+  "fields": ${inlineArray(manifest.fields)},
+  "storeFields": ${inlineArray(manifest.storeFields)},
+  "documents": ${JSON.stringify(manifest.documents)},
+  "sha256": ${JSON.stringify(manifest.sha256)},
+  "bytes": ${String(manifest.bytes)}
+}
+`
+}
+
+/**
  * Writes the fixture and manifest next to the package. The directory is
  * git-tracked; generated files are never packed into the npm tarball.
  *
@@ -203,7 +231,7 @@ export async function writeCorpus(): Promise<{documents: string; manifest: strin
   const manifestPath = join(CORPUS_DIRECTORY, 'manifest.json')
   await mkdir(CORPUS_DIRECTORY, {recursive: true})
   await writeFile(documents, text)
-  await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+  await writeFile(manifestPath, renderManifest(manifest))
   return {documents, manifest: manifestPath}
 }
 

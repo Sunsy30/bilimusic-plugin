@@ -2,7 +2,14 @@ import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import process from 'node:process'
 import {describe, expect, it} from 'vitest'
-import {buildManifest, CORPUS_SEED, CORPUS_SIZE, generateDocuments, serializeDocuments} from './bmfts-corpus.js'
+import {
+  buildManifest,
+  CORPUS_SEED,
+  CORPUS_SIZE,
+  generateDocuments,
+  renderManifest,
+  serializeDocuments
+} from './bmfts-corpus.js'
 
 const packageDirectory = join(process.cwd(), 'packages/bmfts-minisearch')
 const corpusDirectory = join(packageDirectory, 'fixtures/music-3k')
@@ -25,7 +32,9 @@ describe('bmfts music corpus', () => {
 
   it('describes the fixture in a sidecar manifest', async () => {
     const text = await readCorpusText()
-    const manifest: unknown = JSON.parse(await readFile(join(corpusDirectory, 'manifest.json'), 'utf8'))
+    const manifestText = await readFile(join(corpusDirectory, 'manifest.json'), 'utf8')
+    expect(manifestText).toBe(renderManifest(buildManifest(text)))
+    const manifest: unknown = JSON.parse(manifestText)
     expect(manifest).toEqual(buildManifest(text))
     const expected = buildManifest(text)
     expect(expected.seed).toBe(CORPUS_SEED)
