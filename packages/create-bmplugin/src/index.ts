@@ -34,7 +34,7 @@ function svelteAiGuide(): string {
     '  "Use this and all future MCP servers" keeps it enabled for later sessions.',
     '  Cursor / VS Code / Codex CLI / Copilot CLI: add `npx -y @sveltejs/mcp` as a',
     '  stdio server once; the exact steps are in README.md.',
-    '  AGENTS.md, .claude/agent and .claude/skills load automatically where supported.'
+    '  AGENTS.md, .claude/agents/ and .claude/skills load automatically where supported.'
   ].join('\n')
 }
 
