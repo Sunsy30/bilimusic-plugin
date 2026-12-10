@@ -110,6 +110,30 @@ describe('bilimusic entry build', () => {
     await expect(builder.buildApp()).rejects.toThrow(/Unexpected Vite environment/)
   })
 
+  it('skips the ssr environment created when a plugin configures SSR', async () => {
+    const root = await fixture({
+      ...base,
+      'src/main.ts': 'export const activate = (): string => "ok"\n'
+    })
+    const builder = await createBuilder({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      ssr: {noExternal: ['svelte']},
+      plugins: [bilimusic()]
+    })
+    await builder.buildApp()
+
+    expect(builder.environments.ssr?.isBuilt).toBe(false)
+    const archive = readPluginArchive(
+      new Uint8Array(await readFile(join(root, 'dist/plugin/production/author.entry-1.0.0.bmplugin')))
+    )
+    expect([...archive.files.keys()].sort((left, right) => left.localeCompare(right))).toEqual([
+      'code/main.js',
+      'manifest.json'
+    ])
+  })
+
   it('keeps sourcemaps in development and does not archive', async () => {
     const root = await fixture({
       ...base,
