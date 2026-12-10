@@ -26,6 +26,18 @@ function scaffoldVersion(): string {
   return typeof parsed.version === 'string' ? parsed.version : '0.0.0'
 }
 
+function svelteAiGuide(): string {
+  return [
+    '',
+    'Svelte AI tooling:',
+    '  Claude Code: approve the project "svelte" MCP server when prompted; choosing',
+    '  "Use this and all future MCP servers" keeps it enabled for later sessions.',
+    '  Cursor / VS Code / Codex CLI / Copilot CLI: add `npx -y @sveltejs/mcp` as a',
+    '  stdio server once; the exact steps are in README.md.',
+    '  AGENTS.md, .claude/agent and .claude/skills load automatically where supported.'
+  ].join('\n')
+}
+
 function nextSteps(directory: string, install: boolean, packageManager: string): string {
   const path = relative(process.cwd(), directory) || '.'
   const lines = ['', 'Next steps:', `  cd ${path}`]
@@ -83,6 +95,7 @@ export async function createBmplugin(
     }
     if (options.git) await initGit(options.targetDir)
     io.log(nextSteps(options.targetDir, options.install, options.packageManager))
+    if (options.svelteAi) io.log(svelteAiGuide())
   } finally {
     activePrompt.close()
   }

@@ -9,6 +9,7 @@ export interface CliArguments {
   platforms: readonly string[] | undefined
   packageManager: string | undefined
   minimal: boolean
+  svelteAi: boolean | undefined
   install: boolean
   git: boolean
   force: boolean
@@ -22,6 +23,8 @@ export const USAGE = `Usage: create-bmplugin [directory] [options]
 Options:
   -t, --template <name>       vanilla-ts, react, vue, svelte, view-only or monorepo
       --minimal               only the view skeleton, a minimal entry and empty directories
+      --svelte-ai             include the Svelte AI tooling in the svelte template (default: yes)
+      --no-svelte-ai          skip the Svelte AI tooling
       --id <author.tool>      manifest id (default: derived from the package name)
       --name <package-name>   npm package name (default: directory name)
       --platforms <list>      comma-separated platforms (default: windows,macos,linux)
@@ -52,6 +55,7 @@ export function parseCliArguments(argv: readonly string[]): CliArguments {
       options: {
         template: {type: 'string', short: 't'},
         minimal: {type: 'boolean', default: false},
+        'svelte-ai': {type: 'boolean'},
         id: {type: 'string'},
         name: {type: 'string'},
         platforms: {type: 'string'},
@@ -85,6 +89,7 @@ export function parseCliArguments(argv: readonly string[]): CliArguments {
             .filter(Boolean),
     packageManager: stringOption(values['package-manager']),
     minimal: booleanOption(values.minimal, false),
+    svelteAi: typeof values['svelte-ai'] === 'boolean' ? values['svelte-ai'] : undefined,
     install: booleanOption(values.install, true),
     git: booleanOption(values.git, true),
     force: booleanOption(values.force, false),

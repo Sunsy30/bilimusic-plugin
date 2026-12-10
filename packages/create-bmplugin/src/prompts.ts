@@ -29,7 +29,7 @@ export function nonInteractivePrompt(): ScaffoldPrompt {
     interactive: false,
     text: (_message, fallback) => Promise.resolve(fallback),
     select: (_message, _choices, fallback) => Promise.resolve(fallback),
-    confirm: () => Promise.resolve(false),
+    confirm: (_message, fallback) => Promise.resolve(fallback),
     close: () => {}
   }
 }

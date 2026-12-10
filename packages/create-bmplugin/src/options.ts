@@ -17,6 +17,7 @@ export interface ResolvedOptions {
   packageManager: PackageManager
   packageManagerField: string | undefined
   minimal: boolean
+  svelteAi: boolean
   install: boolean
   git: boolean
   force: boolean
@@ -66,6 +67,13 @@ function resolveTarget(parsed: CliArguments, prompt: ScaffoldPrompt): Promise<st
   return prompt.text('Project directory', 'my-plugin')
 }
 
+function resolveSvelteAi(parsed: CliArguments, template: string, prompt: ScaffoldPrompt): Promise<boolean> {
+  if (template !== 'svelte') return Promise.resolve(false)
+  if (parsed.svelteAi !== undefined) return Promise.resolve(parsed.svelteAi)
+  if (!prompt.interactive) return Promise.resolve(true)
+  return prompt.confirm('Include the Svelte AI tooling (MCP server, AGENTS.md, skills and subagent)?', true)
+}
+
 export async function resolveOptions(parsed: CliArguments, prompt: ScaffoldPrompt): Promise<ResolvedOptions> {
   const target = await resolveTarget(parsed, prompt)
   const targetDir = resolve(process.cwd(), target)
@@ -77,6 +85,7 @@ export async function resolveOptions(parsed: CliArguments, prompt: ScaffoldPromp
       : validatePackageName(sanitizePackageName(basename(targetDir)))
   const id = parsed.id !== undefined ? validatePluginId(parsed.id) : defaultPluginId(name)
   const platforms = validatePlatforms(parsed.platforms ?? DEFAULT_PLATFORMS)
+  const svelteAi = await resolveSvelteAi(parsed, template, prompt)
   const packageManager = parsed.packageManager ?? detectPackageManager()
   if (!PACKAGE_MANAGERS.includes(packageManager as PackageManager)) {
     fail(`Unknown package manager "${packageManager}"; expected one of ${PACKAGE_MANAGERS.join(', ')}`)
@@ -96,6 +105,7 @@ export async function resolveOptions(parsed: CliArguments, prompt: ScaffoldPromp
     packageManager: packageManager as PackageManager,
     packageManagerField: packageManagerField(packageManager as PackageManager),
     minimal: parsed.minimal,
+    svelteAi,
     install: parsed.install,
     git: parsed.git,
     force: parsed.force

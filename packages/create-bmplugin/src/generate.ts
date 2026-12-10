@@ -54,7 +54,8 @@ export async function generateProject(options: ResolvedOptions): Promise<readonl
     platforms: options.platforms,
     packageManager: options.packageManager,
     packageManagerField: options.packageManagerField,
-    minimal: options.minimal
+    minimal: options.minimal,
+    svelteAi: options.svelteAi
   })
   validateManifestObject(manifestPreview(options))
   await mkdir(options.targetDir, {recursive: true})
