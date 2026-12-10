@@ -1,3 +1,4 @@
+import {PLUGIN_ID} from '../plugin.ts'
 import type {SourceConfig} from '../sources/model.ts'
 
 /** Tool risk levels from D-31. */
@@ -38,8 +39,6 @@ export class ToolInputError extends Error {
   }
 }
 
-const PREFIX = 'bilimusic.bmknow'
-
 const SOURCE_SUMMARY_SCHEMA = {
   type: 'object',
   required: ['id', 'title', 'kind', 'enabled', 'chunk'],
@@ -56,10 +55,11 @@ const SOURCE_SUMMARY_SCHEMA = {
   }
 } as const
 
-/** Descriptors for tools implemented as pure functions below. */
+/** Descriptors for tools implemented as pure functions below. Source reads
+ * need `knowledge.read` once the host exposes it and the manifest declares it. */
 export const SOURCE_TOOLS: readonly ToolDescriptor[] = [
   {
-    name: `${PREFIX}.list-sources`,
+    name: `${PLUGIN_ID}.list-sources`,
     title: '列出知识来源',
     description: 'Return the configured knowledge sources sorted by id.',
     inputSchema: {type: 'object', additionalProperties: false, properties: {}},
@@ -73,7 +73,7 @@ export const SOURCE_TOOLS: readonly ToolDescriptor[] = [
     requiredPermissions: []
   },
   {
-    name: `${PREFIX}.describe-source`,
+    name: `${PLUGIN_ID}.describe-source`,
     title: '查看知识来源',
     description: 'Return one configured knowledge source by id.',
     inputSchema: {

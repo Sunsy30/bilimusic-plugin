@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@bilimusic/plugin-sdk": "1.1.0",
-    "svelte": "^5.60.2"
+    "svelte": "5.60.2"
   },
   "devDependencies": {
     "@bilimusic/plugin-tools": "1.1.1",
