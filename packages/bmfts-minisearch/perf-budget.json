@@ -32,6 +32,7 @@
   "notes": [
     "D3 values come from the payload plan; FTS-15 and FTS-16 replace them with measurements on this corpus.",
     "Numbers not yet measured are placeholders from plan/02-perf-gates-and-tests.md.",
+    "utf8Encode and utf8Decode budgets are deferred to FTS-18, which owns the encoder and its heap measurements.",
     "Update by rerunning the measurement and explaining the delta in the PR; baselines only go down."
   ]
 }
