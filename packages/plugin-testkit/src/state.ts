@@ -1,3 +1,4 @@
+import {PluginError} from '@bilimusic/plugin-sdk'
 import type {
   CapabilityReason,
   CommandHandler,
@@ -9,7 +10,6 @@ import type {
   SettingsSnapshot,
   SettingValue
 } from '@bilimusic/plugin-sdk'
-import {PERMISSIONS} from '@bilimusic/plugin-sdk/permissions'
 import {createMockBlob, type MockBlob} from './blob.js'
 import {EventBus} from './events.js'
 import {createMockMcp, type MockMcp} from './mcp.js'
@@ -50,6 +50,8 @@ export interface MockState {
   readonly hostApiVersion: number
   readonly locale: string
   readonly limits: Record<string, number>
+  /** Permissions declared by the manifest; only these can ever be granted. */
+  readonly declared: ReadonlySet<PermissionName>
   readonly permissions: Set<PermissionName>
   readonly capabilities: Map<PermissionName, MockCapability>
   readonly logs: LogEntry[]
@@ -82,10 +84,18 @@ const DEFAULT_PLATFORM: Platform = 'windows'
  */
 export function createMockState(options: MockStateOptions): MockState {
   const now = options.now ?? Date.now
-  const declared = validatePermissionRequests(options.permissions ?? [])
-  const permissions = new Set<PermissionName>(options.grantedPermissions ?? declared)
+  const declaredNames = validatePermissionRequests(options.permissions ?? [])
+  const declared = new Set<PermissionName>(declaredNames)
+  const permissions = new Set<PermissionName>(options.grantedPermissions ?? declaredNames)
+  for (const name of permissions) {
+    if (!declared.has(name)) {
+      throw new PluginError('invalid_argument', `permission not declared in the manifest: ${name}`, {
+        field: 'grantedPermissions'
+      })
+    }
+  }
   const capabilities = new Map<PermissionName, MockCapability>()
-  for (const name of PERMISSIONS) {
+  for (const name of declared) {
     const granted = permissions.has(name)
     capabilities.set(name, {granted, available: true})
   }
@@ -104,6 +114,7 @@ export function createMockState(options: MockStateOptions): MockState {
     hostApiVersion: options.hostApiVersion ?? 2,
     locale: options.locale ?? 'zh-CN',
     limits: {...options.limits},
+    declared,
     permissions,
     capabilities,
     logs: [],

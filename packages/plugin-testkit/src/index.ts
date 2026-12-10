@@ -1,4 +1,4 @@
-export {createTestkit, type Testkit, type TestkitOptions} from './harness.js'
+export {createTestkit, type Testkit, type TestkitActivate, type TestkitOptions} from './harness.js'
 export {createMockSdk, type MockSdk} from './sdk.js'
 export {
   createMockState,

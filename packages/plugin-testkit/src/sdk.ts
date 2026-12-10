@@ -11,6 +11,7 @@ import type {
   StoragePartition
 } from '@bilimusic/plugin-sdk'
 import type {MockMcp} from './mcp.js'
+import {isPermissionName} from './permissions.js'
 import {refreshCapabilities, type MockState} from './state.js'
 
 /** SDK object returned by the testkit; `mcp` is the MCP-03 stand-in. */
@@ -111,9 +112,11 @@ export function createMockSdk(state: MockState): MockSdk {
         limits: {...state.limits}
       }),
     requestPermission: (name: PermissionName): Promise<'granted' | 'denied'> => {
-      if (!state.capabilities.has(name)) {
+      if (!isPermissionName(name)) {
         throw new PluginError('invalid_argument', `unknown permission: ${String(name)}`, {field: 'name'})
       }
+      // The real host only grants permissions the manifest declared.
+      if (!state.declared.has(name)) return Promise.resolve('denied')
       state.permissions.add(name)
       refreshCapabilities(state)
       state.events.emit('permissionChanged', {name, granted: true, available: true})

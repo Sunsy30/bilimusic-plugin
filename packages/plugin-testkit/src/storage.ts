@@ -1,5 +1,6 @@
 import {PluginError} from '@bilimusic/plugin-sdk'
 import type {Cursor, Json, Page, Revision, StorageItem, StoragePartition} from '@bilimusic/plugin-sdk'
+import {compareKeys} from './compare.js'
 
 const PAGE_SIZE = 100
 
@@ -91,9 +92,7 @@ export function createMockStorage(): MockStorage {
     scan(input: {prefix?: string; cursor?: Cursor; partition?: StoragePartition}): Promise<Page<StorageItem>> {
       const entries = partitions.get(partitionName(input.partition)) ?? new Map<string, Entry>()
       const prefix = input.prefix ?? ''
-      const keys = [...entries.keys()]
-        .filter(key => key.startsWith(prefix))
-        .sort((left, right) => left.localeCompare(right))
+      const keys = [...entries.keys()].filter(key => key.startsWith(prefix)).sort(compareKeys)
       const cursor = input.cursor
       const first = cursor === undefined ? 0 : keys.findIndex(key => key > cursor)
       const start = first === -1 ? keys.length : first

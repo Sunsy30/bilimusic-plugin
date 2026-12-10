@@ -1,4 +1,5 @@
 import {PluginError} from '@bilimusic/plugin-sdk'
+import {compareKeys} from './compare.js'
 
 /** Largest blob key accepted by the mock, in UTF-8 bytes. */
 export const MAX_BLOB_KEY_BYTES = 180
@@ -29,12 +30,6 @@ export interface MockBlob {
   list(prefix?: string): Promise<readonly MockBlobEntry[]>
   usage(): Promise<MockBlobUsage>
   clear(): void
-}
-
-function compareKeys(left: string, right: string): number {
-  if (left < right) return -1
-  if (left > right) return 1
-  return 0
 }
 
 function expectKey(key: string): string {

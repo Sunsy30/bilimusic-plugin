@@ -2,6 +2,7 @@
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {PluginError} from '@bilimusic/plugin-sdk'
+import {PLUGIN_PLATFORMS} from '@bilimusic/plugin-sdk/contract'
 import type {PluginManifest} from '@bilimusic/plugin-sdk'
 import {validateToolDescriptor, type MockToolDescriptor} from './mcp.js'
 import {validatePermissionRequests} from './permissions.js'
@@ -18,11 +19,31 @@ export interface PluginFixture {
   tools: MockToolDescriptor[]
 }
 
-function isNotFound(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && (error as {code?: unknown}).code === 'ENOENT'
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function validateManifest(manifest: Partial<PluginManifest>): PluginManifest {
+function isNotFound(error: unknown): boolean {
+  return isRecord(error) && error.code === 'ENOENT'
+}
+
+function validateManifest(value: unknown): PluginManifest {
+  if (!isRecord(value))
+    throw new PluginError('invalid_argument', 'manifest.json must contain an object', {field: 'manifest'})
+  const manifest = value as Partial<PluginManifest>
+  if (manifest.format !== 'bmplugin/1') {
+    throw new PluginError('invalid_argument', "manifest.format must be 'bmplugin/1'", {field: 'format'})
+  }
+  if (manifest.hostApiVersion !== 1 && manifest.hostApiVersion !== 2) {
+    throw new PluginError('invalid_argument', 'manifest.hostApiVersion must be 1 or 2', {field: 'hostApiVersion'})
+  }
+  if (
+    !Array.isArray(manifest.platforms) ||
+    manifest.platforms.length === 0 ||
+    manifest.platforms.some(platform => !PLUGIN_PLATFORMS.includes(platform))
+  ) {
+    throw new PluginError('invalid_argument', 'manifest.platforms must list supported platforms', {field: 'platforms'})
+  }
   if (typeof manifest.id !== 'string' || !PLUGIN_ID.test(manifest.id)) {
     throw new PluginError('invalid_argument', 'manifest.id must be lowercase [a-z0-9-], at most 48 characters', {
       field: 'id'
@@ -57,8 +78,11 @@ async function readTools(directory: string, pluginId: string): Promise<MockToolD
     throw new PluginError('invalid_argument', 'tools.json must contain an array', {field: 'tools'})
   const tools: MockToolDescriptor[] = []
   for (const candidate of parsed) {
-    validateToolDescriptor(candidate as MockToolDescriptor, pluginId)
-    tools.push(candidate as MockToolDescriptor)
+    if (!isRecord(candidate)) {
+      throw new PluginError('invalid_argument', 'tools.json entries must be objects', {field: 'tools'})
+    }
+    validateToolDescriptor(candidate as unknown as MockToolDescriptor, pluginId)
+    tools.push(candidate as unknown as MockToolDescriptor)
   }
   return tools
 }

@@ -1,5 +1,5 @@
 import {PluginError} from '@bilimusic/plugin-sdk'
-import type {Activate, ActivationContext, Json, LogEntry, PermissionName} from '@bilimusic/plugin-sdk'
+import type {ActivationContext, Json, LogEntry, PermissionName} from '@bilimusic/plugin-sdk'
 import type {MockBlob} from './blob.js'
 import type {MockMcp, MockToolDescriptor} from './mcp.js'
 import {isPermissionName} from './permissions.js'
@@ -9,6 +9,9 @@ import type {MockStorage} from './storage.js'
 
 /** Options for {@link createTestkit}; the same host knobs as `createMockState`. */
 export type TestkitOptions = MockStateOptions
+
+/** Activation callback with the mock SDK, so `sdk.mcp` is typed. */
+export type TestkitActivate = (sdk: MockSdk, context: ActivationContext) => void | Promise<void>
 
 /** Lifecycle and assertion surface for one plugin under test. */
 export interface Testkit {
@@ -22,8 +25,10 @@ export interface Testkit {
   /** Tool descriptors currently registered, namespaced by plugin id. */
   readonly toolNames: readonly string[]
   readonly active: boolean
-  activate(activate: Activate, context?: ActivationContext): Promise<void>
+  activate(activate: TestkitActivate, context?: ActivationContext): Promise<void>
   deactivate(): Promise<void>
+  /** Deactivates and permanently closes the testkit. */
+  close(): Promise<void>
   callTool(name: string, args?: Json): Promise<Json>
   grant(name: PermissionName): void
   revoke(name: PermissionName): void
@@ -72,7 +77,7 @@ export function createTestkit(options: TestkitOptions): Testkit {
       return active
     },
 
-    async activate(activate: Activate, context?: ActivationContext): Promise<void> {
+    async activate(activate: TestkitActivate, context?: ActivationContext): Promise<void> {
       assertActive(state)
       if (active) throw new PluginError('conflict', 'testkit is already active')
       active = true
@@ -91,6 +96,13 @@ export function createTestkit(options: TestkitOptions): Testkit {
       await runDisposers()
     },
 
+    async close(): Promise<void> {
+      if (state.deactivated) return
+      active = false
+      state.deactivated = true
+      await runDisposers()
+    },
+
     callTool(name: string, args: Json = null): Promise<Json> {
       assertActive(state)
       if (!active) throw new PluginError('invalid_argument', 'testkit is not active', {field: 'tool'})
@@ -101,6 +113,9 @@ export function createTestkit(options: TestkitOptions): Testkit {
       assertActive(state)
       if (!isPermissionName(name))
         throw new PluginError('invalid_argument', `unknown permission: ${String(name)}`, {field: 'name'})
+      if (!state.declared.has(name)) {
+        throw new PluginError('invalid_argument', `permission not declared in the manifest: ${name}`, {field: 'name'})
+      }
       state.permissions.add(name)
       refreshCapabilities(state)
       state.events.emit('permissionChanged', {name, granted: true, available: true})
