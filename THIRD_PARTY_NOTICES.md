@@ -62,5 +62,5 @@ SOFTWARE.
 
 ## 计划中的第三方组件（随对应包引入时补齐）
 
-- @bufbuild/protobuf（FTS 信封，`@bilimusic/fts` 与 `bmfts-minisearch`）
+- @bufbuild/protobuf（FTS 信封，`bmfts` 与 `bmfts-minisearch`）
 - msgpack（索引 payload）

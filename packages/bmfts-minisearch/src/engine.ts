@@ -12,7 +12,7 @@ import {
   type SearchRequest,
   type SearchResponse,
   type Tokenizer
-} from '@bilimusic/fts'
+} from 'bmfts'
 import MiniSearch from 'minisearch'
 import {
   decodeEnvelope,

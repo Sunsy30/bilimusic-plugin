@@ -1,4 +1,4 @@
-import type {Tokenizer, TokenizerId} from '@bilimusic/fts'
+import type {Tokenizer, TokenizerId} from 'bmfts'
 
 /** Stable id of the default CJK bigram tokenizer. */
 export const CJK_BIGRAM_V1_ID = 'cjk-bigram-v1'

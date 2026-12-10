@@ -302,7 +302,7 @@ importers:
 
   packages/bmfts-minisearch:
     dependencies:
-      '@bilimusic/fts':
+      'bmfts':
         specifier: workspace:^
         version: link:../fts
       '@bufbuild/protobuf':
@@ -395,7 +395,7 @@ importers:
 
   plugins/bmknow:
     dependencies:
-      '@bilimusic/fts':
+      'bmfts':
         specifier: workspace:^
         version: link:../../packages/fts
       '@bilimusic/plugin-sdk':

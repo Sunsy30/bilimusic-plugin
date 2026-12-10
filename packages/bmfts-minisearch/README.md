@@ -1,6 +1,6 @@
 # bmfts-minisearch
 
-BiliMusic 全文检索契约（[`@bilimusic/fts`](https://www.npmjs.com/package/@bilimusic/fts)）的
+BiliMusic 全文检索契约（[`bmfts`](https://www.npmjs.com/package/bmfts)）的
 MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插件打包器打进自己的代码。
 
 ## 当前范围

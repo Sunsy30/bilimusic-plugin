@@ -16,10 +16,10 @@
     "plugin:publish": "vite-bmplugin publish"
   },
   "dependencies": {
-    "@bilimusic/fts": "workspace:^",
     "@bilimusic/plugin-sdk": "1.1.0",
     "@bufbuild/protobuf": "2.17.0",
     "@msgpack/msgpack": "3.1.3",
+    "bmfts": "workspace:^",
     "svelte": "5.60.2"
   },
   "devDependencies": {

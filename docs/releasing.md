@@ -24,10 +24,10 @@ GitHub environment 手工触发，PR 不能发布任何产物。
 - 生成的模板锁定仓库验证过的版本；升级模板依赖需要同时通过 `pnpm ci:full`。
 - 宿主仓库自己的 npm 包（`plugin-sdk`、`plugin-tools`）有独立的白名单与 sourcemap 规则，
   本仓库的 `check-package` 只适用于 `packages/*` 下的公开包。
-- `@bilimusic/fts` 的唯一运行时依赖是 `@bufbuild/protobuf`（信封编解码）；新增其他运行时依赖
+- `bmfts` 的唯一运行时依赖是 `@bufbuild/protobuf`（信封编解码）；新增其他运行时依赖
   属于契约变更，需要单独评审并在发布说明中写明。
-- `bmfts-minisearch` 运行时依赖 `minisearch`（精确锁版本）、`@bilimusic/fts` 与
-  `@bufbuild/protobuf`（信封编解码，版本与 `@bilimusic/fts` 保持一致）；升级
+- `bmfts-minisearch` 运行时依赖 `minisearch`（精确锁版本）、`bmfts` 与
+  `@bufbuild/protobuf`（信封编解码，版本与 `bmfts` 保持一致）；升级
   `minisearch` 或信封依赖必须重跑索引兼容测试，并按需要提升 `engine.version`。
 - 不引入 `lodash-es` 一类的通用工具库。去重、分组、分页、排序都用原生
   `Set` / `Map` 与显式循环：它们不增加插件产物体积和 QuickJS 启动开销，也便于

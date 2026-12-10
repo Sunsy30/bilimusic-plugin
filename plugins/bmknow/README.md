@@ -9,7 +9,7 @@ BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、设�
 - `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝。
 - `src/tools/sources.ts`：D-31 形状的工具描述符，以及不依赖 SDK 的 `listSources` / `describeSource` 纯函数。
 - `src/contracts/`：`bmknow/1` manifest 的类型、MessagePack 编解码、引擎 descriptor 校验与共享信封读写；不依赖 SDK 或 Blob。
-- 不调用 `sdk.mcp.registerTool`（SDK 1.1.0 尚无此 API）；contracts 只依赖 `@bilimusic/fts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。
+- 不调用 `sdk.mcp.registerTool`（SDK 1.1.0 尚无此 API）；contracts 只依赖 `bmfts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。
 
 ## 校验规则
 

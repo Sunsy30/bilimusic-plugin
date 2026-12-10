@@ -4,7 +4,7 @@
 
 | 计划目录           | 包名               | 说明                               |
 | ------------------ | ------------------ | ---------------------------------- |
-| `fts`              | `@bilimusic/fts`   | FTS 契约、序列化与查询             |
+| `fts`              | `bmfts`            | FTS 契约、序列化与查询             |
 | `bmfts-minisearch` | `bmfts-minisearch` | minisearch 引擎适配                |
 | `schemas`          | 内部               | zod 源与生成的 JSON Schema/类型    |
 | `testkit`          | 内部               | 测试工具，是否公开在 G1 决定       |

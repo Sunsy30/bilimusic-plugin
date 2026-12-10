@@ -1,4 +1,4 @@
-import type {IndexEntry, IndexStore} from '@bilimusic/fts'
+import type {IndexEntry, IndexStore} from 'bmfts'
 import {compareKeys, expectStoreBytes, expectStoreKey} from './store-utils.js'
 
 /**

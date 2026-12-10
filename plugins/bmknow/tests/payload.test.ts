@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import type {FtsError, FtsErrorCode} from '@bilimusic/fts'
+import type {FtsError, FtsErrorCode} from 'bmfts'
 import {describe, expect, it} from 'vitest'
 import {ENGINE_CONFIG_HASH} from '../src/contracts/descriptor.ts'
 import {decodeBmknowPayload, encodeBmknowPayload, parseBmknowPayload} from '../src/contracts/payload.ts'

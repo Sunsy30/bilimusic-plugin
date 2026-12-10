@@ -1,4 +1,4 @@
-import type {IndexDescriptor} from '@bilimusic/fts'
+import type {IndexDescriptor} from 'bmfts'
 
 /** Registered bmknow manifest format written into the shared envelope header. */
 export const BMKNOW_FORMAT = 'bmknow/1'
