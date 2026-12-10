@@ -24,6 +24,19 @@ function keyFor(fileName: string): string | undefined {
   return fileNameFor(key) === fileName ? key : undefined
 }
 
+async function entryFor(directory: string, name: string, prefix: string): Promise<IndexEntry | undefined> {
+  const key = keyFor(name)
+  if (key === undefined || !key.startsWith(prefix)) return undefined
+  try {
+    const info = await stat(join(directory, name))
+    return {key, bytes: info.size, updatedAt: Math.floor(info.mtimeMs)}
+  } catch (error) {
+    // A concurrent delete between readdir and stat removes the entry from this listing.
+    if (isNotFound(error)) return undefined
+    throw error
+  }
+}
+
 /**
  * Creates an {@link IndexStore} backed by one file per key under `directory`.
  * Writes go to a temporary file in the same directory and are renamed over the
@@ -81,15 +94,12 @@ export function createFileIndexStore(directory: string): IndexStore {
         if (isNotFound(error)) return []
         throw error
       }
-      const entries: IndexEntry[] = []
-      for (const name of names) {
-        if (!name.isFile()) continue
-        const key = keyFor(name.name)
-        if (key === undefined || !key.startsWith(normalized)) continue
-        const info = await stat(join(directory, name.name))
-        entries.push({key, bytes: info.size, updatedAt: Math.floor(info.mtimeMs)})
-      }
-      return entries.sort((left, right) => compareKeys(left.key, right.key))
+      const found = await Promise.all(
+        names.filter(name => name.isFile()).map(name => entryFor(directory, name.name, normalized))
+      )
+      return found
+        .filter((entry): entry is IndexEntry => entry !== undefined)
+        .sort((left, right) => compareKeys(left.key, right.key))
     }
   }
 }

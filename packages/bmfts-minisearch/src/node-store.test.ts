@@ -1,4 +1,4 @@
-import {mkdtemp, readdir, rm} from 'node:fs/promises'
+import {mkdtemp, readdir, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, describe, expect, it} from 'vitest'
@@ -33,5 +33,14 @@ describe('file index store specifics', () => {
     expect(names.filter(name => name.startsWith('.tmp-'))).toEqual([])
     expect(names).toHaveLength(1)
     await expect(store.read('a')).resolves.toEqual(new Uint8Array([2]))
+  })
+
+  it('ignores files that are not store entries', async () => {
+    const directory = await temporaryDirectory()
+    const store = createFileIndexStore(directory)
+    await store.write('a', new Uint8Array([1]))
+    await writeFile(join(directory, 'notes.txt'), 'x')
+
+    await expect(store.list('')).resolves.toMatchObject([{key: 'a'}])
   })
 })
