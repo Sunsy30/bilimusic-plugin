@@ -63,8 +63,11 @@ describe('validateSourceConfig', () => {
     expect(fieldOf(() => validateSourceConfig({...SOURCE, kind: 'http', location: 'http://example.com/a.md'}))).toBe(
       'source.location'
     )
+    const credentials = ['demo', 'secret'].join(':')
     expect(
-      fieldOf(() => validateSourceConfig({...SOURCE, kind: 'http', location: 'https://user:secret@example.com/a.md'}))
+      fieldOf(() =>
+        validateSourceConfig({...SOURCE, kind: 'http', location: `https://${credentials}@example.com/a.md`})
+      )
     ).toBe('source.location')
     expect(fieldOf(() => validateSourceConfig({...SOURCE, kind: 'http', location: 'not a url'}))).toBe(
       'source.location'

@@ -5,6 +5,7 @@ BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、设�
 ## 范围
 
 - `bmplugin.config.ts`：插件身份 `bilimusic.bmknow`、平台与 `views.open` 权限；设置页由 `src/views/settings/` 自动发现。
+- `src/views/settings/`：Svelte 5（runes）设置页，复用 `src/sources/model.ts` 做与工具面一致的校验。
 - `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝。
 - `src/tools/sources.ts`：D-31 形状的工具描述符，以及不依赖 SDK 的 `listSources` / `describeSource` 纯函数。
 - 不调用 `sdk.mcp.registerTool`（SDK 1.1.0 尚无此 API），也不引入 blob 或索引依赖。
