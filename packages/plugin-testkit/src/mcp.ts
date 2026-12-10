@@ -1,0 +1,139 @@
+import {PluginError} from '@bilimusic/plugin-sdk'
+import type {Json, PermissionName} from '@bilimusic/plugin-sdk'
+import {assertGranted, isPermissionName} from './permissions.js'
+
+/** Tool risk levels from D-31. */
+export type ToolRisk = 'read' | 'write' | 'destructive' | 'external'
+
+/** Confirmation policy from D-31. */
+export type ToolConfirm = 'never' | 'always' | 'risk'
+
+/** Tool descriptor accepted by `sdk.mcp.registerTool` (MCP-03 shape). */
+export interface MockToolDescriptor {
+  name: string
+  title?: string
+  description: string
+  inputSchema: Record<string, Json>
+  outputSchema?: Record<string, Json>
+  risk: ToolRisk
+  confirm: ToolConfirm
+  requiredPermissions?: PermissionName[]
+}
+
+/** Handler invoked by `callTool`. */
+export type MockToolHandler = (
+  args: Json,
+  context: {readonly signal: AbortSignal; readonly tool: string}
+) => Json | Promise<Json>
+
+/** Handle returned by `registerTool`; disposing removes the tool. */
+export interface MockToolRegistration {
+  readonly tool: string
+  dispose(): Promise<void>
+}
+
+/** In-memory stand-in for `sdk.mcp` until MCP-03 publishes the real API. */
+export interface MockMcp {
+  registerTool(descriptor: MockToolDescriptor, handler: MockToolHandler): Promise<MockToolRegistration>
+  listTools(): readonly MockToolDescriptor[]
+  callTool(name: string, args?: Json): Promise<Json>
+  has(name: string): boolean
+  readonly size: number
+}
+
+const RISKS: ReadonlySet<string> = new Set(['read', 'write', 'destructive', 'external'])
+const CONFIRMS: ReadonlySet<string> = new Set(['never', 'always', 'risk'])
+const TOOL_NAME = /^[a-z0-9-]+\.[a-z0-9][a-z0-9._-]*$/u
+
+function compareToolNames(left: MockToolDescriptor, right: MockToolDescriptor): number {
+  if (left.name < right.name) return -1
+  if (left.name > right.name) return 1
+  return 0
+}
+
+/**
+ * Validates a tool descriptor against D-31: namespaced name, non-empty
+ * description, object schema, known risk/confirm values and known permissions.
+ *
+ * @param descriptor - Descriptor to validate.
+ * @param pluginId - Plugin id that owns the tool name prefix.
+ */
+export function validateToolDescriptor(descriptor: MockToolDescriptor, pluginId: string): void {
+  if (typeof descriptor.name !== 'string' || !TOOL_NAME.test(descriptor.name)) {
+    throw new PluginError('invalid_argument', 'tool name must be <pluginId>.<tool> in lowercase', {field: 'name'})
+  }
+  if (!descriptor.name.startsWith(`${pluginId}.`)) {
+    throw new PluginError('invalid_argument', `tool name must start with ${pluginId}.`, {field: 'name'})
+  }
+  if (typeof descriptor.description !== 'string' || descriptor.description.trim().length === 0) {
+    throw new PluginError('invalid_argument', 'tool description must not be empty', {field: 'description'})
+  }
+  const schema: unknown = descriptor.inputSchema
+  if (typeof schema !== 'object' || schema === null || Array.isArray(schema)) {
+    throw new PluginError('invalid_argument', 'tool inputSchema must be an object', {field: 'inputSchema'})
+  }
+  if (!RISKS.has(descriptor.risk)) {
+    throw new PluginError('invalid_argument', `unknown tool risk: ${String(descriptor.risk)}`, {field: 'risk'})
+  }
+  if (!CONFIRMS.has(descriptor.confirm)) {
+    throw new PluginError('invalid_argument', `unknown tool confirm policy: ${String(descriptor.confirm)}`, {
+      field: 'confirm'
+    })
+  }
+  for (const name of descriptor.requiredPermissions ?? []) {
+    if (!isPermissionName(name))
+      throw new PluginError('invalid_argument', `unknown permission: ${String(name)}`, {field: 'requiredPermissions'})
+  }
+}
+
+/**
+ * Creates the mock MCP registry used by plugins under test.
+ *
+ * @param options - Plugin id and a getter for its current permission set.
+ * @returns Registry that validates names, descriptors and required permissions.
+ */
+export function createMockMcp(options: {pluginId: string; granted: () => ReadonlySet<PermissionName>}): MockMcp {
+  const tools = new Map<string, {descriptor: MockToolDescriptor; handler: MockToolHandler}>()
+  return {
+    registerTool(descriptor: MockToolDescriptor, handler: MockToolHandler): Promise<MockToolRegistration> {
+      validateToolDescriptor(descriptor, options.pluginId)
+      assertGranted(descriptor.requiredPermissions ?? [], options.granted())
+      if (tools.has(descriptor.name)) {
+        throw new PluginError('conflict', `tool already registered: ${descriptor.name}`, {field: 'name'})
+      }
+      const record = {descriptor, handler}
+      tools.set(descriptor.name, record)
+      return Promise.resolve({
+        tool: descriptor.name,
+        dispose: (): Promise<void> => {
+          if (tools.get(descriptor.name) === record) tools.delete(descriptor.name)
+          return Promise.resolve()
+        }
+      })
+    },
+
+    listTools(): readonly MockToolDescriptor[] {
+      const granted = options.granted()
+      return [...tools.values()]
+        .map(record => record.descriptor)
+        .filter(descriptor => (descriptor.requiredPermissions ?? []).every(name => granted.has(name)))
+        .sort(compareToolNames)
+    },
+
+    callTool(name: string, args: Json = null): Promise<Json> {
+      const record = tools.get(name)
+      if (record === undefined) throw new PluginError('not_found', `unknown tool: ${name}`, {field: 'name'})
+      assertGranted(record.descriptor.requiredPermissions ?? [], options.granted())
+      const controller = new AbortController()
+      return Promise.resolve(record.handler(args, {signal: controller.signal, tool: name}))
+    },
+
+    has(name: string): boolean {
+      return tools.has(name)
+    },
+
+    get size(): number {
+      return tools.size
+    }
+  }
+}

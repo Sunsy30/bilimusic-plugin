@@ -365,6 +365,12 @@ importers:
         specifier: 2.17.0
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
 
+  packages/plugin-testkit:
+    dependencies:
+      '@bilimusic/plugin-sdk':
+        specifier: 1.1.0
+        version: 1.1.0
+
   packages/vite-bmplugin:
     dependencies:
       '@bilimusic/plugin-sdk':
