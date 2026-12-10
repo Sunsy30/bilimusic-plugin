@@ -12,5 +12,8 @@ export default defineBmpluginConfig({
     description: '配置本地笔记与 HTTPS 文档来源，按块切分知识内容。',
     category: 'tool',
     keywords: ['knowledge', 'settings']
+  },
+  publish: {
+    registryRepo: 'licpp/BiliMusic-Plugins'
   }
 })
