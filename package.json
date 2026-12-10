@@ -26,7 +26,7 @@
   },
   "scripts": {
     "prepare": "node scripts/dev/install-hooks.ts",
-    "typecheck": "node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.json && node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.scripts.json",
+    "typecheck": "node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.json && node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.scripts.json && pnpm --filter \"./plugins/*\" run typecheck",
     "build": "pnpm -r run build",
     "test": "vitest run --project unit --project contract",
     "corpus:generate": "node scripts/dev/bmfts-corpus.ts",

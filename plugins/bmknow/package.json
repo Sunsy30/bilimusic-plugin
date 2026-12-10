@@ -1,0 +1,32 @@
+{
+  "name": "bmknow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build --mode production",
+    "plugin:build": "vite build --mode production",
+    "test": "vitest run",
+    "plugin:test": "vitest run",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json",
+    "plugin:publish": "vite-bmplugin publish"
+  },
+  "dependencies": {
+    "@bilimusic/plugin-sdk": "1.1.0",
+    "svelte": "5.60.2"
+  },
+  "devDependencies": {
+    "@bilimusic/plugin-tools": "1.1.1",
+    "@bilimusic/vite-bmplugin": "workspace:^",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "svelte-check": "4.7.9",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "license": "MIT"
+}

@@ -82,6 +82,9 @@ const DEFAULT_ENTRY = 'src/main.ts'
 const ENTRY_EXTENSIONS = ['.ts', '.tsx', '.jsx', '.js', '.mjs'] as const
 const SDK_PACKAGE = '@bilimusic/plugin-sdk'
 const CLIENT_ENVIRONMENT = 'client'
+/** Created automatically when a plugin sets `ssr` config, which is what
+ * `@sveltejs/vite-plugin-svelte` does to tune `ssr.noExternal`. */
+const SSR_ENVIRONMENT = 'ssr'
 const ENTRY_FILE = 'code/main.js'
 const MANIFEST_ONLY_ENTRY = 'virtual:bmplugin/manifest-only'
 const MANIFEST_ONLY_MODULE = '\0virtual:bmplugin/manifest-only'
@@ -208,11 +211,17 @@ function environmentRank(name: string): number {
 }
 
 /** The adapter owns exactly client and views; other environments would build
- * the plugin with rules meant for a different package layout. */
+ * the plugin with rules meant for a different package layout. The `ssr`
+ * environment is the exception: Vite creates it whenever a plugin configures
+ * SSR options, and it is skipped instead of rejected. */
 function assertPluginEnvironment(name: string): void {
-  if (name !== CLIENT_ENVIRONMENT && name !== VIEWS_ENVIRONMENT) {
+  if (name !== CLIENT_ENVIRONMENT && name !== VIEWS_ENVIRONMENT && name !== SSR_ENVIRONMENT) {
     fail(`Unexpected Vite environment for a BiliMusic plugin: ${name}; remove it from vite.config.ts`)
   }
+}
+
+function isPluginEnvironment(name: string): boolean {
+  return name === CLIENT_ENVIRONMENT || name === VIEWS_ENVIRONMENT
 }
 
 interface BuiltPlugin {
@@ -481,8 +490,11 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     },
     async buildApp(builder: ViteBuilder): Promise<void> {
       orchestrating = true
-      const environments = Object.values(builder.environments)
-      for (const environment of environments) assertPluginEnvironment(environment.name)
+      const declared = Object.values(builder.environments)
+      for (const environment of declared) assertPluginEnvironment(environment.name)
+      // `ssr` only exists because a plugin (Svelte) configured SSR; the plugin
+      // package itself has no server bundle, so build only client and views.
+      const environments = declared.filter(environment => isPluginEnvironment(environment.name))
       environments.sort((left, right) => environmentRank(left.name) - environmentRank(right.name))
       for (const environment of environments) await builder.build(environment)
       for (const environment of environments) {
