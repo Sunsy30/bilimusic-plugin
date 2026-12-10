@@ -21,18 +21,31 @@ uncompressed JSON envelope is expected to exceed the post-codec budget until
 FTS-15/FTS-16 land. `--gate` turns the same checks into a non-zero exit for a
 future CI or release job.
 
-## Reading the numbers
+## Method
 
-- `envelope` is the byte length returned by `serialize()`, i.e. the payload an
-  `IndexStore` persists. `open ms` and `open heap` are measured on a fresh
-  engine after closing the writer and running GC twice; they include decoding
-  the envelope and rebuilding the MiniSearch index.
-- `open heap` is a heap _delta_, so it moves with GC timing and with the
-  runtime. Treat it as an order-of-magnitude signal, not a precise figure; run
-  the bench with `--expose-gc` (the package script does) and compare ratios
-  between slices rather than absolute megabytes.
-- Numbers are machine-specific. When recording a baseline in a PR, include the
-  `runtime` block from `--json` and the command used.
+- Before any case, one unrecorded warmup runs both variants through
+  add → serialize → store → open → search on 64 documents, so the first case
+  does not pay the JIT and GC cold start.
+- Each variant runs three times per slice, interleaved (`stores`, `no-stores`,
+  `no-stores`, `stores`, `stores`, `no-stores`) so neither variant always sits
+  in the warm last slot. Latency and heap metrics are the median of the three
+  runs; `--json` reports `runs` and `aggregation` next to each case.
+- `envelope`, `documents` and `terms` are deterministic; the bench fails if the
+  runs of one variant disagree on them.
+- `openPeakHeapBytes` matches the budget key. It is a heap _delta_ measured
+  after closing the writer and running GC twice, so it still moves with GC
+  timing and with the runtime. Treat it as an order-of-magnitude signal and
+  compare ratios between slices rather than absolute megabytes.
+- `--json` includes the D3 thresholds under `budget` and the runtime block, so
+  a pasted report is self-contained.
+- Numbers are machine-specific. Record the runtime block and command with any
+  baseline.
+- Node runs a JIT, so the warmup and interleaving above make the comparison
+  between variants fair but do not describe the embedded target. The planned
+  QuickJS runtime is an interpreter without a JIT: expect slower timings and a
+  different GC/heap profile there. FTS-10 must rerun this bench under QuickJS
+  and set its own budgets; treat the Node numbers as a best-case baseline, not
+  as the mobile expectation.
 
 ## Known gaps
 

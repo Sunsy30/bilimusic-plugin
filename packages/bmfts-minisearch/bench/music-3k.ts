@@ -9,6 +9,10 @@
 // `--json` prints only the report; `--gate` exits 1 when a D3 budget is missed.
 // The default run never fails CI: the current uncompressed JSON payload is
 // expected to exceed the post-codec envelope budget.
+//
+// Node runs a JIT, which makes these timings an optimistic baseline. QuickJS,
+// the embedded target, is an interpreter without a JIT, so FTS-10 owns the
+// mobile numbers and their budgets.
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import process from 'node:process'
@@ -41,7 +45,8 @@ interface CaseReport {
   storeWriteMs: number
   storeReadMs: number
   openMs: number
-  openHeapBytes: number
+  openPeakHeapBytes: number
+  runs: number
   queryMs: {p50: number; p95: number}
   stats: {documents: number; terms: number; bytes: number}
   gate: {passed: boolean; failures: string[]}
@@ -112,7 +117,69 @@ async function searchTimings(index: BmftsIndex): Promise<{p50: number; p95: numb
   }
 }
 
-async function runCase(
+// Pay the first-run JIT and GC costs once, outside the measured cases. Both
+// storeFields variants go through the same code path, so one warmup pass per
+// variant is enough to keep the first case from carrying the cold start.
+async function warmup(documents: readonly CorpusDocument[]): Promise<void> {
+  const sample = documents.slice(0, Math.min(64, documents.length))
+  for (const storeFields of [STORE_FIELDS, []]) {
+    const index = createIndex({
+      fields: ['title', 'body'],
+      storeFields: [...storeFields],
+      tokenizerId: 'cjk-bigram-v1'
+    })
+    try {
+      await index.add(sample.map(toFts))
+      const envelope = await index.serialize()
+      const descriptor = index.descriptor as IndexDescriptor
+      const store = createMemoryIndexStore()
+      await store.write('warmup/index.bmfts', envelope)
+      const stored = await store.read('warmup/index.bmfts')
+      if (stored === null) throw new Error('the warmup IndexStore did not return the envelope')
+      await index.close()
+      const opened = createIndex({
+        fields: ['title', 'body'],
+        storeFields: [...storeFields],
+        tokenizerId: 'cjk-bigram-v1'
+      })
+      try {
+        await opened.open(descriptor, stored)
+        await opened.search({query: QUERIES[0] ?? 'music', limit: 10})
+      } finally {
+        await opened.close()
+      }
+    } finally {
+      await index.close()
+    }
+  }
+}
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((left, right) => left - right)
+  return sorted[Math.floor(sorted.length / 2)] ?? 0
+}
+
+function budgetFailures(
+  budget: Budget,
+  measured: {envelopeBytes: number; openMs: number; serializeMs: number; openPeakHeapBytes: number}
+): string[] {
+  const failures: string[] = []
+  if (measured.envelopeBytes > budget.d3.envelopeBytes) {
+    failures.push(`envelope ${String(measured.envelopeBytes)} B > ${String(budget.d3.envelopeBytes)} B`)
+  }
+  if (measured.openMs > budget.d3.openMs) {
+    failures.push(`open ${String(measured.openMs)} ms > ${String(budget.d3.openMs)} ms`)
+  }
+  if (measured.serializeMs > budget.d3.serializeMs) {
+    failures.push(`serialize ${String(measured.serializeMs)} ms > ${String(budget.d3.serializeMs)} ms`)
+  }
+  if (measured.openPeakHeapBytes > budget.d3.openPeakHeapBytes) {
+    failures.push(`open heap ${String(measured.openPeakHeapBytes)} B > ${String(budget.d3.openPeakHeapBytes)} B`)
+  }
+  return failures
+}
+
+async function measureCase(
   label: string,
   documents: readonly CorpusDocument[],
   budget: Budget,
@@ -164,22 +231,10 @@ async function runCase(
     const openStart = performance.now()
     await opened.open(descriptor, stored)
     const openMs = milliseconds(openStart)
-    const openHeapBytes = Math.max(0, process.memoryUsage().heapUsed - heapBefore)
+    const openPeakHeapBytes = Math.max(0, process.memoryUsage().heapUsed - heapBefore)
     const queryMs = await searchTimings(opened)
     const stats = await opened.stats()
     await opened.close()
-
-    const failures: string[] = []
-    if (envelope.byteLength > budget.d3.envelopeBytes) {
-      failures.push(`envelope ${String(envelope.byteLength)} B > ${String(budget.d3.envelopeBytes)} B`)
-    }
-    if (openMs > budget.d3.openMs) failures.push(`open ${String(openMs)} ms > ${String(budget.d3.openMs)} ms`)
-    if (serializeMs > budget.d3.serializeMs) {
-      failures.push(`serialize ${String(serializeMs)} ms > ${String(budget.d3.serializeMs)} ms`)
-    }
-    if (openHeapBytes > budget.d3.openPeakHeapBytes) {
-      failures.push(`open heap ${String(openHeapBytes)} B > ${String(budget.d3.openPeakHeapBytes)} B`)
-    }
 
     return {
       label,
@@ -192,29 +247,90 @@ async function runCase(
       storeWriteMs,
       storeReadMs,
       openMs,
-      openHeapBytes,
+      openPeakHeapBytes,
+      runs: 1,
       queryMs,
       stats,
-      gate: {passed: failures.length === 0, failures}
+      gate: {passed: false, failures: []}
     }
   } finally {
     await index.close()
   }
 }
 
+function aggregate(label: string, runs: readonly CaseReport[], budget: Budget): CaseReport {
+  const first = runs[0]
+  if (first === undefined) throw new Error(`no runs recorded for ${label}`)
+  for (const run of runs) {
+    if (
+      run.envelopeBytes !== first.envelopeBytes ||
+      run.documents !== first.documents ||
+      run.stats.terms !== first.stats.terms
+    ) {
+      throw new Error(`runs for ${label} disagree on deterministic output`)
+    }
+  }
+  const measured = {
+    envelopeBytes: first.envelopeBytes,
+    openMs: median(runs.map(run => run.openMs)),
+    serializeMs: median(runs.map(run => run.serializeMs)),
+    openPeakHeapBytes: median(runs.map(run => run.openPeakHeapBytes))
+  }
+  const failures = budgetFailures(budget, measured)
+  return {
+    ...first,
+    label,
+    addMs: median(runs.map(run => run.addMs)),
+    storeWriteMs: median(runs.map(run => run.storeWriteMs)),
+    storeReadMs: median(runs.map(run => run.storeReadMs)),
+    openMs: measured.openMs,
+    openPeakHeapBytes: measured.openPeakHeapBytes,
+    runs: runs.length,
+    queryMs: {
+      p50: median(runs.map(run => run.queryMs.p50)),
+      p95: median(runs.map(run => run.queryMs.p95))
+    },
+    gate: {passed: failures.length === 0, failures}
+  }
+}
+
+const VARIANTS = [
+  {label: (base: string) => base, storeFields: STORE_FIELDS as readonly string[]},
+  {label: (base: string) => `${base} no-stores`, storeFields: [] as readonly string[]}
+] as const
+
+// Three runs per variant, interleaved so neither variant always runs last:
+// the later slot in a slice benefits from code warmed by the earlier one.
+// Each metric is aggregated by median across the three runs.
+const RUN_ORDER = [0, 1, 1, 0, 0, 1] as const
+const RUNS_PER_VARIANT = 3
+
+async function measureSlice(base: string, documents: readonly CorpusDocument[], budget: Budget): Promise<CaseReport[]> {
+  const recorded: CaseReport[][] = VARIANTS.map(() => [])
+  for (const variantIndex of RUN_ORDER) {
+    const variant = VARIANTS[variantIndex]
+    const slot = recorded[variantIndex]
+    if (variant === undefined || slot === undefined) throw new Error('invalid run order')
+    slot.push(await measureCase(variant.label(base), documents, budget, variant.storeFields))
+  }
+  return recorded.map((runs, variantIndex) => {
+    const variant = VARIANTS[variantIndex]
+    if (variant === undefined) throw new Error('missing variant')
+    return aggregate(variant.label(base), runs, budget)
+  })
+}
+
 async function main(): Promise<void> {
   const budget = JSON.parse(await readFile(join(packageDirectory, 'perf-budget.json'), 'utf8')) as Budget
   if (budget.status !== 'draft') throw new Error('perf-budget.json is no longer a draft; update this bench')
   const corpus = await readCorpus()
+  await warmup(corpus)
   const cases: CaseReport[] = []
   for (const target of CHAR_TARGETS) {
     const documents = caseDocuments(corpus, target)
-    const label = `${String(Math.round(target / 1000))}k chars`
-    cases.push(await runCase(label, documents, budget, STORE_FIELDS))
-    cases.push(await runCase(`${label} no-stores`, documents, budget, []))
+    cases.push(...(await measureSlice(`${String(Math.round(target / 1000))}k chars`, documents, budget)))
   }
-  cases.push(await runCase('music-3k', corpus, budget, STORE_FIELDS))
-  cases.push(await runCase('music-3k no-stores', corpus, budget, []))
+  cases.push(...(await measureSlice('music-3k', corpus, budget)))
 
   const report = {
     schema: 1,
@@ -223,6 +339,8 @@ async function main(): Promise<void> {
     tokenizerId: 'cjk-bigram-v1',
     corpus: 'fixtures/music-3k/documents.jsonl',
     budgetStatus: budget.status,
+    budget: budget.d3,
+    aggregation: {runsPerVariant: RUNS_PER_VARIANT, statistic: 'median'},
     runtime: {node: process.version, platform: process.platform, arch: process.arch},
     queries: QUERIES,
     cases
