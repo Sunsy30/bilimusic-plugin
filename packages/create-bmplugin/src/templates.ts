@@ -1,4 +1,5 @@
 import {FRAMEWORK_PINS, TOOLCHAIN_PINS, type PackageManager} from './pins.js'
+import {SVELTE_AI_FILES} from './svelte-ai.js'
 
 export type TemplateName = 'vanilla-ts' | 'react' | 'vue' | 'svelte' | 'view-only' | 'monorepo'
 
@@ -8,10 +9,10 @@ export interface TemplateChoice {
 }
 
 export const TEMPLATES: readonly TemplateChoice[] = [
+  {name: 'svelte', description: 'TypeScript backend and a Svelte 5 view (recommended)'},
   {name: 'vanilla-ts', description: 'TypeScript backend and a plain TypeScript view'},
   {name: 'react', description: 'TypeScript backend and a React view'},
   {name: 'vue', description: 'TypeScript backend and a Vue view'},
-  {name: 'svelte', description: 'TypeScript backend and a Svelte view'},
   {name: 'view-only', description: 'A view with the smallest backend entry'},
   {name: 'monorepo', description: 'A pnpm workspace with one React example plugin and a shared package'}
 ]
@@ -32,6 +33,7 @@ export interface TemplateContext {
   packageManager: PackageManager
   packageManagerField: string | undefined
   minimal: boolean
+  svelteAi: boolean
 }
 
 interface FrameworkParts {
@@ -376,6 +378,39 @@ package.json only carries the npm identity and version.
 
 Run tests with ${pm} test. Do not run bilimusic-plugin test here: it hands tests/ to node --test
 and cannot run Vitest files.
+${
+  template === 'svelte' && context.svelteAi
+    ? `
+
+## Svelte AI tooling
+
+The template ships the official Svelte AI setup: .mcp.json starts @sveltejs/mcp,
+AGENTS.md and .claude/CLAUDE.md describe the MCP tools, and .claude/agents/ plus
+.claude/skills/ provide the svelte-file-editor agent and Svelte best-practice
+skills. See https://svelte.dev/docs/ai for the upstream instructions.
+
+### Open the project in your AI harness
+
+- Claude Code: open the project and approve the project "svelte" MCP server when
+  prompted. Choosing "Use this and all future MCP servers" keeps it enabled for
+  later sessions. To add it manually:
+  \`claude mcp add -t stdio -s project svelte -- npx -y @sveltejs/mcp\`.
+- Cursor: open the Command Palette, run "View: Open MCP Settings", and add a custom
+  stdio server named "svelte" that runs \`npx -y @sveltejs/mcp\`.
+- VS Code (GitHub Copilot): open the Command Palette, run "MCP: Add Server...",
+  choose "Command (stdio)", enter \`npx -y @sveltejs/mcp\`, name it "svelte", and add
+  it to this workspace.
+- Codex CLI: add \`[mcp_servers.svelte]\` with \`command = "npx"\` and
+  \`args = ["-y", "@sveltejs/mcp"]\` to \`~/.codex/config.toml\`.
+- GitHub Copilot CLI: add the same stdio server to \`~/.copilot/mcp-config.json\`.
+- Other clients: use \`npx -y @sveltejs/mcp\` as a stdio MCP command.
+
+.mcp.json intentionally keeps upstream's unpinned \`npx -y @sveltejs/mcp\`: it
+fetches the current server. Pin \`@sveltejs/mcp@<version>\` there if you need
+reproducible tooling.
+`
+    : ''
+}
 
 ## Marketplace
 
@@ -516,6 +551,9 @@ import '@bilimusic/vite-bmplugin/client'
     files.set(`src/views/home/${name}`, content)
   }
   for (const [name, content] of Object.entries(framework.extraFiles)) files.set(name, content)
+  if (template === 'svelte' && context.svelteAi) {
+    for (const [name, content] of Object.entries(SVELTE_AI_FILES)) files.set(name, content)
+  }
   for (const [name, content] of Object.entries(exampleFiles(template, context))) files.set(name, content)
   files.set('tests/manifest.test.ts', manifestTest())
   files.set('assets/.gitkeep', '')

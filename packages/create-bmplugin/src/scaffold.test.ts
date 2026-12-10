@@ -16,7 +16,7 @@ function fakePrompt(overrides: Partial<ScaffoldPrompt> = {}): ScaffoldPrompt {
     interactive: false,
     text: (_message, fallback) => Promise.resolve(fallback),
     select: (_message, _choices, fallback) => Promise.resolve(fallback),
-    confirm: () => Promise.resolve(false),
+    confirm: (_message, fallback) => Promise.resolve(fallback),
     close: () => {},
     ...overrides
   }
@@ -31,6 +31,7 @@ function argumentsFor(target: string, overrides: Partial<CliArguments> = {}): Cl
     platforms: undefined,
     packageManager: 'pnpm',
     minimal: false,
+    svelteAi: undefined,
     install: false,
     git: false,
     force: false,
@@ -134,7 +135,7 @@ describe('scaffold options', () => {
       prompt
     )
     expect(requested).toEqual(['Project directory', 'Select a template'])
-    expect(options.template).toBe('vanilla-ts')
+    expect(options.template).toBe('svelte')
     expect(basename(options.targetDir)).toBe('from-prompt-dir')
   })
 })
@@ -205,7 +206,51 @@ describe('scaffold generation', () => {
     const svelte = await scaffold('svelte')
     expect(svelte.files).toContain('src/views/home/main.svelte')
     expect(svelte.files).toContain('svelte.config.js')
+    expect(svelte.files).toEqual(
+      expect.arrayContaining([
+        '.mcp.json',
+        'AGENTS.md',
+        '.claude/CLAUDE.md',
+        '.claude/agents/svelte-file-editor.md',
+        '.claude/skills/svelte-code-writer/SKILL.md',
+        '.claude/skills/svelte-core-bestpractices/SKILL.md',
+        '.claude/skills/svelte-core-bestpractices/references/each.md'
+      ])
+    )
     expect(await readFile(join(svelte.directory, 'package.json'), 'utf8')).toContain('svelte-check')
+    expect(await readFile(join(svelte.directory, '.mcp.json'), 'utf8')).toContain('@sveltejs/mcp')
+    expect(svelte.options.svelteAi).toBe(true)
+    const readme = await readFile(join(svelte.directory, 'README.md'), 'utf8')
+    expect(readme).toContain('Open the project in your AI harness')
+    expect(readme).toContain('@sveltejs/mcp')
+  })
+
+  it('omits the Svelte AI tooling when it is disabled', async () => {
+    const svelte = await scaffold('svelte', {svelteAi: false})
+    expect(svelte.files).toContain('svelte.config.js')
+    expect(svelte.files).not.toContain('.mcp.json')
+    expect(svelte.files).not.toContain('AGENTS.md')
+    expect(svelte.files.some(file => file.startsWith('.claude/'))).toBe(false)
+    const readme = await readFile(join(svelte.directory, 'README.md'), 'utf8')
+    expect(readme).not.toContain('Svelte AI tooling')
+    expect(readme).not.toContain('@sveltejs/mcp')
+  })
+
+  it('defaults the Svelte AI prompt to yes and ignores the flag for other templates', async () => {
+    const defaults: boolean[] = []
+    const prompt = fakePrompt({
+      interactive: true,
+      confirm: (_message, fallback) => {
+        defaults.push(fallback)
+        return Promise.resolve(fallback)
+      }
+    })
+    const svelte = await resolveOptions(argumentsFor('ai-project', {template: 'svelte'}), prompt)
+    expect(svelte.svelteAi).toBe(true)
+    expect(defaults).toEqual([true])
+
+    const react = await resolveOptions(argumentsFor('react-project', {template: 'react', svelteAi: true}), fakePrompt())
+    expect(react.svelteAi).toBe(false)
   })
 
   it('keeps the view-only template to a view and a minimal entry', async () => {

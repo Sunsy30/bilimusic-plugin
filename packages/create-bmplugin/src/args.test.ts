@@ -9,6 +9,7 @@ describe('create-bmplugin arguments', () => {
       '--template',
       'react',
       '--minimal',
+      '--no-svelte-ai',
       '--no-install',
       '--no-git',
       '--force',
@@ -17,6 +18,7 @@ describe('create-bmplugin arguments', () => {
     expect(parsed.target).toBe('my-plugin')
     expect(parsed.template).toBe('react')
     expect(parsed.minimal).toBe(true)
+    expect(parsed.svelteAi).toBe(false)
     expect(parsed.install).toBe(false)
     expect(parsed.git).toBe(false)
     expect(parsed.force).toBe(true)
@@ -38,6 +40,7 @@ describe('create-bmplugin arguments', () => {
     expect(parsed.id).toBe('acme.tool')
     expect(parsed.platforms).toEqual(['windows', 'linux'])
     expect(parsed.packageManager).toBe('npm')
+    expect(parsed.svelteAi).toBeUndefined()
     expect(parsed.target).toBeUndefined()
   })
 

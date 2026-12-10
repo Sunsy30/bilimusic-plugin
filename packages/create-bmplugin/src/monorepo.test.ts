@@ -30,6 +30,7 @@ function argumentsFor(target: string, overrides: Partial<CliArguments> = {}): Cl
     platforms: undefined,
     packageManager: 'pnpm',
     minimal: false,
+    svelteAi: undefined,
     install: false,
     git: false,
     force: false,
@@ -46,7 +47,7 @@ function fakePrompt() {
     text: (_message: string, fallback: string) => Promise.resolve(fallback),
     select: (_message: string, _choices: readonly {value: string; label: string}[], fallback: string) =>
       Promise.resolve(fallback),
-    confirm: () => Promise.resolve(false),
+    confirm: (_message: string, fallback: boolean) => Promise.resolve(fallback),
     close: () => {}
   }
 }

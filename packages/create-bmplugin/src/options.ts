@@ -17,6 +17,7 @@ export interface ResolvedOptions {
   packageManager: PackageManager
   packageManagerField: string | undefined
   minimal: boolean
+  svelteAi: boolean
   install: boolean
   git: boolean
   force: boolean
@@ -57,13 +58,20 @@ function resolveTemplate(parsed: CliArguments, prompt: ScaffoldPrompt): Promise<
   return prompt.select(
     'Select a template',
     TEMPLATES.map(template => ({value: template.name, label: `${template.name} - ${template.description}`})),
-    'vanilla-ts'
+    'svelte'
   )
 }
 
 function resolveTarget(parsed: CliArguments, prompt: ScaffoldPrompt): Promise<string> {
   if (parsed.target !== undefined) return Promise.resolve(parsed.target)
   return prompt.text('Project directory', 'my-plugin')
+}
+
+function resolveSvelteAi(parsed: CliArguments, template: string, prompt: ScaffoldPrompt): Promise<boolean> {
+  if (template !== 'svelte') return Promise.resolve(false)
+  if (parsed.svelteAi !== undefined) return Promise.resolve(parsed.svelteAi)
+  if (!prompt.interactive) return Promise.resolve(true)
+  return prompt.confirm('Include the Svelte AI tooling (MCP server, AGENTS.md, skills and subagent)?', true)
 }
 
 export async function resolveOptions(parsed: CliArguments, prompt: ScaffoldPrompt): Promise<ResolvedOptions> {
@@ -77,6 +85,7 @@ export async function resolveOptions(parsed: CliArguments, prompt: ScaffoldPromp
       : validatePackageName(sanitizePackageName(basename(targetDir)))
   const id = parsed.id !== undefined ? validatePluginId(parsed.id) : defaultPluginId(name)
   const platforms = validatePlatforms(parsed.platforms ?? DEFAULT_PLATFORMS)
+  const svelteAi = await resolveSvelteAi(parsed, template, prompt)
   const packageManager = parsed.packageManager ?? detectPackageManager()
   if (!PACKAGE_MANAGERS.includes(packageManager as PackageManager)) {
     fail(`Unknown package manager "${packageManager}"; expected one of ${PACKAGE_MANAGERS.join(', ')}`)
@@ -96,6 +105,7 @@ export async function resolveOptions(parsed: CliArguments, prompt: ScaffoldPromp
     packageManager: packageManager as PackageManager,
     packageManagerField: packageManagerField(packageManager as PackageManager),
     minimal: parsed.minimal,
+    svelteAi,
     install: parsed.install,
     git: parsed.git,
     force: parsed.force
