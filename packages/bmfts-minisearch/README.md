@@ -41,6 +41,13 @@ FTS-04 / FTS-05 提供最小闭环：
   `fields`/`storeFields` 顺序、`stats` 与 payload 一致性，分别映射到
   `parse_error`、`unsupported_format`、`config_mismatch`、`invalid_config`。
   打开前索引必须为空。
+- 存储（FTS-08）：`createMemoryIndexStore()` 与子路径 `bmfts-minisearch/node` 的
+  `createFileIndexStore(directory)` 实现契约的 `read` / `write` / `delete` / `list`。
+  内存实现读写在边界复制字节；文件实现把 key 编码为 base64url 文件名，写入
+  同目录临时文件后 rename 原子替换，目录懒创建，`list()` 按 key 排序返回
+  字节数与 `updatedAt`。两者共用同一套契约测试。key 上限为 UTF-8 180 字节：
+  两个实现对超长 key 都抛 `TypeError`，避免内存接受而文件系统拒绝，也保证
+  base64url 文件名不超过各平台的文件名上限。
 
 尚未实现：
 
@@ -51,7 +58,7 @@ FTS-04 / FTS-05 提供最小闭环：
   返回空结果，需要原文回退的调用方（bmknow）应自行扫描原文。多批 `add` 的
   内部 id 顺序由 MiniSearch 决定，只有同一批文档按 id 排序后构建才能保证
   序列化字节稳定。
-- `IndexStore` 与 Node/Blob 适配器（FTS-08）。
+- `sdk.blob` 适配器（FTS-09），以及按需的宿主存储适配器。
 
 ### 序列化与压缩
 

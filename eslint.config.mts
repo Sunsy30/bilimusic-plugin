@@ -138,6 +138,8 @@ export default defineConfig(
       'packages/bmfts-minisearch/src/engine.ts',
       'packages/bmfts-minisearch/src/index.ts',
       'packages/bmfts-minisearch/src/tokenizers.ts',
+      'packages/bmfts-minisearch/src/store.ts',
+      'packages/bmfts-minisearch/src/node-store.ts',
       'packages/create-bmplugin/src/index.ts',
       'packages/create-bmplugin/src/prompts.ts',
       'packages/fts/src/config.ts',
