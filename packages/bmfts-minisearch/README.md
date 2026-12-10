@@ -45,7 +45,9 @@ FTS-04 / FTS-05 提供最小闭环：
   `createFileIndexStore(directory)` 实现契约的 `read` / `write` / `delete` / `list`。
   内存实现读写在边界复制字节；文件实现把 key 编码为 base64url 文件名，写入
   同目录临时文件后 rename 原子替换，目录懒创建，`list()` 按 key 排序返回
-  字节数与 `updatedAt`。两者共用同一套契约测试。
+  字节数与 `updatedAt`。两者共用同一套契约测试。key 上限为 UTF-8 180 字节：
+  两个实现对超长 key 都抛 `TypeError`，避免内存接受而文件系统拒绝，也保证
+  base64url 文件名不超过各平台的文件名上限。
 
 尚未实现：
 

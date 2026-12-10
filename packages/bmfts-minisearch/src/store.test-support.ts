@@ -1,5 +1,12 @@
 import type {IndexStore} from '@bilimusic/fts'
 import {describe, expect, it} from 'vitest'
+import {MAX_KEY_BYTES} from './store-utils.js'
+
+// The memory store throws synchronously and the file store rejects; callers using
+// await see the same failure, so wrap the call before asserting.
+async function expectTypeError(operation: () => unknown): Promise<void> {
+  await expect(Promise.resolve().then(operation)).rejects.toThrow(TypeError)
+}
 
 /**
  * Shared behavior suite for every `IndexStore` implementation. Tests keep
@@ -67,6 +74,25 @@ export function defineIndexStoreContractTests(name: string, createStore: () => P
         return 0
       }
       expect((await store.list('')).map(entry => entry.key).sort(compare)).toEqual([...keys].sort(compare))
+    })
+
+    it('rejects keys above the shared UTF-8 byte limit in every method', async () => {
+      const store = await createStore()
+      const key = 'k'.repeat(MAX_KEY_BYTES + 1)
+      await expectTypeError(() => store.write(key, new Uint8Array([1])))
+      await expectTypeError(() => store.read(key))
+      await expectTypeError(() => store.delete(key))
+      await expectTypeError(() => store.list(key))
+    })
+
+    it('measures the key limit in UTF-8 bytes and accepts the boundary', async () => {
+      const store = await createStore()
+      const accepted = '音'.repeat(MAX_KEY_BYTES / 3)
+      const rejected = '音'.repeat(MAX_KEY_BYTES / 3 + 1)
+      await store.write(accepted, new Uint8Array([1]))
+      await expect(store.read(accepted)).resolves.toEqual(new Uint8Array([1]))
+      await expectTypeError(() => store.write(rejected, new Uint8Array([1])))
+      await expect(store.list('')).resolves.toHaveLength(1)
     })
   })
 }

@@ -4,27 +4,12 @@ import {mkdir, readdir, readFile, rename, stat, unlink, writeFile} from 'node:fs
 import {randomUUID} from 'node:crypto'
 import {join} from 'node:path'
 import type {IndexEntry, IndexStore} from '@bilimusic/fts'
-
-function compareKeys(left: string, right: string): number {
-  if (left < right) return -1
-  if (left > right) return 1
-  return 0
-}
+import {compareKeys, expectStoreBytes, expectStoreKey} from './store-utils.js'
 
 const KEY_PREFIX = 'k_'
 
 function isNotFound(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as {code?: unknown}).code === 'ENOENT'
-}
-
-function expectStoreKey(key: unknown): string {
-  if (typeof key !== 'string') throw new TypeError('index store key must be a string')
-  return key
-}
-
-function expectStoreBytes(bytes: unknown): Uint8Array {
-  if (!(bytes instanceof Uint8Array)) throw new TypeError('index store value must be a Uint8Array')
-  return bytes
 }
 
 function fileNameFor(key: string): string {
@@ -43,7 +28,9 @@ function keyFor(fileName: string): string | undefined {
  * Creates an {@link IndexStore} backed by one file per key under `directory`.
  * Writes go to a temporary file in the same directory and are renamed over the
  * target, so readers see either the old or the new value. Keys are encoded as
- * base64url file names, so path-like and unicode keys are safe.
+ * base64url file names, so path-like and unicode keys are safe; keys share the
+ * UTF-8 byte limit from `expectStoreKey` so file names stay within the
+ * file-system name limit on every platform.
  *
  * The directory is created lazily; reading or listing a missing directory
  * behaves like an empty store.

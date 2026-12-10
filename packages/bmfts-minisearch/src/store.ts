@@ -1,25 +1,11 @@
 import type {IndexEntry, IndexStore} from '@bilimusic/fts'
-
-function compareKeys(left: string, right: string): number {
-  if (left < right) return -1
-  if (left > right) return 1
-  return 0
-}
-
-function expectStoreKey(key: unknown): string {
-  if (typeof key !== 'string') throw new TypeError('index store key must be a string')
-  return key
-}
-
-function expectStoreBytes(bytes: unknown): Uint8Array {
-  if (!(bytes instanceof Uint8Array)) throw new TypeError('index store value must be a Uint8Array')
-  return bytes
-}
+import {compareKeys, expectStoreBytes, expectStoreKey} from './store-utils.js'
 
 /**
  * Creates an in-memory {@link IndexStore}. Values are copied on write and on
  * read, so callers cannot mutate stored bytes through a retained reference and
- * behavior matches a file-backed store.
+ * behavior matches a file-backed store. Keys share the same UTF-8 byte limit
+ * as the file store, so both implementations accept the same key domain.
  *
  * @returns A store backed by a `Map`.
  */
