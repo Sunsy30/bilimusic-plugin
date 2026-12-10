@@ -1,0 +1,32 @@
+{
+  "name": "@bilimusic/plugin-testkit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "In-memory SDK, host, storage and fixtures for plugin contract tests",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node ../../node_modules/tsgo/bin/tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@bilimusic/plugin-sdk": "1.1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sunsy30/bilimusic-plugin.git",
+    "directory": "packages/plugin-testkit"
+  }
+}

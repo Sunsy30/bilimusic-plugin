@@ -1,0 +1,79 @@
+/* eslint-disable security/detect-non-literal-fs-filename -- fixture directories are caller-provided by design */
+import {readFile} from 'node:fs/promises'
+import {join} from 'node:path'
+import {PluginError} from '@bilimusic/plugin-sdk'
+import type {PluginManifest} from '@bilimusic/plugin-sdk'
+import {validateToolDescriptor, type MockToolDescriptor} from './mcp.js'
+import {validatePermissionRequests} from './permissions.js'
+
+const PLUGIN_ID = /^[a-z0-9-]{1,48}$/u
+
+/** Files loaded from a plugin fixture directory. */
+export interface PluginFixture {
+  /** Directory the fixture was read from. */
+  directory: string
+  /** Parsed `manifest.json`. */
+  manifest: PluginManifest
+  /** Tool descriptors from the optional `tools.json`. */
+  tools: MockToolDescriptor[]
+}
+
+function isNotFound(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as {code?: unknown}).code === 'ENOENT'
+}
+
+function validateManifest(manifest: Partial<PluginManifest>): PluginManifest {
+  if (typeof manifest.id !== 'string' || !PLUGIN_ID.test(manifest.id)) {
+    throw new PluginError('invalid_argument', 'manifest.id must be lowercase [a-z0-9-], at most 48 characters', {
+      field: 'id'
+    })
+  }
+  if (typeof manifest.version !== 'string' || manifest.version.length === 0) {
+    throw new PluginError('invalid_argument', 'manifest.version must be a non-empty string', {field: 'version'})
+  }
+  if (manifest.entry !== null && typeof manifest.entry !== 'string') {
+    throw new PluginError('invalid_argument', 'manifest.entry must be a string or null', {field: 'entry'})
+  }
+  if (typeof manifest.entry === 'string') {
+    const segments = manifest.entry.split(/[\\/]/u)
+    if (manifest.entry.startsWith('/') || segments.includes('..')) {
+      throw new PluginError('invalid_argument', 'manifest.entry must stay inside the package', {field: 'entry'})
+    }
+  }
+  validatePermissionRequests(manifest.permissions ?? [])
+  return manifest as PluginManifest
+}
+
+async function readTools(directory: string, pluginId: string): Promise<MockToolDescriptor[]> {
+  let text: string
+  try {
+    text = await readFile(join(directory, 'tools.json'), 'utf8')
+  } catch (error) {
+    if (isNotFound(error)) return []
+    throw error
+  }
+  const parsed: unknown = JSON.parse(text)
+  if (!Array.isArray(parsed))
+    throw new PluginError('invalid_argument', 'tools.json must contain an array', {field: 'tools'})
+  const tools: MockToolDescriptor[] = []
+  for (const candidate of parsed) {
+    validateToolDescriptor(candidate as MockToolDescriptor, pluginId)
+    tools.push(candidate as MockToolDescriptor)
+  }
+  return tools
+}
+
+/**
+ * Loads a plugin fixture: `manifest.json` plus an optional `tools.json` array of
+ * MCP tool descriptors. Paths are validated so a fixture cannot reach outside
+ * its directory.
+ *
+ * @param directory - Fixture directory.
+ * @returns Parsed manifest and tool descriptors.
+ */
+export async function loadPluginFixture(directory: string): Promise<PluginFixture> {
+  const manifest = validateManifest(
+    JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8')) as Partial<PluginManifest>
+  )
+  return {directory, manifest, tools: await readTools(directory, manifest.id)}
+}

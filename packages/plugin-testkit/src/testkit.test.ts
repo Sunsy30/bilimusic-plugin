@@ -1,0 +1,301 @@
+import {mkdtemp, rm, writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {PluginError} from '@bilimusic/plugin-sdk'
+import type {Json, PermissionName, Sdk, SettingField} from '@bilimusic/plugin-sdk'
+import {afterEach, describe, expect, it} from 'vitest'
+import {
+  createMockSdk,
+  createMockState,
+  createTestkit,
+  loadPluginFixture,
+  validatePermissionRequests,
+  type MockSdk,
+  type MockToolDescriptor
+} from './index.js'
+
+const ECHO: MockToolDescriptor = {
+  name: 'music-tools.echo',
+  description: 'Echo the input back',
+  inputSchema: {type: 'object', properties: {text: {type: 'string'}}},
+  risk: 'read',
+  confirm: 'never',
+  requiredPermissions: ['player.read']
+}
+
+const COLUMNS: SettingField = {
+  key: 'columns',
+  label: '列数',
+  scope: 'device',
+  type: 'integer',
+  min: 1,
+  max: 9,
+  default: 3
+}
+
+const cleanups: string[] = []
+
+afterEach(async () => {
+  await Promise.all(cleanups.splice(0).map(directory => rm(directory, {recursive: true, force: true})))
+})
+
+/** The mock registry throws synchronously; await callers see the same failure. */
+async function rejection(operation: () => unknown): Promise<PluginError> {
+  try {
+    await Promise.resolve().then(operation)
+  } catch (error) {
+    if (error instanceof PluginError) return error
+    throw error
+  }
+  throw new Error('expected the operation to fail')
+}
+
+async function fixture(files: Record<string, unknown>): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), 'plugin-testkit-'))
+  cleanups.push(directory)
+  for (const [name, value] of Object.entries(files)) await writeFile(join(directory, name), JSON.stringify(value))
+  return directory
+}
+
+function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    format: 'bmplugin/1',
+    id: 'music-tools',
+    version: '1.2.3',
+    hostApiVersion: 2,
+    minAppVersion: '0.1.0',
+    platforms: ['windows'],
+    entry: 'index.mjs',
+    permissions: [{name: 'player.read'}],
+    ...overrides
+  }
+}
+
+describe('createMockSdk', () => {
+  it('is assignable to the SDK type', () => {
+    const sdk: Sdk = createMockSdk(createMockState({pluginId: 'music-tools'}))
+    expect(typeof sdk.host.getInfo).toBe('function')
+  })
+
+  it('reports missing namespaces as unsupported instead of crashing', async () => {
+    const kit = createTestkit({pluginId: 'music-tools'})
+    await expect(Promise.resolve().then(() => kit.sdk.player.getState())).rejects.toMatchObject({code: 'unsupported'})
+  })
+})
+
+describe('createTestkit', () => {
+  it('activates, registers and calls tools, then disposes them on deactivate', async () => {
+    const kit = createTestkit({pluginId: 'music-tools', permissions: [{name: 'player.read'}]})
+    expect(kit.active).toBe(false)
+
+    await kit.activate(async sdk => {
+      const mock = sdk as MockSdk
+      await mock.mcp.registerTool(ECHO, args => ({echo: args}))
+      sdk.commands.bind('echo', args => ({echo: args}))
+    })
+
+    expect(kit.active).toBe(true)
+    expect(kit.toolNames).toEqual(['music-tools.echo'])
+    await expect(kit.callTool('music-tools.echo', {text: '你好'})).resolves.toEqual({echo: {text: '你好'}})
+    await expect(kit.sdk.commands.execute('echo', 1)).resolves.toEqual({echo: 1})
+
+    await kit.deactivate()
+    expect(kit.active).toBe(false)
+    expect(kit.toolNames).toEqual([])
+    expect((await rejection(() => kit.callTool('music-tools.echo'))).code).toBe('invalid_argument')
+    expect((await rejection(() => kit.sdk.commands.execute('echo', 1))).code).toBe('not_found')
+  })
+
+  it('rolls back registrations when activation fails', async () => {
+    const kit = createTestkit({pluginId: 'music-tools', permissions: [{name: 'player.read'}]})
+    await expect(
+      kit.activate(async sdk => {
+        await (sdk as MockSdk).mcp.registerTool(ECHO, () => null)
+        throw new Error('boom')
+      })
+    ).rejects.toThrow('boom')
+
+    expect(kit.active).toBe(false)
+    expect(kit.toolNames).toEqual([])
+    await expect(kit.activate(() => undefined)).resolves.toBeUndefined()
+  })
+
+  it('refuses to activate twice or call tools while inactive', async () => {
+    const kit = createTestkit({pluginId: 'music-tools', permissions: [{name: 'player.read'}]})
+    expect((await rejection(() => kit.callTool('music-tools.echo'))).code).toBe('invalid_argument')
+
+    await kit.activate(() => undefined)
+    expect((await rejection(() => kit.activate(() => undefined))).code).toBe('conflict')
+  })
+
+  it('rejects unknown tools and permission changes hide tools that lose access', async () => {
+    const kit = createTestkit({pluginId: 'music-tools', permissions: [{name: 'player.read'}]})
+    const seen: string[] = []
+    await kit.activate(async sdk => {
+      await (sdk as MockSdk).mcp.registerTool(ECHO, () => null)
+      sdk.host.on('permissionChanged', event => {
+        seen.push(`${event.value.name}:${String(event.value.granted)}`)
+      })
+    })
+
+    expect((await rejection(() => kit.callTool('music-tools.missing'))).code).toBe('not_found')
+
+    kit.revoke('player.read')
+    expect(seen).toEqual(['player.read:false'])
+    expect(kit.toolNames).toEqual([])
+    expect((await rejection(() => kit.callTool('music-tools.echo'))).code).toBe('permission_denied')
+
+    kit.grant('player.read')
+    expect(seen).toEqual(['player.read:false', 'player.read:true'])
+    expect(kit.toolNames).toEqual(['music-tools.echo'])
+    await expect(kit.callTool('music-tools.echo')).resolves.toBeNull()
+  })
+
+  it('refuses to register a tool whose permissions were not granted', async () => {
+    const kit = createTestkit({pluginId: 'music-tools', permissions: [{name: 'player.read'}], grantedPermissions: []})
+    const error = await rejection(() => kit.sdk.mcp.registerTool(ECHO, () => null))
+    expect(error.code).toBe('permission_denied')
+    expect(error.message).toContain('player.read')
+  })
+
+  it('validates tool descriptors and rejects duplicate names', async () => {
+    const kit = createTestkit({pluginId: 'music-tools', permissions: [{name: 'player.read'}]})
+    expect((await rejection(() => kit.sdk.mcp.registerTool({...ECHO, name: 'other.echo'}, () => null))).code).toBe(
+      'invalid_argument'
+    )
+    expect((await rejection(() => kit.sdk.mcp.registerTool({...ECHO, description: '  '}, () => null))).code).toBe(
+      'invalid_argument'
+    )
+    await kit.sdk.mcp.registerTool(ECHO, () => null)
+    expect((await rejection(() => kit.sdk.mcp.registerTool(ECHO, () => null))).code).toBe('conflict')
+  })
+
+  it('applies setting defaults, validates updates and notifies listeners', async () => {
+    const kit = createTestkit({pluginId: 'music-tools', settings: {version: 2, fields: [COLUMNS]}})
+    await expect(kit.sdk.settings.read()).resolves.toEqual({version: 2, revision: 's0', values: {columns: 3}})
+
+    const updates: Json[] = []
+    kit.sdk.settings.onChanged(snapshot => {
+      updates.push(snapshot.values.columns ?? null)
+    })
+    const updated = await kit.sdk.settings.update({expectedRevision: 's0', patch: {columns: 5}})
+    expect(updated).toEqual({version: 2, revision: 's1', values: {columns: 5}})
+    expect(updates).toEqual([5])
+
+    expect((await rejection(() => kit.sdk.settings.update({expectedRevision: 's0', patch: {columns: 6}}))).code).toBe(
+      'conflict'
+    )
+    expect((await rejection(() => kit.sdk.settings.update({expectedRevision: 's1', patch: {columns: 99}}))).code).toBe(
+      'invalid_argument'
+    )
+  })
+
+  it('records diagnostics logs and paginates them', async () => {
+    const kit = createTestkit({pluginId: 'music-tools', now: () => 1_700_000_000_000})
+    await kit.sdk.diagnostics.log('info', 'activated', {reason: 'command'})
+    const page = await kit.sdk.diagnostics.readOwn()
+    expect(page.items).toEqual([
+      {level: 'info', event: 'activated', fields: {reason: 'command'}, atMs: 1_700_000_000_000}
+    ])
+    expect(page.revision).toBe('l1')
+    expect(page.next).toBeUndefined()
+  })
+})
+
+describe('mock storage and blob', () => {
+  it('commits with revisions and rejects stale expectations atomically', async () => {
+    const kit = createTestkit({pluginId: 'music-tools'})
+    await expect(kit.storage.commit({set: {settings: {volume: 1}}})).resolves.toBe('r1')
+    await expect(kit.storage.get(['settings'])).resolves.toEqual([
+      {key: 'settings', value: {volume: 1}, revision: 'r1'}
+    ])
+
+    expect(
+      (await rejection(() => kit.storage.commit({set: {settings: {volume: 2}}, expected: {settings: null}}))).code
+    ).toBe('conflict')
+    expect((await rejection(() => kit.storage.commit({set: {other: 1}, expected: {settings: 'r0'}}))).code).toBe(
+      'conflict'
+    )
+    await expect(kit.storage.get(['settings'])).resolves.toEqual([
+      {key: 'settings', value: {volume: 1}, revision: 'r1'}
+    ])
+    await expect(kit.storage.commit({set: {other: 1}, expected: {settings: 'r1'}})).resolves.toBe('r2')
+  })
+
+  it('isolates partitions and refuses values JSON cannot encode', async () => {
+    const kit = createTestkit({pluginId: 'music-tools'})
+    await kit.storage.commit({set: {token: 'device'}})
+    await kit.storage.commit({partition: {connection: 'bili'}, set: {token: 'account'}})
+
+    await expect(kit.storage.get(['token'])).resolves.toMatchObject([{value: 'device'}])
+    await expect(kit.storage.get(['token'], {partition: {connection: 'bili'}})).resolves.toMatchObject([
+      {value: 'account'}
+    ])
+    expect(
+      (await rejection(() => kit.storage.commit({set: {bytes: new Uint8Array([1]) as unknown as Json}}))).code
+    ).toBe('invalid_argument')
+    expect((await rejection(() => kit.storage.commit({set: {ratio: Number.NaN}}))).code).toBe('invalid_argument')
+  })
+
+  it('round-trips blobs and copies stored bytes', async () => {
+    const kit = createTestkit({pluginId: 'music-tools'})
+    const bytes = new Uint8Array([1, 2, 3])
+    await kit.blob.put('bmfts/a', bytes)
+    bytes.fill(9)
+
+    const read = await kit.blob.get('bmfts/a')
+    expect(read).toEqual(new Uint8Array([1, 2, 3]))
+    read?.fill(7)
+    await expect(kit.blob.get('bmfts/a')).resolves.toEqual(new Uint8Array([1, 2, 3]))
+
+    await kit.blob.put('meta.json', new Uint8Array([4]))
+    await expect(kit.blob.list('bmfts/')).resolves.toMatchObject([{key: 'bmfts/a', bytes: 3}])
+    await expect(kit.blob.usage()).resolves.toEqual({bytes: 4, entries: 2})
+    await expect(kit.blob.delete('bmfts/a')).resolves.toBe(true)
+    await expect(kit.blob.get('bmfts/a')).resolves.toBeNull()
+    expect((await rejection(() => kit.blob.put('音'.repeat(61), new Uint8Array()))).code).toBe('invalid_argument')
+  })
+})
+
+describe('plugin fixtures', () => {
+  it('loads a manifest and its tool descriptors', async () => {
+    const directory = await fixture({'manifest.json': manifest(), 'tools.json': [ECHO]})
+    const loaded = await loadPluginFixture(directory)
+    expect(loaded.directory).toBe(directory)
+    expect(loaded.manifest.id).toBe('music-tools')
+    expect(loaded.tools).toEqual([ECHO])
+  })
+
+  it('treats a missing tools.json as no tools', async () => {
+    const loaded = await loadPluginFixture(await fixture({'manifest.json': manifest()}))
+    expect(loaded.tools).toEqual([])
+  })
+
+  it('rejects entries that escape the fixture and unknown permissions', async () => {
+    expect((await rejectionFixture(manifest({entry: '../outside.mjs'}))).code).toBe('invalid_argument')
+    expect((await rejectionFixture(manifest({entry: '/absolute/index.mjs'}))).code).toBe('invalid_argument')
+    expect((await rejectionFixture(manifest({permissions: [{name: 'nope.nope'}]}))).code).toBe('invalid_argument')
+  })
+
+  it('rejects tool descriptors that do not belong to the plugin', async () => {
+    const directory = await fixture({'manifest.json': manifest(), 'tools.json': [{...ECHO, name: 'other.echo'}]})
+    await expect(loadPluginFixture(directory)).rejects.toMatchObject({code: 'invalid_argument'})
+  })
+})
+
+async function rejectionFixture(contents: Record<string, unknown>): Promise<PluginError> {
+  try {
+    await loadPluginFixture(await fixture({'manifest.json': contents}))
+  } catch (error) {
+    if (error instanceof PluginError) return error
+    throw error
+  }
+  throw new Error('expected the fixture to be rejected')
+}
+
+describe('validatePermissionRequests', () => {
+  it('deduplicates names and rejects names the installed SDK does not define', () => {
+    expect(validatePermissionRequests([{name: 'player.read'}, {name: 'player.read'}])).toEqual(['player.read'])
+    expect(() => validatePermissionRequests([{name: 'nope.nope' as PermissionName}])).toThrow(PluginError)
+  })
+})
