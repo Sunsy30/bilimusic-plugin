@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "status": "draft",
+  "updatedBy": "FTS-12a",
+  "corpus": {
+    "documents": "fixtures/music-3k/documents.jsonl",
+    "manifest": "fixtures/music-3k/manifest.json",
+    "tokenizerId": "cjk-bigram-v1",
+    "storeFields": ["chunkId", "docId", "title", "lineStart"],
+    "storeFieldsVariants": [[], ["chunkId", "docId", "title", "lineStart"]]
+  },
+  "d3": {
+    "envelopeBytes": 100000,
+    "openMs": 300,
+    "openPeakHeapBytes": 8388608,
+    "serializeMs": 300
+  },
+  "serialize": {
+    "jsonDeflate6": {"maxEnvelopeBytes": 100000, "maxMs": 300},
+    "columnarDeflate6": {"maxEnvelopeBytes": 85000, "maxMs": 300}
+  },
+  "open": {
+    "jsonDeflate6": {"maxMs": 300, "maxHeapMB": 8},
+    "columnarPathA": {"maxMs": 300, "maxHeapMB": 8},
+    "columnarPathB": {"maxMs": 300, "maxHeapMB": 8}
+  },
+  "scaling": {"inputMB": 1, "inputMBLarge": 8, "maxRatio": 12},
+  "bundle": {
+    "bmftsMinisearch": {"maxMinifiedBytes": 65536, "maxGzipBytes": 24576},
+    "polyfill": {"maxMinifiedBytes": 4096, "maxGzipBytes": 2048}
+  },
+  "notes": [
+    "D3 values come from the payload plan; FTS-15 and FTS-16 replace them with measurements on this corpus.",
+    "Numbers not yet measured are placeholders from plan/02-perf-gates-and-tests.md.",
+    "utf8Encode and utf8Decode budgets are deferred to FTS-18, which owns the encoder and its heap measurements.",
+    "Update by rerunning the measurement and explaining the delta in the PR; baselines only go down."
+  ]
+}

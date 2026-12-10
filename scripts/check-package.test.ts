@@ -69,6 +69,24 @@ describe('package tarball contents', () => {
   })
 })
 
+describe('non-published directories', () => {
+  it('rejects fixtures, bench and scripts even when they are whitelisted', () => {
+    const problems = validateFiles([
+      'README.md',
+      'LICENSE',
+      'dist/index.js',
+      'fixtures/music-3k/documents.jsonl',
+      'bench/run.js',
+      'scripts/generate.ts'
+    ])
+    expect(problems).toEqual([
+      'tarball contains a non-published directory: fixtures/music-3k/documents.jsonl',
+      'tarball contains a non-published directory: bench/run.js',
+      'tarball contains a non-published directory: scripts/generate.ts'
+    ])
+  })
+})
+
 describe('public package discovery', () => {
   it('keeps packages without a name so the checker can report them', async () => {
     const root = await mkdtemp(join(tmpdir(), 'check-package-root-'))

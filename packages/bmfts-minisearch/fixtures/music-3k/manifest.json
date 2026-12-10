@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "generator": "scripts/dev/bmfts-corpus.ts",
+  "generatorVersion": 1,
+  "seed": 1592590337,
+  "count": 3000,
+  "fields": ["title", "artist", "album", "body"],
+  "storeFields": ["chunkId", "docId", "title", "lineStart"],
+  "documents": "documents.jsonl",
+  "sha256": "fa268fdf2d067220129fc31262f6509792cd46af66e8285a4c143842dcbdfd77",
+  "bytes": 2015078
+}

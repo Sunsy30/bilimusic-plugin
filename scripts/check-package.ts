@@ -45,6 +45,7 @@ interface PackageResult {
 const EXPECTED_LICENSE = 'MIT'
 const TEST_DIRECTORY = /(^|\/)(tests?|__tests__)\//u
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/u
+const NON_PUBLISHED_DIRECTORY = /^(fixtures|bench|scripts)\//u
 
 function readJson<T>(file: string): T {
   return JSON.parse(readFileSync(file, 'utf8')) as T
@@ -69,6 +70,7 @@ export function validateFiles(files: readonly string[]): string[] {
   for (const path of paths) {
     if (path.toLowerCase().endsWith('.map')) problems.push(`tarball contains a sourcemap: ${path}`)
     if (TEST_DIRECTORY.test(path) || TEST_FILE.test(path)) problems.push(`tarball contains a test file: ${path}`)
+    if (NON_PUBLISHED_DIRECTORY.test(path)) problems.push(`tarball contains a non-published directory: ${path}`)
   }
   return problems
 }

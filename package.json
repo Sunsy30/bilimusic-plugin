@@ -29,6 +29,7 @@
     "typecheck": "node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.json && node node_modules/tsgo/bin/tsc --noEmit -p tsconfig.scripts.json",
     "build": "pnpm -r run build",
     "test": "vitest run --project unit --project contract",
+    "corpus:generate": "node scripts/dev/bmfts-corpus.ts",
     "check:package": "node scripts/check-package.ts",
     "check:host-snapshot": "node scripts/check-host-snapshot.ts",
     "check:proto-drift": "node scripts/check-proto-drift.ts",

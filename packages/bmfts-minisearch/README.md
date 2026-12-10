@@ -68,6 +68,17 @@ FTS-04 / FTS-05 提供最小闭环：
 兼容测试。这些数据由 FTS-12（容量基准）与 FTS-10（QuickJS spike）提供，
 因此压缩留到两者之后评审排期，当前不做；若届时决定实施，再单独开 PR。
 
+### 基准语料与预算
+
+`fixtures/music-3k/` 是 3,000 篇曲目的固定基准语料，由 `pnpm corpus:generate`
+（`scripts/dev/bmfts-corpus.ts`）按固定 seed 生成。`manifest.json` 记录 seed、
+条数与 SHA-256；`scripts/dev/bmfts-corpus.test.ts` 会重新生成并逐字节比对，
+手改 fixture 会直接失败。`perf-budget.json` 是对应的容量门禁初稿（D3 数字，
+FTS-15/FTS-16 用实测替换）。
+
+语料与预算都不进入 npm tarball：包的 `files` 只含 `dist`，`check-package`
+另外拒绝 `fixtures/`、`bench/`、`scripts/` 目录出现在产物里。
+
 ## 使用
 
 ```ts
