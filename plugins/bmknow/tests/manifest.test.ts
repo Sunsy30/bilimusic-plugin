@@ -25,7 +25,7 @@ describe('plugin package', () => {
     const bytes = new Uint8Array(await readFile(join(archiveDirectory, name)))
     const archive = readPluginArchive(bytes)
     expect(archive.manifest.format).toBe('bmplugin/1')
-    expect(archive.manifest.id).toBe('bilimusic.bmknow')
+    expect(archive.manifest.id).toBe('sunsy30.bmknow')
     expect(archive.manifest.permissions).toEqual([{name: 'views.open'}])
     expect(archive.manifest.contributes?.views).toMatchObject([
       {id: 'settings', title: '知识库设置', entry: 'views/settings/index.html', presentation: 'page'}

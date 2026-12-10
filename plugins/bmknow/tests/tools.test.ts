@@ -27,11 +27,11 @@ function fieldOf(operation: () => unknown): string {
 describe('SOURCE_TOOLS', () => {
   it('uses D-31 descriptor fields and the plugin id prefix', () => {
     expect(SOURCE_TOOLS.map(tool => tool.name)).toEqual([
-      'bilimusic.bmknow.list-sources',
-      'bilimusic.bmknow.describe-source'
+      'sunsy30.bmknow.list-sources',
+      'sunsy30.bmknow.describe-source'
     ])
     for (const tool of SOURCE_TOOLS) {
-      expect(tool.name.startsWith('bilimusic.bmknow.')).toBe(true)
+      expect(tool.name.startsWith('sunsy30.bmknow.')).toBe(true)
       expect(tool.description.length).toBeGreaterThan(0)
       expect(tool.inputSchema).toMatchObject({type: 'object'})
       expect(tool.risk).toBe('read')

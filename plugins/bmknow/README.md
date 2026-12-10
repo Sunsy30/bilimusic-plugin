@@ -4,7 +4,7 @@ BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、设�
 
 ## 范围
 
-- `bmplugin.config.ts`：插件身份 `bilimusic.bmknow`、平台与 `views.open` 权限；设置页由 `src/views/settings/` 自动发现。
+- `bmplugin.config.ts`：插件身份 `sunsy30.bmknow`、平台与 `views.open` 权限；设置页由 `src/views/settings/` 自动发现。
 - `src/views/settings/`：Svelte 5（runes）设置页，复用 `src/sources/model.ts` 做与工具面一致的校验。
 - `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝。
 - `src/tools/sources.ts`：D-31 形状的工具描述符，以及不依赖 SDK 的 `listSources` / `describeSource` 纯函数。
@@ -22,7 +22,7 @@ BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、设�
 ## 命令
 
 - `pnpm run dev` — Vite 开发服务器
-- `pnpm run build` — 生成 `dist/plugin/production/bilimusic.bmknow-<version>.bmplugin`
+- `pnpm run build` — 生成 `dist/plugin/production/sunsy30.bmknow-<version>.bmplugin`
 - `pnpm test` — 运行测试（模型、工具面、打包清单）
 - `pnpm run typecheck` — 类型检查
 - `pnpm run plugin:publish` — 通过 vite-bmplugin 投稿
