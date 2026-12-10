@@ -4,10 +4,9 @@ import {join} from 'node:path'
 import {PluginError} from '@bilimusic/plugin-sdk'
 import {PLUGIN_PLATFORMS} from '@bilimusic/plugin-sdk/contract'
 import type {PluginManifest} from '@bilimusic/plugin-sdk'
+import {isPluginId} from './ids.js'
 import {validateToolDescriptor, type MockToolDescriptor} from './mcp.js'
 import {validatePermissionRequests} from './permissions.js'
-
-const PLUGIN_ID = /^[a-z0-9-]{1,48}$/u
 
 /** Files loaded from a plugin fixture directory. */
 export interface PluginFixture {
@@ -44,10 +43,8 @@ function validateManifest(value: unknown): PluginManifest {
   ) {
     throw new PluginError('invalid_argument', 'manifest.platforms must list supported platforms', {field: 'platforms'})
   }
-  if (typeof manifest.id !== 'string' || !PLUGIN_ID.test(manifest.id)) {
-    throw new PluginError('invalid_argument', 'manifest.id must be lowercase [a-z0-9-], at most 48 characters', {
-      field: 'id'
-    })
+  if (typeof manifest.id !== 'string' || !isPluginId(manifest.id)) {
+    throw new PluginError('invalid_argument', 'manifest.id must look like "author.tool" in lowercase', {field: 'id'})
   }
   if (typeof manifest.version !== 'string' || manifest.version.length === 0) {
     throw new PluginError('invalid_argument', 'manifest.version must be a non-empty string', {field: 'version'})
