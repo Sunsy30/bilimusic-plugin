@@ -61,6 +61,9 @@ function validateManifest(value: unknown): PluginManifest {
       throw new PluginError('invalid_argument', 'manifest.entry must stay inside the package', {field: 'entry'})
     }
   }
+  if (manifest.permissions !== undefined && !Array.isArray(manifest.permissions)) {
+    throw new PluginError('invalid_argument', 'manifest.permissions must be an array', {field: 'permissions'})
+  }
   validatePermissionRequests(manifest.permissions ?? [])
   return manifest as PluginManifest
 }

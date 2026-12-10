@@ -348,6 +348,10 @@ describe('plugin fixtures', () => {
     expect((await rejectionFixture(manifest({platforms: []}))).code).toBe('invalid_argument')
   })
 
+  it('rejects a non-array permissions field', async () => {
+    expect((await rejectionFixture(manifest({permissions: {name: 'player.read'}}))).code).toBe('invalid_argument')
+  })
+
   it('rejects non-object tool entries', async () => {
     const directory = await fixture({'manifest.json': manifest(), 'tools.json': [null]})
     await expect(loadPluginFixture(directory)).rejects.toMatchObject({code: 'invalid_argument'})
