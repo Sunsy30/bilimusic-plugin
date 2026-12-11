@@ -25,10 +25,18 @@ MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插�
 }
 ```
 
-然后执行 `pnpm install` 或 `npm install`。它依赖的 `bmfts` 仍按普通依赖解析：已发布到
-npm 时会自动安装；如果 `bmfts` 也只有 Release，就把它同样写成对应版本的 tarball 地址，
-和 `bmfts-minisearch` 一起放在 `dependencies` 里。示例中的版本与下载地址在发布时替换为
-当次 tag。
+然后执行 `pnpm install` 或 `npm install`。它依赖的 `bmfts` 按普通依赖解析：`bmfts` 已发布
+到 npm 时会自动安装；如果 `bmfts` 也只有 Release tarball，npm 可以把两个 URL 都写进顶层
+`dependencies`，由 npm 复用同一个版本。pnpm 12 需要把 `overrides` 写在 `pnpm-workspace.yaml`
+（`package.json` 里的 `pnpm` 字段不再读取），并允许 URL 子依赖：
+
+```yaml
+blockExoticSubdeps: false
+overrides:
+  bmfts: https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v<版本>/bmfts-<版本>.tgz
+```
+
+示例中的版本与下载地址在发布时替换为当次 tag。
 
 ## 当前范围
 

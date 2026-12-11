@@ -189,8 +189,22 @@ tag 渲染 README，打包后在 `finally` 里恢复仓库文件，因此 npm �
 - 带 `bin` 的包（`create-bmplugin`、`vite-bmplugin`）安装后直接 `pnpm exec <bin>`。
 
 安装时运行时依赖仍从 npm registry 解析，所以依赖包必须先发布：`bmfts-minisearch` 需要
-`bmfts`，`create-bmplugin` 生成的模板需要 `@bilimusic/vite-bmplugin` 与宿主工具链。如果
-被依赖的包也只有 Release，就把它同样写成对应版本的 tarball URL，一起放进 `dependencies`。
+`bmfts`，`create-bmplugin` 生成的模板需要 `@bilimusic/vite-bmplugin` 与宿主工具链。
+
+被依赖的包也只有 Release 时，两个包管理器的处理不同：
+
+- npm：把两个 tarball URL 都写进顶层 `dependencies`，npm 会复用顶层版本满足传递依赖的
+  范围。
+- pnpm 12：`pnpm.overrides` 不再从 `package.json` 读取，要写在 `pnpm-workspace.yaml`，
+  并设置 `blockExoticSubdeps: false` 才允许 URL 子依赖：
+
+```yaml
+blockExoticSubdeps: false
+overrides:
+  bmfts: https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v0.3.0/bmfts-0.3.0.tgz
+```
+
+如果按发布顺序先发布 `bmfts`，直接用上面的简单写法即可，不需要 override。
 
 安装时运行时依赖仍从 npm registry 解析，所以依赖包必须先发布：`bmfts-minisearch` 需要
 `bmfts`，`create-bmplugin` 生成的模板需要 `@bilimusic/vite-bmplugin` 与宿主工具链。
