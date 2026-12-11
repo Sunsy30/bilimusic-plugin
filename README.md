@@ -4,14 +4,46 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、实用插件源�
 
 ## 状态
 
-工作区、工具链、本地门禁与 CI 已就位。`@bilimusic/vite-bmplugin` 与 `create-bmplugin`
-已加入仓库，均为 0.1.0 且尚未发布到 npm；发布 workflow、tag 约定与首次发布步骤见
-[版本与发布](docs/releasing.md)，发布前需要先完成包名注册与 npm Trusted Publisher 配置。
+工作区、工具链、本地门禁与 CI 已就位。`bmfts`、`bmfts-minisearch`、`@bilimusic/vite-bmplugin`
+与 `create-bmplugin` 的发布 workflow、tag 约定与首次发布步骤见
+[版本与发布](docs/releasing.md)；npm 上的 Trusted Publisher 需要在包首次发布之后配置。
 
 ## 环境
 
-- Node.js 24（`>=24 <25`）
+- Node.js 22.18 或更高（`>=22.18`；CI 使用 22.x 与 24）
 - pnpm 12.26.0（通过 `corepack` 或 `npm i -g pnpm@12.26.0`）
+
+## 安装
+
+包发布到 npm 后，在 `package.json` 里像普通依赖一样写版本：
+
+```json
+{
+  "dependencies": {
+    "bmfts": "^0.3.0",
+    "bmfts-minisearch": "^0.5.0"
+  },
+  "devDependencies": {
+    "@bilimusic/vite-bmplugin": "^0.1.0"
+  }
+}
+```
+
+npm 上还没有的版本，可以把 [Releases](https://github.com/Sunsy30/bilimusic-plugin/releases)
+里对应 tarball 的 URL 直接写成依赖地址，npm 与 pnpm 都支持：
+
+```json
+{
+  "devDependencies": {
+    "@bilimusic/vite-bmplugin": "https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v<版本>/bilimusic-vite-bmplugin-<版本>.tgz"
+  }
+}
+```
+
+脚手架用 `pnpm create bmplugin` 或 `npx create-bmplugin`；只发 Release 的版本可以写成
+`devDependencies` 后执行 `pnpm exec create-bmplugin`。`publish_npm=false` 的提前体验版本
+只以 URL 依赖的方式发布；URL 固定在那个 tarball 上，升级时改地址。各包 README 的安装
+示例会在发布时替换成当次版本号与下载地址。
 
 ## 常用命令
 

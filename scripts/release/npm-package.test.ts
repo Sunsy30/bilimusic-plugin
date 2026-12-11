@@ -4,6 +4,8 @@ import {
   isSemver,
   parseReleaseTag,
   releaseTagName,
+  renderReadme,
+  repositorySlug,
   tarballName,
   unscopedName,
   verifyReleaseTag,
@@ -82,5 +84,45 @@ describe('publish metadata', () => {
   it('names the tarball like npm pack does for scoped packages', () => {
     expect(tarballName('@bilimusic/vite-bmplugin', '0.1.0')).toBe('bilimusic-vite-bmplugin-0.1.0.tgz')
     expect(tarballName('bmfts', '0.3.0')).toBe('bmfts-0.3.0.tgz')
+  })
+})
+
+describe('readme rendering', () => {
+  const values = {
+    name: 'bmfts',
+    version: '0.3.0',
+    tag: 'bmfts-v0.3.0',
+    tarball: 'bmfts-0.3.0.tgz',
+    repository: 'Sunsy30/bilimusic-plugin'
+  }
+
+  it('fills install placeholders with the release version and URL', () => {
+    const readme = [
+      'pnpm add bmfts@{{version}}',
+      'pm install {{release-url}}',
+      '{{package}} {{tag}} {{tarball}} {{repository}}'
+    ].join('\n')
+    expect(renderReadme(readme, values)).toBe(
+      [
+        'pnpm add bmfts@0.3.0',
+        'pm install https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v0.3.0/bmfts-0.3.0.tgz',
+        'bmfts bmfts-v0.3.0 bmfts-0.3.0.tgz Sunsy30/bilimusic-plugin'
+      ].join('\n')
+    )
+  })
+
+  it('leaves unknown placeholders untouched so typos stay visible', () => {
+    expect(renderReadme('{{version}} {{unknown}}', values)).toBe('0.3.0 {{unknown}}')
+  })
+
+  it('reads the repository slug from repository.url', () => {
+    expect(repositorySlug({repository: {url: 'git+https://github.com/Sunsy30/bilimusic-plugin.git'}})).toBe(
+      'Sunsy30/bilimusic-plugin'
+    )
+    expect(repositorySlug({repository: {url: 'https://github.com/Sunsy30/bilimusic-plugin.git'}})).toBe(
+      'Sunsy30/bilimusic-plugin'
+    )
+    expect(repositorySlug({repository: {url: 'https://example.com/fork.git'}})).toBeUndefined()
+    expect(repositorySlug({})).toBeUndefined()
   })
 })

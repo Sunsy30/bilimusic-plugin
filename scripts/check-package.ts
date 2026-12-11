@@ -46,6 +46,9 @@ const EXPECTED_LICENSE = 'MIT'
 const TEST_DIRECTORY = /(^|\/)(tests?|__tests__)\//u
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/u
 const NON_PUBLISHED_DIRECTORY = /^(fixtures|bench|scripts)\//u
+/** A real version in a Release download URL means a rendered README was committed. */
+const RELEASE_DOWNLOAD = '/releases/download/'
+const RELEASE_VERSION = /-v\d+\.\d+\.\d+/u
 
 function readJson<T>(file: string): T {
   return JSON.parse(readFileSync(file, 'utf8')) as T
@@ -72,6 +75,33 @@ export function validateFiles(files: readonly string[]): string[] {
     if (TEST_DIRECTORY.test(path) || TEST_FILE.test(path)) problems.push(`tarball contains a test file: ${path}`)
     if (NON_PUBLISHED_DIRECTORY.test(path)) problems.push(`tarball contains a non-published directory: ${path}`)
   }
+  return problems
+}
+
+/**
+ * Flags Release URLs that were rendered into the repository README instead of
+ * left as placeholders. A published tag is `<prefix>-v<semver>`; hand-written
+ * examples use placeholders such as `<版本>` or `{{release-url}}` in the tag.
+ */
+export function validateReadme(readme: string): string[] {
+  const problems: string[] = []
+  const lines = readme.split('\n')
+  lines.forEach((line, index) => {
+    let from = 0
+    for (;;) {
+      const marker = line.indexOf(RELEASE_DOWNLOAD, from)
+      if (marker < 0) break
+      const tagStart = marker + RELEASE_DOWNLOAD.length
+      const tagEnd = line.indexOf('/', tagStart)
+      const tag = tagEnd < 0 ? line.slice(tagStart) : line.slice(tagStart, tagEnd)
+      if (RELEASE_VERSION.test(tag)) {
+        problems.push(
+          `README.md line ${String(index + 1)} contains a rendered Release URL: ${line.slice(marker, tagEnd + 1)}`
+        )
+      }
+      from = tagEnd < 0 ? line.length : tagEnd
+    }
+  })
   return problems
 }
 
@@ -168,11 +198,13 @@ function checkPackage(entry: PublicPackage, rootPackage: RootPackageJson): Packa
       run('pnpm', ['--filter', name, 'run', 'build'], process.cwd())
     }
     const files = pack(entry.packageDirectory)
+    const readmePath = join(entry.packageDirectory, 'README.md')
     return {
       name,
       files: files.length,
       problems: [
         ...validateMetadata(entry.packageJson, rootPackage, entry.packageDirectory, `packages/${entry.directory}`),
+        ...(existsSync(readmePath) ? validateReadme(readFileSync(readmePath, 'utf8')) : []),
         ...validateFiles(files)
       ]
     }

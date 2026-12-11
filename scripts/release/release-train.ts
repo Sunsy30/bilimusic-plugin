@@ -2,7 +2,7 @@
 // Releases every package whose package.json version is not on npm yet, one
 // package at a time, in dependency order. The aggregate `release-v*` workflow
 // calls this script: it creates the per-package tag, dispatches that package's
-// own workflow with publish=true, and waits for it to finish before moving on.
+// own workflow with publish_npm=true, and waits for it to finish before moving on.
 import {existsSync, readFileSync, readdirSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {spawnSync} from 'node:child_process'
@@ -201,7 +201,7 @@ function release(repository: string, sha: string, pending: readonly ReleaseCandi
     console.log(`▸ ${candidate.name}@${candidate.version} (${candidate.workflow}, tag ${candidate.tag})`)
     ensureTag(repository, candidate.tag, sha)
     const startedAt = Date.now()
-    gh(['workflow', 'run', candidate.workflow, '--repo', repository, '--ref', candidate.tag, '-f', 'publish=true'])
+    gh(['workflow', 'run', candidate.workflow, '--repo', repository, '--ref', candidate.tag, '-f', 'publish_npm=true'])
     const runId = waitForRun(repository, candidate.workflow, sha, startedAt)
     console.log(`  waiting for run ${runId}`)
     gh(['run', 'watch', String(runId), '--repo', repository, '--exit-status'], true)

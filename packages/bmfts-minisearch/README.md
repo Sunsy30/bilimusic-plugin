@@ -3,6 +3,41 @@
 BiliMusic 全文检索契约（[`bmfts`](https://www.npmjs.com/package/bmfts)）的
 MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插件打包器打进自己的代码。
 
+## 安装
+
+在 `package.json` 里像普通依赖一样写版本：
+
+```json
+{
+  "dependencies": {
+    "bmfts-minisearch": "^{{version}}"
+  }
+}
+```
+
+本次 GitHub Release 的 tarball 也可以直接作为依赖地址，npm 与 pnpm 都支持：
+
+```json
+{
+  "dependencies": {
+    "bmfts-minisearch": "{{release-url}}"
+  }
+}
+```
+
+然后执行 `pnpm install` 或 `npm install`。它依赖的 `bmfts` 按普通依赖解析：`bmfts` 已发布
+到 npm 时会自动安装；如果 `bmfts` 也只有 Release tarball，npm 可以把两个 URL 都写进顶层
+`dependencies`，由 npm 复用同一个版本。pnpm 12 需要把 `overrides` 写在 `pnpm-workspace.yaml`
+（`package.json` 里的 `pnpm` 字段不再读取），并允许 URL 子依赖：
+
+```yaml
+blockExoticSubdeps: false
+overrides:
+  bmfts: https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v<版本>/bmfts-<版本>.tgz
+```
+
+示例中的版本与下载地址在发布时替换为当次 tag。
+
 ## 当前范围
 
 FTS-04 / FTS-05 提供最小闭环：

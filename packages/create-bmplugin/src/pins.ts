@@ -4,7 +4,7 @@
  * Update both the constant and the test fixture source together.
  */
 export const TOOLCHAIN_PINS = {
-  node: '>=24 <25',
+  node: '>=22.18',
   packageManager: 'pnpm@12.26.0',
   sdk: '1.1.0',
   tools: '1.1.1',

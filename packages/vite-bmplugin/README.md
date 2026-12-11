@@ -3,7 +3,30 @@
 BiliMusic 的 Vite 适配器：把插件的入口、视图、命令与资源构建成一个可执行的
 `.bmplugin` 包，并在构建期校验 manifest、贡献与 slot。
 
-0.1.0 尚未发布到 npm；发布前请在仓库内使用。
+## 安装
+
+在 `package.json` 里像普通开发依赖一样写版本：
+
+```json
+{
+  "devDependencies": {
+    "@bilimusic/vite-bmplugin": "^{{version}}"
+  }
+}
+```
+
+本次 GitHub Release 的 tarball 也可以直接作为依赖地址，npm 与 pnpm 都支持：
+
+```json
+{
+  "devDependencies": {
+    "@bilimusic/vite-bmplugin": "{{release-url}}"
+  }
+}
+```
+
+然后执行 `pnpm install` 或 `npm install`。peer 依赖 `vite` 仍需按插件项目自己的版本安装。
+示例中的版本与下载地址在发布时替换为当次 tag。
 
 ## 使用
 

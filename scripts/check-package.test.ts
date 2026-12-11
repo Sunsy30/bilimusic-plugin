@@ -2,7 +2,7 @@ import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, describe, expect, it} from 'vitest'
-import {publicPackages, validateFiles, validateMetadata} from './check-package.js'
+import {publicPackages, validateFiles, validateMetadata, validateReadme} from './check-package.js'
 
 interface PackageJson {
   name?: string
@@ -15,14 +15,14 @@ interface PackageJson {
 const roots: string[] = []
 const rootPackage: PackageJson = {
   repository: {url: 'git+https://github.com/SunSy/bilimusic-plugin.git'},
-  engines: {node: '>=24 <25'}
+  engines: {node: '>=22.18'}
 }
 
 function packageJson(overrides: Partial<PackageJson> = {}): PackageJson {
   return {
     name: 'example',
     license: 'MIT',
-    engines: {node: '>=24 <25'},
+    engines: {node: '>=22.18'},
     repository: {url: 'git+https://github.com/SunSy/bilimusic-plugin.git', directory: 'packages/example'},
     bin: {example: './bin.js'},
     ...overrides
@@ -87,6 +87,26 @@ describe('non-published directories', () => {
   })
 })
 
+describe('package README placeholders', () => {
+  it('accepts placeholder URLs and version examples', () => {
+    expect(validateReadme('"bmfts": "{{release-url}}"\n"bmfts": "^{{version}}"')).toEqual([])
+  })
+
+  it('accepts angle-bracket versions in hand-written examples', () => {
+    expect(
+      validateReadme('https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v<版本>/bmfts-<版本>.tgz')
+    ).toEqual([])
+  })
+
+  it('rejects a rendered Release URL that was committed by mistake', () => {
+    const readme =
+      'ok\n"bmfts": "https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v0.3.1/bmfts-0.3.1.tgz"'
+    expect(validateReadme(readme)).toEqual([
+      'README.md line 2 contains a rendered Release URL: /releases/download/bmfts-v0.3.1/'
+    ])
+  })
+})
+
 describe('public package discovery', () => {
   it('keeps packages without a name so the checker can report them', async () => {
     const root = await mkdtemp(join(tmpdir(), 'check-package-root-'))
@@ -120,7 +140,7 @@ describe('package metadata', () => {
     )
     expect(problems).toEqual([
       'license is Apache-2.0; expected MIT',
-      'engines.node is >=20; expected >=24 <25',
+      'engines.node is >=20; expected >=22.18',
       'repository.url does not point at this monorepo',
       'repository.directory is elsewhere; expected packages/example'
     ])
