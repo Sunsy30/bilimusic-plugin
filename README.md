@@ -5,8 +5,8 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、实用插件源�
 ## 状态
 
 工作区、工具链、本地门禁与 CI 已就位。`@bilimusic/vite-bmplugin` 与 `create-bmplugin`
-已加入仓库，均为 0.1.0 且尚未发布到 npm；发布前需要先完成包名注册与 npm Trusted
-Publisher 配置。
+已加入仓库，均为 0.1.0 且尚未发布到 npm；发布 workflow、tag 约定与首次发布步骤见
+[版本与发布](docs/releasing.md)，发布前需要先完成包名注册与 npm Trusted Publisher 配置。
 
 ## 环境
 
