@@ -91,10 +91,9 @@ function packageAuthor(value: unknown): string | undefined {
   return undefined
 }
 
-async function resolveAuthorName(projectDir: string, packageJson: Record<string, unknown>, authorId: string) {
+function resolveAuthorName(packageJson: Record<string, unknown>, authorId: string) {
   const configured = packageAuthor(packageJson.author)
-  const fromGit = configured === undefined ? await gitOutput(projectDir, ['config', 'user.name']) : undefined
-  return expectString(configured ?? fromGit ?? authorId, 'marketplace author name', 120)
+  return expectString(configured ?? authorId, 'marketplace author name', 120)
 }
 
 function assertRepo(value: string, label: string): string {
@@ -195,8 +194,7 @@ export async function publishProject(options: PublishProjectOptions): Promise<Pu
   assertArchiveIdentity(archive, config, packageJson)
   const marketplace = await validateMarketplaceAssets(projectDir, archive.manifest.id)
   const settings = await resolvePublishSettings(config.publish, projectDir, archive.manifest, options)
-  const authorName = await resolveAuthorName(
-    projectDir,
+  const authorName = resolveAuthorName(
     expectRecord(packageJson, 'package.json'),
     archive.manifest.id.split('.')[0] as string
   )
