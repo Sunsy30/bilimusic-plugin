@@ -8,10 +8,14 @@ on:
     tags: ['create-bmplugin-v*']
   workflow_dispatch:
     inputs:
-      publish:
-        description: Publish the packed tarball after the npm-release approval
+      publish_npm:
+        description: Publish the packed tarball to npm after the npm-release approval
         type: boolean
-        default: false
+        default: true
+      version:
+        description: Version to release when running on main (must match package.json)
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -23,6 +27,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       tarball: ${{ steps.pack.outputs.tarball }}
+      tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -35,11 +40,28 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Resolve the release tag
+        id: release
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            if [[ -z "$VERSION_INPUT" ]]; then
+              echo "::error::version is required when releasing from main"
+              exit 1
+            fi
+            echo "tag=create-bmplugin-v$VERSION_INPUT" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::releases run on main or a create-bmplugin-v* tag"
+            exit 1
+          fi
       - name: Verify release tag
-        if: startsWith(github.ref, 'refs/tags/')
         run: >-
           node scripts/release/npm-package.ts verify --package 'create-bmplugin'
-          --tag "${{ github.ref_name }}" --repository "${{ github.repository }}"
+          --tag "${{ steps.release.outputs.tag }}" --repository "${{ github.repository }}"
       - name: Verify the tag is on main
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -48,7 +70,9 @@ jobs:
       - run: pnpm ci:full
       - name: Pack the npm tarball
         id: pack
-        run: node scripts/release/npm-package.ts pack --package 'create-bmplugin' --out-dir .release
+        run: >-
+          node scripts/release/npm-package.ts pack --package 'create-bmplugin'
+          --out-dir .release
       - uses: actions/upload-artifact@v4
         with:
           name: npm-tarball-create-bmplugin
@@ -56,7 +80,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: pack
-    if: "startsWith(github.ref, 'refs/tags/') && (github.event_name == 'push' || inputs.publish)"
+    if: "startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'"
     environment: npm-release
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -71,22 +95,26 @@ jobs:
       - name: Verify release tag
         run: >-
           node scripts/release/npm-package.ts verify --package 'create-bmplugin'
-          --tag "${{ github.ref_name }}" --repository "${{ github.repository }}"
+          --tag "${{ needs.pack.outputs.tag }}" --repository "${{ github.repository }}"
       - uses: actions/download-artifact@v4
         with:
           name: npm-tarball-create-bmplugin
           path: .release
-      - name: Publish the packed tarball
+      - name: Publish the packed tarball to npm
+        if: "github.event_name == 'push' || inputs.publish_npm"
         run: >-
           node scripts/release/npm-package.ts publish --package 'create-bmplugin'
           --tarball "${{ needs.pack.outputs.tarball }}" --skip-existing
-      - name: Attach the tarball to the GitHub Release
+      - name: Create or update the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.pack.outputs.tag }}
         run: |
           tarball="${{ needs.pack.outputs.tarball }}"
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$tarball" --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$tarball" --clobber
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            gh release create "$TAG" "$tarball" --verify-tag --generate-notes
           else
-            gh release create "$GITHUB_REF_NAME" "$tarball" --verify-tag --generate-notes
+            gh release create "$TAG" "$tarball" --target "$GITHUB_SHA" --generate-notes
           fi

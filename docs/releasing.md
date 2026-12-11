@@ -31,8 +31,10 @@
 - tag 必须指向 `main` 上包含该版本 `package.json` 的提交。workflow 会校验 tag 与版本、
   `repository.url`，并拒绝不在 `main` 历史里的 tag。
 - `@bilimusic/plugin-testkit` 保持 `private: true`，只在本工作区使用，不参与发布。
-- `workflow_dispatch` 默认只运行检查和打包，把 tarball 上传为 artifact；把 `publish`
-  设为 true 并通过 `npm-release` 审批后才会发布（聚合发布 workflow 这样调用）。
+- `workflow_dispatch` 有两个输入：`publish_npm`（默认 true）决定是否把 tarball 发布到
+  npm；`version` 只用于直接在 `main` 上运行、不从 tag 运行的场合，必须与该包的
+  `package.json` 一致。无论是否发布 npm，最后都会创建或更新同名 GitHub Release 并挂上
+  tarball（聚合发布 workflow 以 `publish_npm=true` 调用）。
 
 ## 发布流程
 
@@ -43,7 +45,7 @@
 4. `publish` job 需要 `npm-release` environment 审批，然后执行
    `npm publish <tarball> --provenance --access public`，并核对 registry 的
    `dist.integrity` 与本地 tarball 一致。
-5. 发布成功后把该 tarball 挂到同名 GitHub Release，供直接下载安装。
+5. 无论 npm publish 是否执行，最后都把该 tarball 挂到同名 GitHub Release，供直接下载安装。
 
 同一版本已经以相同字节发布时，workflow 会跳过 npm publish（用于首次发布后补建
 Release 或失败重跑）；字节不同则直接失败，不会覆盖已发布版本。
@@ -64,7 +66,7 @@ git push origin release-v2026-12-11
    npm；
 3. 只对版本号有变更（npm 上还没有该版本）的包，按 bmfts → bmfts-minisearch → vite-bmplugin
    → create-bmplugin 的顺序，在同一个提交上创建 `<包名>-v<版本>` tag，并用
-   `workflow_dispatch` 调用该包的 workflow（`publish=true`）；
+   `workflow_dispatch` 调用该包的 workflow（`publish_npm=true`）；
 4. 版本号没变的包保持原样，不构建、不发布；
 5. 对需要发布的包，等它的 run 结束（含 `npm-release` 审批），并确认 npm 上出现该版本后，
    再处理下一个；
@@ -75,6 +77,31 @@ git push origin release-v2026-12-11
 
 `GITHUB_TOKEN` 创建的 tag 不会触发 `push` workflow，train 用 `workflow_dispatch` 显式调用，
 不会重复发布；train 本身只负责建 tag、调度和等待，不直接执行 `npm publish`。
+
+## 不发 npm 的发布（提前体验）
+
+需要先给用户体验、但暂时不发布到 npm 时，只产出 GitHub Release：
+
+```sh
+gh workflow run release-bmfts.yml --repo Sunsy30/bilimusic-plugin --ref main \
+  -f version=0.3.1 -f publish_npm=false
+```
+
+- 在 `main` 上运行时，workflow 用 `version` 拼出 tag（`bmfts-v0.3.1`），创建 Release 时由
+  `GITHUB_TOKEN` 补建该 tag；这类 tag 不会触发 `push` workflow。
+- `version` 必须与 `main` 上该包的 `package.json` 一致，否则 tag 校验直接失败。
+- `publish` job 仍需一次 `npm-release` 审批；`main` 已在 environment 的允许分支里。
+- 用户从 Release 页面下载 tarball 安装，命令见各包 README 的“安装”一节。
+
+之后要正式发到 npm，再对同一个 tag 运行一次：
+
+```sh
+gh workflow run release-bmfts.yml --ref bmfts-v0.3.1 -f publish_npm=true
+```
+
+已有 Release 时只更新资产；`--skip-existing` 保证字节一致时不重复发布。tag push 仍默认发布
+npm（聚合发布也走 `publish_npm=true`），只有显式传 `publish_npm=false` 的 `workflow_dispatch`
+才是纯 Release。
 
 ## 首次发布
 
@@ -138,7 +165,8 @@ pnpm check:package
 
 ## 从 GitHub Release 直接安装
 
-发布成功后 tarball 挂在同名 Release 上，可以绕过 registry 安装同一个包：
+发布成功后 tarball 挂在同名 Release 上，可以绕过 registry 安装同一个包；`publish_npm=false`
+的提前体验版本也只能用这种方式安装：
 
 ```sh
 npm install --save-dev https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.1.0/bilimusic-vite-bmplugin-0.1.0.tgz
