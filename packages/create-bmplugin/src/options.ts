@@ -68,7 +68,7 @@ function resolveTarget(parsed: CliArguments, prompt: ScaffoldPrompt): Promise<st
 }
 
 function resolveSvelteAi(parsed: CliArguments, template: string, prompt: ScaffoldPrompt): Promise<boolean> {
-  if (template !== 'svelte') return Promise.resolve(false)
+  if (template !== 'svelte' && template !== 'monorepo') return Promise.resolve(false)
   if (parsed.svelteAi !== undefined) return Promise.resolve(parsed.svelteAi)
   if (!prompt.interactive) return Promise.resolve(true)
   return prompt.confirm('Include the Svelte AI tooling (MCP server, AGENTS.md, skills and subagent)?', true)

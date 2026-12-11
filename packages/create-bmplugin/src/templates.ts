@@ -14,7 +14,7 @@ export const TEMPLATES: readonly TemplateChoice[] = [
   {name: 'react', description: 'TypeScript backend and a React view'},
   {name: 'vue', description: 'TypeScript backend and a Vue view'},
   {name: 'view-only', description: 'A view with the smallest backend entry'},
-  {name: 'monorepo', description: 'A pnpm workspace with one React example plugin and a shared package'}
+  {name: 'monorepo', description: 'A pnpm workspace with one Svelte example plugin and a shared package'}
 ]
 
 export function isTemplateName(value: string): value is TemplateName {
@@ -648,11 +648,10 @@ function monorepoRootPackageJson(context: TemplateContext): string {
     devDependencies: {
       '@bilimusic/plugin-tools': 'catalog:',
       '@bilimusic/vite-bmplugin': 'catalog:',
-      '@types/react': 'catalog:',
-      '@types/react-dom': 'catalog:',
-      '@vitejs/plugin-react': 'catalog:',
-      react: 'catalog:',
-      'react-dom': 'catalog:',
+      '@sveltejs/vite-plugin-svelte': 'catalog:',
+      '@types/node': 'catalog:',
+      svelte: 'catalog:',
+      'svelte-check': 'catalog:',
       typescript: 'catalog:',
       vite: 'catalog:',
       vitest: 'catalog:'
@@ -670,11 +669,10 @@ catalog:
   '@bilimusic/plugin-sdk': ${TOOLCHAIN_PINS.sdk}
   '@bilimusic/plugin-tools': ${TOOLCHAIN_PINS.tools}
   '@bilimusic/vite-bmplugin': ${TOOLCHAIN_PINS.viteBmplugin}
-  '@types/react': ${FRAMEWORK_PINS.reactTypes}
-  '@types/react-dom': ${FRAMEWORK_PINS.reactDomTypes}
-  '@vitejs/plugin-react': ${FRAMEWORK_PINS.reactPlugin}
-  react: ${FRAMEWORK_PINS.react}
-  react-dom: ${FRAMEWORK_PINS.reactDom}
+  '@sveltejs/vite-plugin-svelte': ${FRAMEWORK_PINS.sveltePlugin}
+  '@types/node': ${TOOLCHAIN_PINS.nodeTypes}
+  svelte: ${FRAMEWORK_PINS.svelte}
+  svelte-check: ${FRAMEWORK_PINS.svelteCheck}
   typescript: ${TOOLCHAIN_PINS.typescript}
   vite: ${TOOLCHAIN_PINS.vite}
   vitest: ${TOOLCHAIN_PINS.vitest}
@@ -693,7 +691,6 @@ function monorepoTsconfigBase(): string {
       skipLibCheck: true,
       verbatimModuleSyntax: true,
       allowImportingTsExtensions: true,
-      jsx: 'react-jsx',
       types: ['vite/client']
     }
   })
@@ -813,12 +810,14 @@ under packages/shared/.
 
 ## Layout
 
-- packages/example - a complete React plugin (${names.example}); discovered by scripts/plugins.mjs.
+- packages/example - a complete Svelte plugin (${names.example}); discovered by scripts/plugins.mjs.
 - packages/shared/utils - a plain workspace package (${names.shared}); it has no
   bmplugin.config.ts, so the workspace scripts ignore it.
 - scripts/plugins.mjs - enumerates packages/* entries that contain bmplugin.config.ts and runs a
   package script in each.
 - vitest.config.mts - includes the tests of every discovered plugin.
+- .mcp.json, AGENTS.md and .claude/ - the official Svelte AI tooling (unless --no-svelte-ai was used);
+  it covers the whole workspace.
 
 ## Commands
 
@@ -852,13 +851,12 @@ function monorepoExamplePackageJson(name: string): string {
       dev: 'vite',
       build: 'vite build --mode production',
       'plugin:build': 'vite build --mode production',
-      typecheck: 'tsc --noEmit',
+      typecheck: 'svelte-check --tsconfig ./tsconfig.json && tsc --noEmit',
       'plugin:publish': 'vite-bmplugin publish'
     },
     dependencies: {
       '@bilimusic/plugin-sdk': 'catalog:',
-      react: 'catalog:',
-      'react-dom': 'catalog:'
+      svelte: 'catalog:'
     }
   })
 }
@@ -867,7 +865,7 @@ function monorepoFiles(context: TemplateContext): TemplateFiles {
   const names = monorepoPackageNames(context)
   const files = new Map<string, FileContent>()
   const example = 'packages/example'
-  const framework = frameworkFor('react')
+  const framework = frameworkFor('svelte')
   files.set('package.json', monorepoRootPackageJson(context))
   files.set('pnpm-workspace.yaml', monorepoWorkspaceYaml())
   files.set('tsconfig.base.json', monorepoTsconfigBase())
@@ -884,8 +882,8 @@ function monorepoFiles(context: TemplateContext): TemplateFiles {
       include: ['src', 'tests', 'vite.config.ts', 'bmplugin.config.ts']
     })
   )
-  files.set(`${example}/vite.config.ts`, viteConfig('react'))
-  files.set(`${example}/bmplugin.config.ts`, bmpluginConfig('react', context))
+  files.set(`${example}/vite.config.ts`, viteConfig('svelte'))
+  files.set(`${example}/bmplugin.config.ts`, bmpluginConfig('svelte', context))
   files.set(
     `${example}/e2e.config.ts`,
     `// Shared E2E environment placeholder. The createTestbed()/e2eEnvironment API is not
@@ -903,7 +901,7 @@ export default {
 import '@bilimusic/vite-bmplugin/client'
 `
   )
-  files.set(`${example}/src/main.ts`, mainEntry('react', context))
+  files.set(`${example}/src/main.ts`, mainEntry('svelte', context))
   files.set(
     `${example}/src/views/home/view.config.ts`,
     `export default {
@@ -931,8 +929,14 @@ import '@bilimusic/vite-bmplugin/client'
   for (const [name, content] of Object.entries(framework.viewFiles)) {
     files.set(`${example}/src/views/home/${name}`, content)
   }
-  for (const [name, content] of Object.entries(exampleFiles('react', context))) {
+  for (const [name, content] of Object.entries(framework.extraFiles)) {
     files.set(`${example}/${name}`, content)
+  }
+  for (const [name, content] of Object.entries(exampleFiles('svelte', context))) {
+    files.set(`${example}/${name}`, content)
+  }
+  if (context.svelteAi) {
+    for (const [name, content] of Object.entries(SVELTE_AI_FILES)) files.set(name, content)
   }
   files.set(`${example}/tests/manifest.test.ts`, manifestTest())
   files.set(`${example}/assets/.gitkeep`, '')
