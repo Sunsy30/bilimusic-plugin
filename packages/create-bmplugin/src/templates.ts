@@ -683,7 +683,6 @@ function monorepoTsconfigBase(): string {
   return jsonFile({
     compilerOptions: {
       target: 'ES2023',
-      lib: ['ES2023', 'DOM', 'DOM.Iterable'],
       module: 'ESNext',
       moduleResolution: 'Bundler',
       strict: true,
@@ -691,9 +690,57 @@ function monorepoTsconfigBase(): string {
       skipLibCheck: true,
       verbatimModuleSyntax: true,
       allowImportingTsExtensions: true,
-      types: ['vite/client']
+      composite: true
     }
   })
+}
+
+/** Per-package solution and projects; the example package owns a QuickJS backend and a WebView view. */
+function monorepoExampleTsconfigs(): Record<string, string> {
+  const extendsBase = '../../tsconfig.base.json'
+  return {
+    'tsconfig.json': jsonFile({
+      files: [],
+      references: [{path: './tsconfig.backend.json'}, {path: './tsconfig.views.json'}, {path: './tsconfig.node.json'}]
+    }),
+    'tsconfig.backend.json': jsonFile({
+      extends: extendsBase,
+      compilerOptions: {
+        lib: ['ES2023'],
+        types: ['vite/client'],
+        tsBuildInfoFile: './node_modules/.tmp/tsconfig.backend.tsbuildinfo'
+      },
+      include: ['src/**/*.ts', 'src/**/*.mts'],
+      exclude: ['src/views/**']
+    }),
+    'tsconfig.views.json': jsonFile({
+      extends: extendsBase,
+      compilerOptions: {
+        lib: ['ES2023', 'DOM', 'DOM.Iterable'],
+        types: ['vite/client', 'svelte'],
+        tsBuildInfoFile: './node_modules/.tmp/tsconfig.views.tsbuildinfo'
+      },
+      include: ['src/views/**/*.ts', 'src/views/**/*.svelte']
+    }),
+    'tsconfig.node.json': jsonFile({
+      extends: extendsBase,
+      compilerOptions: {
+        lib: ['ES2023'],
+        types: ['node', 'vite/client'],
+        tsBuildInfoFile: './node_modules/.tmp/tsconfig.node.tsbuildinfo'
+      },
+      include: [
+        'src/**/*.ts',
+        'src/**/*.mts',
+        'tests/**/*.ts',
+        'vite.config.ts',
+        'vitest.config.ts',
+        'e2e.config.ts',
+        'bmplugin.config.ts'
+      ],
+      exclude: ['src/views/**']
+    })
+  }
 }
 
 function monorepoVitestConfig(): string {
@@ -828,6 +875,16 @@ under packages/shared/.
 - pnpm test - run every plugin's Vitest suite
 - pnpm --filter ${names.example} run plugin:publish - publish one plugin
 
+## Type checking
+
+Every plugin package has a solution tsconfig plus backend, views and node projects, the same
+layout as the single-plugin templates. The root tsconfig.base.json only holds shared compiler
+options; packages/shared/* keeps ES2023 only and cannot use DOM or Node globals.
+
+pnpm run typecheck forwards to every plugin package. The example runs
+svelte-check --tsconfig ./tsconfig.views.json first, then tsc -b for its backend and node
+projects.
+
 ## Add a plugin
 
 Create packages/<name>/ with bmplugin.config.ts and package scripts such as build, typecheck and
@@ -851,7 +908,7 @@ function monorepoExamplePackageJson(name: string): string {
       dev: 'vite',
       build: 'vite build --mode production',
       'plugin:build': 'vite build --mode production',
-      typecheck: 'svelte-check --tsconfig ./tsconfig.json && tsc --noEmit',
+      typecheck: 'svelte-check --tsconfig ./tsconfig.views.json && tsc -b tsconfig.backend.json tsconfig.node.json',
       'plugin:publish': 'vite-bmplugin publish'
     },
     dependencies: {
@@ -875,13 +932,9 @@ function monorepoFiles(context: TemplateContext): TemplateFiles {
   files.set('README.md', monorepoReadme(context, names))
 
   files.set(`${example}/package.json`, monorepoExamplePackageJson(names.example))
-  files.set(
-    `${example}/tsconfig.json`,
-    jsonFile({
-      extends: '../../tsconfig.base.json',
-      include: ['src', 'tests', 'vite.config.ts', 'bmplugin.config.ts']
-    })
-  )
+  for (const [name, content] of Object.entries(monorepoExampleTsconfigs())) {
+    files.set(`${example}/${name}`, content)
+  }
   files.set(`${example}/vite.config.ts`, viteConfig('svelte'))
   files.set(`${example}/bmplugin.config.ts`, bmpluginConfig('svelte', context))
   files.set(
@@ -953,7 +1006,14 @@ import '@bilimusic/vite-bmplugin/client'
       exports: {'.': './src/index.ts'}
     })
   )
-  files.set('packages/shared/utils/tsconfig.json', jsonFile({extends: '../../tsconfig.base.json', include: ['src']}))
+  files.set(
+    'packages/shared/utils/tsconfig.json',
+    jsonFile({
+      extends: '../../tsconfig.base.json',
+      compilerOptions: {lib: ['ES2023'], types: []},
+      include: ['src']
+    })
+  )
   files.set(
     'packages/shared/utils/src/index.ts',
     `export function label(name: string): string {
