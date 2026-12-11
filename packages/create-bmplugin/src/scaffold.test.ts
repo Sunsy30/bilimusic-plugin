@@ -147,6 +147,10 @@ describe('scaffold generation', () => {
       expect.arrayContaining([
         'package.json',
         'tsconfig.json',
+        'tsconfig.base.json',
+        'tsconfig.backend.json',
+        'tsconfig.views.json',
+        'tsconfig.node.json',
         'vitest.config.ts',
         '.gitignore',
         'README.md',
@@ -199,7 +203,7 @@ describe('scaffold generation', () => {
     const react = await scaffold('react')
     expect(react.files).toContain('src/views/home/main.tsx')
     expect(react.files).toContain('src/views/home/App.tsx')
-    expect(await readFile(join(react.directory, 'tsconfig.json'), 'utf8')).toContain('"jsx": "react-jsx"')
+    expect(await readFile(join(react.directory, 'tsconfig.views.json'), 'utf8')).toContain('"jsx": "react-jsx"')
 
     const vue = await scaffold('vue')
     expect(vue.files).toContain('src/views/home/App.vue')
@@ -297,12 +301,13 @@ describe('scaffold generation', () => {
       'plugin:build': 'vite build --mode production',
       test: 'vitest run',
       'plugin:test': 'vitest run',
-      typecheck: 'tsc --noEmit',
+      typecheck: 'tsc -b',
       'plugin:publish': 'vite-bmplugin publish'
     })
     expect(packageJson.dependencies).toMatchObject({'@bilimusic/plugin-sdk': TOOLCHAIN_PINS.sdk})
     expect(packageJson.devDependencies).toMatchObject({
       '@bilimusic/plugin-tools': TOOLCHAIN_PINS.tools,
+      '@types/node': TOOLCHAIN_PINS.nodeTypes,
       '@bilimusic/vite-bmplugin': TOOLCHAIN_PINS.viteBmplugin,
       typescript: TOOLCHAIN_PINS.typescript,
       vite: TOOLCHAIN_PINS.vite,

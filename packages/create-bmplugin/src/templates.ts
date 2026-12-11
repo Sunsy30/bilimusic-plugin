@@ -83,7 +83,7 @@ if (container !== null) {
 }
 `
       },
-      typecheck: 'tsc --noEmit',
+      typecheck: 'tsc -b',
       extraFiles: {}
     }
   }
@@ -116,7 +116,7 @@ const title = 'Home'
 </template>
 `
       },
-      typecheck: 'vue-tsc --noEmit',
+      typecheck: 'vue-tsc --noEmit -p tsconfig.views.json && tsc -b tsconfig.backend.json tsconfig.node.json',
       extraFiles: {}
     }
   }
@@ -141,7 +141,7 @@ const title = 'Home'
 </main>
 `
       },
-      typecheck: 'svelte-check --tsconfig ./tsconfig.json',
+      typecheck: 'svelte-check --tsconfig ./tsconfig.views.json && tsc -b tsconfig.backend.json tsconfig.node.json',
       extraFiles: {
         'svelte.config.js': `import {vitePreprocess} from '@sveltejs/vite-plugin-svelte'
 
@@ -165,7 +165,7 @@ if (container !== null) {
 }
 `
     },
-    typecheck: 'tsc --noEmit',
+    typecheck: 'tsc -b',
     extraFiles: {}
   }
 }
@@ -196,6 +196,7 @@ function packageJson(template: TemplateName, context: TemplateContext): string {
   }
   const devDependencies: Record<string, string> = {
     '@bilimusic/plugin-tools': TOOLCHAIN_PINS.tools,
+    '@types/node': TOOLCHAIN_PINS.nodeTypes,
     '@bilimusic/vite-bmplugin': TOOLCHAIN_PINS.viteBmplugin,
     ...framework.devDependencies,
     typescript: TOOLCHAIN_PINS.typescript,
@@ -216,24 +217,66 @@ function packageJson(template: TemplateName, context: TemplateContext): string {
   return jsonFile(manifest)
 }
 
-function tsconfig(template: TemplateName): string {
-  const compilerOptions: Record<string, unknown> = {
+/** Splits the generated project by runtime: QuickJS backend, WebView views and Node tooling. */
+function tsconfigFiles(template: TemplateName): Record<string, string> {
+  const base = {
     target: 'ES2023',
-    lib: ['ES2023', 'DOM', 'DOM.Iterable'],
     module: 'ESNext',
     moduleResolution: 'Bundler',
     strict: true,
-    noEmit: true,
     skipLibCheck: true,
     verbatimModuleSyntax: true,
     allowImportingTsExtensions: true,
-    types: template === 'svelte' ? ['vite/client', 'svelte'] : ['vite/client']
+    noEmit: true,
+    composite: true
   }
-  if (template === 'react') compilerOptions.jsx = 'react-jsx'
-  return jsonFile({
-    compilerOptions,
-    include: ['src', 'tests', 'vite.config.ts', 'vitest.config.ts', 'e2e.config.ts', 'bmplugin.config.ts']
-  })
+  const backend = {
+    lib: ['ES2023'],
+    types: ['vite/client'],
+    tsBuildInfoFile: './node_modules/.tmp/tsconfig.backend.tsbuildinfo'
+  }
+  const views: Record<string, unknown> = {
+    lib: ['ES2023', 'DOM', 'DOM.Iterable'],
+    types: template === 'svelte' ? ['vite/client', 'svelte'] : ['vite/client'],
+    tsBuildInfoFile: './node_modules/.tmp/tsconfig.views.tsbuildinfo'
+  }
+  if (template === 'react') views.jsx = 'react-jsx'
+  return {
+    'tsconfig.json': jsonFile({
+      files: [],
+      references: [{path: './tsconfig.backend.json'}, {path: './tsconfig.views.json'}, {path: './tsconfig.node.json'}]
+    }),
+    'tsconfig.base.json': jsonFile({compilerOptions: base}),
+    'tsconfig.backend.json': jsonFile({
+      extends: './tsconfig.base.json',
+      compilerOptions: backend,
+      include: ['src/**/*.ts', 'src/**/*.mts'],
+      exclude: ['src/views/**']
+    }),
+    'tsconfig.views.json': jsonFile({
+      extends: './tsconfig.base.json',
+      compilerOptions: views,
+      include: ['src/views/**/*.ts', 'src/views/**/*.tsx', 'src/views/**/*.svelte', 'src/views/**/*.vue']
+    }),
+    'tsconfig.node.json': jsonFile({
+      extends: './tsconfig.base.json',
+      compilerOptions: {
+        lib: ['ES2023'],
+        types: ['node', 'vite/client'],
+        tsBuildInfoFile: './node_modules/.tmp/tsconfig.node.tsbuildinfo'
+      },
+      include: [
+        'src/**/*.ts',
+        'src/**/*.mts',
+        'tests/**/*.ts',
+        'vite.config.ts',
+        'vitest.config.ts',
+        'e2e.config.ts',
+        'bmplugin.config.ts'
+      ],
+      exclude: ['src/views/**']
+    })
+  }
 }
 
 function viteConfig(template: TemplateName): string {
@@ -376,6 +419,19 @@ package.json only carries the npm identity and version.
 - ${pm} run typecheck - type-check sources and tests
 - ${pm} run plugin:publish - publish with vite-bmplugin
 
+## Type checking
+
+The QuickJS backend, the WebView views and the Node tooling are separate TypeScript projects.
+tsconfig.json is a solution file that references:
+
+- tsconfig.backend.json - src/** except src/views; ECMAScript libs only, so DOM and Node globals fail
+- tsconfig.views.json - src/views/**; DOM plus the framework view types
+- tsconfig.node.json - Vite/Vitest configs and tests; Node globals
+
+${pm} run typecheck runs tsc -b, or svelte-check / vue-tsc for the view project followed by
+tsc -b for the backend and node projects. Platform globals such as URL do not have ambient
+types yet; wait for @bilimusic/plugin-runtime/globals instead of importing DOM or Node types.
+
 Run tests with ${pm} test. Do not run bilimusic-plugin test here: it hands tests/ to node --test
 and cannot run Vitest files.
 ${
@@ -490,7 +546,7 @@ export function projectFiles(template: TemplateName, context: TemplateContext): 
   const framework = frameworkFor(template)
   const files = new Map<string, FileContent>()
   files.set('package.json', packageJson(template, context))
-  files.set('tsconfig.json', tsconfig(template))
+  for (const [name, content] of Object.entries(tsconfigFiles(template))) files.set(name, content)
   files.set(
     'vitest.config.ts',
     `import {defineConfig} from 'vitest/config'

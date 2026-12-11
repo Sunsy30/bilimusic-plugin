@@ -24,6 +24,7 @@ describe('scaffold pins', () => {
     expect(packageJson('../node_modules/vite/package.json').version).toBe(TOOLCHAIN_PINS.vite)
     expect(packageJson('../node_modules/vitest/package.json').version).toBe(TOOLCHAIN_PINS.vitest)
     expect(packageJson('../node_modules/typescript/package.json').version).toBe(TOOLCHAIN_PINS.typescript)
+    expect(packageJson('../node_modules/@types/node/package.json').version).toBe(TOOLCHAIN_PINS.nodeTypes)
     expect(packageJson('../node_modules/@bilimusic/vite-bmplugin/package.json').version).toBe(
       TOOLCHAIN_PINS.viteBmplugin
     )
