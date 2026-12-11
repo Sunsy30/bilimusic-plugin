@@ -60,13 +60,15 @@ git push origin release-v2026-12-11
 `release-train.yml` 会：
 
 1. 校验 tag 在 `main` 历史里；
-2. 读取各包 `package.json` 的版本，用 `npm view <pkg>@<version>` 判断是否已发布，并检查
-   `<包名>-v<版本>` tag 是否存在；
-3. 对“版本不在 npm”或“版本已在 npm 但缺少包 tag（需要补 Release asset）”的包，按
-   bmfts → bmfts-minisearch → vite-bmplugin → create-bmplugin 的顺序，在同一个提交上创建
-   `<包名>-v<版本>` tag，并用 `workflow_dispatch` 调用该包的 workflow（`publish=true`）；
-4. 等这个包的 run 结束（含 `npm-release` 审批），并确认 npm 上出现该版本后，再处理下一个；
-5. 任何一步失败就停止，后面的包不会发布。
+2. 读取各包 `package.json` 的版本，用 `npm view <pkg>@<version>` 判断这个精确版本是否已在
+   npm；
+3. 只对版本号有变更（npm 上还没有该版本）的包，按 bmfts → bmfts-minisearch → vite-bmplugin
+   → create-bmplugin 的顺序，在同一个提交上创建 `<包名>-v<版本>` tag，并用
+   `workflow_dispatch` 调用该包的 workflow（`publish=true`）；
+4. 版本号没变的包保持原样，不构建、不发布；
+5. 对需要发布的包，等它的 run 结束（含 `npm-release` 审批），并确认 npm 上出现该版本后，
+   再处理下一个；
+6. 任何一步失败就停止，后面的包不会发布。
 
 每个包仍然需要一次 `npm-release` 审批。用 `workflow_dispatch` 手动运行 train 时默认只打印
 计划，取消 `dry_run` 才会真正发布。

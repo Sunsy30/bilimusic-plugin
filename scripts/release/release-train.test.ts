@@ -9,7 +9,7 @@ const versions = new Map([
   ['create-bmplugin', '0.1.0']
 ])
 
-function candidate(name: string, onNpm: boolean, tagExists: boolean): ReleaseCandidate {
+function candidate(name: string, onNpm: boolean): ReleaseCandidate {
   const unit = RELEASE_UNITS.find(candidate => candidate.name === name)
   const version = versions.get(name)
   if (unit === undefined || version === undefined) throw new Error(`unknown package ${name}`)
@@ -18,8 +18,7 @@ function candidate(name: string, onNpm: boolean, tagExists: boolean): ReleaseCan
     version,
     tag: releaseTagName(name, version),
     workflow: unit.workflow,
-    onNpm,
-    tagExists
+    onNpm
   }
 }
 
@@ -42,27 +41,23 @@ describe('release train', () => {
     expect(unscopedName('@bilimusic/vite-bmplugin')).toBe('vite-bmplugin')
   })
 
-  it('skips packages that are on npm and already tagged', () => {
+  it('keeps only packages whose version is not on npm', () => {
     const candidates = [
-      candidate('bmfts', true, true),
-      candidate('bmfts-minisearch', false, false),
-      candidate('@bilimusic/vite-bmplugin', true, true)
+      candidate('bmfts', true),
+      candidate('bmfts-minisearch', false),
+      candidate('@bilimusic/vite-bmplugin', true),
+      candidate('create-bmplugin', false)
     ]
-    expect(pendingReleases(candidates).map(entry => entry.name)).toEqual(['bmfts-minisearch'])
+    expect(pendingReleases(candidates).map(entry => entry.name)).toEqual(['bmfts-minisearch', 'create-bmplugin'])
   })
 
-  it('keeps a published version that still needs its release asset', () => {
-    const candidates = [candidate('bmfts', true, false), candidate('bmfts-minisearch', true, true)]
-    expect(pendingReleases(candidates).map(entry => entry.name)).toEqual(['bmfts'])
-  })
-
-  it('keeps an unpublished version even when its tag already exists', () => {
-    const candidates = [candidate('bmfts', false, true)]
-    expect(pendingReleases(candidates).map(entry => entry.name)).toEqual(['bmfts'])
+  it('releases nothing when every version is unchanged', () => {
+    const candidates = RELEASE_UNITS.map(unit => candidate(unit.name, true))
+    expect(pendingReleases(candidates)).toEqual([])
   })
 
   it('preserves dependency order', () => {
-    const candidates = RELEASE_UNITS.map(unit => candidate(unit.name, false, false))
+    const candidates = RELEASE_UNITS.map(unit => candidate(unit.name, false))
     expect(pendingReleases(candidates).map(entry => entry.name)).toEqual(RELEASE_UNITS.map(unit => unit.name))
   })
 })
