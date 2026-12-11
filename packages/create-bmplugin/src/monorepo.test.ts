@@ -1,6 +1,6 @@
 import {execFileSync} from 'node:child_process'
 import {existsSync} from 'node:fs'
-import {mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises'
+import {appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {readPluginArchive} from '@bilimusic/plugin-tools/core'
@@ -12,6 +12,7 @@ import {resolveOptions} from './options.js'
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
 const typescriptBin = join(packageRoot, 'node_modules/typescript/bin/tsc')
+const svelteCheckBin = join(packageRoot, 'node_modules/svelte-check/bin/svelte-check')
 const vitestBin = join(packageRoot, 'node_modules/vitest/vitest.mjs')
 
 interface PluginEntry {
@@ -134,6 +135,16 @@ async function makeWorkspace(files: Record<string, string>): Promise<string> {
   return directory
 }
 
+function typecheckFailure(directory: string): string {
+  try {
+    execFileSync(process.execPath, [typescriptBin, '-b'], {cwd: directory, stdio: 'pipe'})
+  } catch (error) {
+    const output = error as {stdout?: Buffer | string; stderr?: Buffer | string}
+    return `${String(output.stdout ?? '')}${String(output.stderr ?? '')}`
+  }
+  throw new Error('expected typecheck to fail')
+}
+
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, {recursive: true, force: true})))
 })
@@ -153,6 +164,10 @@ describe('monorepo template', () => {
         'scripts/plugins.mjs',
         'README.md',
         'packages/example/package.json',
+        'packages/example/tsconfig.json',
+        'packages/example/tsconfig.backend.json',
+        'packages/example/tsconfig.views.json',
+        'packages/example/tsconfig.node.json',
         'packages/example/bmplugin.config.ts',
         'packages/example/src/views/home/main.svelte',
         'packages/example/svelte.config.js',
@@ -204,7 +219,7 @@ describe('monorepo template', () => {
     }
     expect(example.scripts).toMatchObject({
       build: 'vite build --mode production',
-      typecheck: 'svelte-check --tsconfig ./tsconfig.json && tsc --noEmit'
+      typecheck: 'svelte-check --tsconfig ./tsconfig.views.json && tsc -b tsconfig.backend.json tsconfig.node.json'
     })
     expect(example.scripts?.test).toBeUndefined()
     expect(example.scripts?.['plugin:test']).toBeUndefined()
@@ -212,9 +227,20 @@ describe('monorepo template', () => {
       '@bilimusic/plugin-sdk': 'catalog:',
       svelte: 'catalog:'
     })
-    expect(await readFile(join(directory, 'packages/example/tsconfig.json'), 'utf8')).toContain(
-      '"extends": "../../tsconfig.base.json"'
-    )
+    const solution = JSON.parse(await readFile(join(directory, 'packages/example/tsconfig.json'), 'utf8')) as {
+      files?: string[]
+      references?: {path: string}[]
+    }
+    expect(solution.files).toEqual([])
+    expect(solution.references?.map(reference => reference.path)).toEqual([
+      './tsconfig.backend.json',
+      './tsconfig.views.json',
+      './tsconfig.node.json'
+    ])
+    const sharedConfig = JSON.parse(await readFile(join(directory, 'packages/shared/utils/tsconfig.json'), 'utf8')) as {
+      compilerOptions?: {lib?: string[]; types?: string[]}
+    }
+    expect(sharedConfig.compilerOptions).toMatchObject({lib: ['ES2023'], types: []})
     expect(await readFile(join(directory, 'vitest.config.mts'), 'utf8')).toContain('listPlugins()')
   })
 
@@ -327,12 +353,11 @@ describe('monorepo template', () => {
     await generate(directory)
 
     const example = join(directory, 'packages/example')
-    const diagnostics = execFileSync(
-      process.execPath,
-      [typescriptBin, '--noEmit', '-p', join(example, 'tsconfig.json')],
-      {encoding: 'utf8'}
-    )
-    expect(diagnostics.trim()).toBe('')
+    execFileSync(process.execPath, [svelteCheckBin, '--tsconfig', './tsconfig.views.json'], {
+      cwd: example,
+      stdio: 'pipe'
+    })
+    execFileSync(process.execPath, [typescriptBin, '-b'], {cwd: example, stdio: 'pipe'})
 
     const builder = await createBuilder({
       root: example,
@@ -347,6 +372,20 @@ describe('monorepo template', () => {
     const archive = readPluginArchive(bytes)
     expect(archive.manifest.format).toBe('bmplugin/1')
     expect(archive.files.has('views/home/index.html')).toBe(true)
+  }, 180_000)
+
+  it('keeps DOM out of the example backend and the shared package', async () => {
+    const directory = await mkdtemp(join(packageRoot, '.tmp-mono-dom-'))
+    roots.push(directory)
+    await generate(directory)
+
+    const example = join(directory, 'packages/example')
+    await appendFile(join(example, 'src/activation.ts'), "\ndocument.title = 'not allowed'\n")
+    expect(typecheckFailure(example)).toContain('TS2584')
+
+    const shared = join(directory, 'packages/shared/utils')
+    await writeFile(join(shared, 'src/dom.ts'), "document.title = 'not allowed'\n", 'utf8')
+    expect(typecheckFailure(shared)).toContain('TS2584')
   }, 180_000)
 
   it('runs the plugin tests from the workspace vitest config', async () => {
