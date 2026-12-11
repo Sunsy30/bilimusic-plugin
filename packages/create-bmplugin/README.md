@@ -50,6 +50,21 @@ VS Code、Codex CLI、GitHub Copilot CLI 需要按 README 手动添加一次
 记录在 `src/svelte-ai.ts` 顶部。升级时复制上游 `tools/instructions`、`tools/skills` 与
 `tools/agents`，更新 commit 注释，并单独提交 + 跑 `scaffold.test.ts` 的文件快照。
 
+## 生成的 tsconfig
+
+单插件模板生成 solution + 三个 project，按运行环境分开检查：
+
+- `tsconfig.backend.json`：`src/**`（排除 `src/views`），只有 ECMAScript lib，后端用 `document`、`process` 会报错；
+- `tsconfig.views.json`：`src/views/**`，允许 DOM，Svelte/Vue/React 各自补框架类型与 JSX；
+- `tsconfig.node.json`：Vite/Vitest 配置与 `tests/**`，允许 Node 全局；
+- `tsconfig.json`：solution，只放 `references`；`tsc -b` 一次检查全部 project。
+
+`pnpm run typecheck` 已按模板改写：Svelte 先跑 `svelte-check --tsconfig ./tsconfig.views.json`，Vue 先跑
+`vue-tsc -p tsconfig.views.json`，再对 backend/node 跑 `tsc -b`；其余模板直接 `tsc -b`。
+
+阶段一不提供 `URL`、`URLSearchParams` 等平台全局的 ambient 类型，后端不要用 DOM/Node 类型兜底；
+等 `@bilimusic/plugin-runtime/globals` 发布后进入阶段二。
+
 ## 生成后
 
 单插件项目：

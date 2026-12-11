@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process'
-import {mkdtemp, readFile, readdir, rm} from 'node:fs/promises'
+import {appendFile, mkdtemp, readFile, readdir, rm} from 'node:fs/promises'
 import {basename, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {readPluginArchive} from '@bilimusic/plugin-tools/core'
@@ -40,11 +40,21 @@ function generate(directory: string, template?: 'vanilla-ts' | 'react'): Promise
 }
 
 function typecheck(directory: string): string {
-  return execFileSync(process.execPath, [typescriptBin, '--noEmit', '-p', 'tsconfig.json'], {
+  return execFileSync(process.execPath, [typescriptBin, '-b'], {
     cwd: directory,
     stdio: 'pipe',
     encoding: 'utf8'
   })
+}
+
+function typecheckFailure(directory: string): string {
+  try {
+    typecheck(directory)
+  } catch (error) {
+    const output = error as {stdout?: string; stderr?: string}
+    return `${output.stdout ?? ''}${output.stderr ?? ''}`
+  }
+  throw new Error('expected typecheck to fail')
 }
 
 function fakePrompt() {
@@ -110,6 +120,33 @@ describe('generated project', () => {
     await generate(directory, 'react')
 
     expect(typecheck(directory).trim()).toBe('')
+  }, 120_000)
+
+  it('rejects DOM globals in the generated backend', async () => {
+    const directory = await mkdtemp(join(packageRoot, '.tmp-typecheck-dom-'))
+    roots.push(directory)
+    await generate(directory)
+    await appendFile(join(directory, 'src/activation.ts'), "\ndocument.title = 'not allowed'\n")
+
+    expect(typecheckFailure(directory)).toContain('TS2584')
+  }, 120_000)
+
+  it('rejects Node globals in the generated backend', async () => {
+    const directory = await mkdtemp(join(packageRoot, '.tmp-typecheck-node-'))
+    roots.push(directory)
+    await generate(directory)
+    await appendFile(join(directory, 'src/main.ts'), '\nprocess.exit(0)\n')
+
+    expect(typecheckFailure(directory)).toContain('TS2591')
+  }, 120_000)
+
+  it('keeps platform globals out of the backend until runtime types land', async () => {
+    const directory = await mkdtemp(join(packageRoot, '.tmp-typecheck-url-'))
+    roots.push(directory)
+    await generate(directory)
+    await appendFile(join(directory, 'src/main.ts'), "\nnew URL('https://example.com')\n")
+
+    expect(typecheckFailure(directory)).toContain('TS2304')
   }, 120_000)
 
   it('runs the generated Vitest suite', async () => {

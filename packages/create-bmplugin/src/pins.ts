@@ -11,7 +11,8 @@ export const TOOLCHAIN_PINS = {
   viteBmplugin: '0.1.0',
   vite: '8.4.1',
   vitest: '5.1.2',
-  typescript: '6.0.3'
+  typescript: '6.0.3',
+  nodeTypes: '24.19.4'
 } as const
 
 /** Framework runtime ranges and the exact build/typecheck tool versions. */
