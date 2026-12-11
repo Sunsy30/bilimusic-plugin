@@ -5,14 +5,30 @@ MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插�
 
 ## 安装
 
-```sh
-pnpm add bmfts-minisearch@{{version}}
-# 或直接安装本次 GitHub Release 的 tarball
-pnpm add {{release-url}}
+在 `package.json` 里像普通依赖一样写版本：
+
+```json
+{
+  "dependencies": {
+    "bmfts-minisearch": "{{version}}"
+  }
+}
 ```
 
-依赖 `bmfts` 仍从 npm 解析，所以对应的 `bmfts` 版本必须已经发布；发布顺序见仓库的
-`docs/releasing.md`。示例中的版本号与下载链接在发布时替换为当次 tag。
+本次 GitHub Release 的 tarball 也可以直接作为依赖地址，npm 与 pnpm 都支持：
+
+```json
+{
+  "dependencies": {
+    "bmfts-minisearch": "{{release-url}}"
+  }
+}
+```
+
+然后执行 `pnpm install` 或 `npm install`。它依赖的 `bmfts` 仍按普通依赖解析：已发布到
+npm 时会自动安装；如果 `bmfts` 也只有 Release，就把它同样写成对应版本的 tarball 地址，
+和 `bmfts-minisearch` 一起放在 `dependencies` 里。示例中的版本与下载地址在发布时替换为
+当次 tag。
 
 ## 当前范围
 

@@ -8,17 +8,28 @@ BiliMusic 全文检索的契约包：纯 TypeScript 类型、错误码、配置�
 
 ## 安装
 
-```sh
-pnpm add bmfts@{{version}}
+在 `package.json` 里像普通依赖一样写版本：
+
+```json
+{
+  "dependencies": {
+    "bmfts": "{{version}}"
+  }
+}
 ```
 
-也可以直接安装本次 GitHub Release 里的 tarball：
+本次 GitHub Release 的 tarball 也可以直接作为依赖地址，npm 与 pnpm 都支持：
 
-```sh
-pnpm add {{release-url}}
+```json
+{
+  "dependencies": {
+    "bmfts": "{{release-url}}"
+  }
+}
 ```
 
-示例中的版本号与下载链接在发布时替换为当次 tag。
+然后执行 `pnpm install` 或 `npm install`。示例中的版本与下载地址在发布时替换为当次 tag；
+URL 依赖固定在这个 tarball 上，升级时改地址。
 
 ## 使用
 

@@ -5,17 +5,28 @@ BiliMusic 的 Vite 适配器：把插件的入口、视图、命令与资源构�
 
 ## 安装
 
-```sh
-pnpm add -D @bilimusic/vite-bmplugin@{{version}}
+在 `package.json` 里像普通开发依赖一样写版本：
+
+```json
+{
+  "devDependencies": {
+    "@bilimusic/vite-bmplugin": "{{version}}"
+  }
+}
 ```
 
-也可以直接安装本次 GitHub Release 里的 tarball：
+本次 GitHub Release 的 tarball 也可以直接作为依赖地址，npm 与 pnpm 都支持：
 
-```sh
-pnpm add -D {{release-url}}
+```json
+{
+  "devDependencies": {
+    "@bilimusic/vite-bmplugin": "{{release-url}}"
+  }
+}
 ```
 
-示例中的版本号与下载链接在发布时替换为当次 tag。
+然后执行 `pnpm install` 或 `npm install`。peer 依赖 `vite` 仍需按插件项目自己的版本安装。
+示例中的版本与下载地址在发布时替换为当次 tag。
 
 ## 使用
 

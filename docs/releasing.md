@@ -173,14 +173,24 @@ tag 渲染 README，打包后在 `finally` 里恢复仓库文件，因此 npm �
 
 ## 从 GitHub Release 直接安装
 
-发布成功后 tarball 挂在同名 Release 上，可以绕过 registry 安装同一个包；`publish_npm=false`
-的提前体验版本也只能用这种方式安装：
+发布成功后 tarball 挂在同名 Release 上，可以把它的 URL 直接写成依赖，npm 与 pnpm 都支持；
+`publish_npm=false` 的提前体验版本也只能这样安装：
 
-```sh
-npm install --save-dev https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.1.0/bilimusic-vite-bmplugin-0.1.0.tgz
+```json
+{
+  "devDependencies": {
+    "@bilimusic/vite-bmplugin": "https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.1.0/bilimusic-vite-bmplugin-0.1.0.tgz"
+  }
+}
 ```
 
-带 `bin` 的包（`create-bmplugin`、`vite-bmplugin`）也可以用同一 URL 全局安装。
+- URL 依赖固定在这个 tarball 上，升级时改地址；lockfile 记录它的 integrity，字节变化会
+  被重新校验。
+- 带 `bin` 的包（`create-bmplugin`、`vite-bmplugin`）安装后直接 `pnpm exec <bin>`。
+
+安装时运行时依赖仍从 npm registry 解析，所以依赖包必须先发布：`bmfts-minisearch` 需要
+`bmfts`，`create-bmplugin` 生成的模板需要 `@bilimusic/vite-bmplugin` 与宿主工具链。如果
+被依赖的包也只有 Release，就把它同样写成对应版本的 tarball URL，一起放进 `dependencies`。
 
 安装时运行时依赖仍从 npm registry 解析，所以依赖包必须先发布：`bmfts-minisearch` 需要
 `bmfts`，`create-bmplugin` 生成的模板需要 `@bilimusic/vite-bmplugin` 与宿主工具链。
