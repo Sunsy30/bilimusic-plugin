@@ -10,7 +10,7 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、实用插件源�
 
 ## 环境
 
-- Node.js 24（`>=24 <25`）
+- Node.js 22 或更高（`>=22`；CI 使用 24）
 - pnpm 12.26.0（通过 `corepack` 或 `npm i -g pnpm@12.26.0`）
 
 ## 常用命令

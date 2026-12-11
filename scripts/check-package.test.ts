@@ -15,14 +15,14 @@ interface PackageJson {
 const roots: string[] = []
 const rootPackage: PackageJson = {
   repository: {url: 'git+https://github.com/SunSy/bilimusic-plugin.git'},
-  engines: {node: '>=24 <25'}
+  engines: {node: '>=22'}
 }
 
 function packageJson(overrides: Partial<PackageJson> = {}): PackageJson {
   return {
     name: 'example',
     license: 'MIT',
-    engines: {node: '>=24 <25'},
+    engines: {node: '>=22'},
     repository: {url: 'git+https://github.com/SunSy/bilimusic-plugin.git', directory: 'packages/example'},
     bin: {example: './bin.js'},
     ...overrides
@@ -120,7 +120,7 @@ describe('package metadata', () => {
     )
     expect(problems).toEqual([
       'license is Apache-2.0; expected MIT',
-      'engines.node is >=20; expected >=24 <25',
+      'engines.node is >=20; expected >=22',
       'repository.url does not point at this monorepo',
       'repository.directory is elsewhere; expected packages/example'
     ])

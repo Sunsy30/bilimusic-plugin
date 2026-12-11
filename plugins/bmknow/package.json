@@ -14,7 +14,7 @@
   "homepage": "https://github.com/Sunsy30/bilimusic-plugin/tree/main/plugins/bmknow",
   "type": "module",
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "vite",

@@ -188,7 +188,7 @@ describe('monorepo template', () => {
     }
     expect(root.private).toBe(true)
     expect(root.packageManager).toBe('pnpm@12.26.0')
-    expect(root.engines).toEqual({node: '>=24 <25'})
+    expect(root.engines).toEqual({node: '>=22'})
     expect(root.scripts).toMatchObject({
       dev: 'node scripts/plugins.mjs dev --parallel',
       build: 'node scripts/plugins.mjs build',
