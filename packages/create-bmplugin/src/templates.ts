@@ -419,7 +419,8 @@ publishing. Remove the example theme and icon theme (id "example") or replace th
 placeholders, not a finished theme.
 
 Author, license, repository and homepage are intentionally not generated: confirm them yourself
-before publishing.
+before publishing. A missing repository, bugs or homepage makes the first plugin:publish fail
+before any PR is opened; fill them in package.json or the marketplace config first.
 ${exampleSection}`
 }
 

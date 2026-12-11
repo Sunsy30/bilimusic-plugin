@@ -190,6 +190,8 @@ describe('scaffold generation', () => {
     const readme = await readFile(join(directory, 'README.md'), 'utf8')
     expect(readme).toContain('npm run dev')
     expect(readme).toContain('npm test')
+    expect(readme).toContain('plugin:publish')
+    expect(readme).toContain('repository')
     expect(readme).not.toContain('pnpm')
   })
 
