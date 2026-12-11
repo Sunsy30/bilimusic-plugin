@@ -16,7 +16,7 @@ node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 - `vanilla-ts` — TypeScript 后端与普通 TypeScript 视图
 - `react`、`vue` — 对应框架的视图；已存在但不在第一批推荐范围内
 - `view-only` — 最小后端入口加一个视图
-- `monorepo` — pnpm workspace，生成完整 React 示例插件与普通共享包
+- `monorepo` — pnpm workspace，生成完整 Svelte 示例插件与普通共享包
 
 ## 常用参数
 
