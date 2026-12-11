@@ -7,6 +7,11 @@ on:
   push:
     tags: ['bmfts-v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the packed tarball after the npm-release approval
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -31,12 +36,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Verify release tag
-        if: github.event_name == 'push'
+        if: startsWith(github.ref, 'refs/tags/')
         run: >-
           node scripts/release/npm-package.ts verify --package 'bmfts'
           --tag "${{ github.ref_name }}" --repository "${{ github.repository }}"
       - name: Verify the tag is on main
-        if: github.event_name == 'push'
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
           git fetch --no-tags origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
@@ -51,7 +56,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: pack
-    if: "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')"
+    if: "startsWith(github.ref, 'refs/tags/') && (github.event_name == 'push' || inputs.publish)"
     environment: npm-release
     runs-on: ubuntu-latest
     timeout-minutes: 15

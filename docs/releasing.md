@@ -31,8 +31,8 @@
 - tag 必须指向 `main` 上包含该版本 `package.json` 的提交。workflow 会校验 tag 与版本、
   `repository.url`，并拒绝不在 `main` 历史里的 tag。
 - `@bilimusic/plugin-testkit` 保持 `private: true`，只在本工作区使用，不参与发布。
-- `workflow_dispatch` 只运行检查和打包，把 tarball 上传为 artifact；它不发布、不建
-  Release，用于首次发布取包和发布前预演。
+- `workflow_dispatch` 默认只运行检查和打包，把 tarball 上传为 artifact；把 `publish`
+  设为 true 并通过 `npm-release` 审批后才会发布（聚合发布 workflow 这样调用）。
 
 ## 发布流程
 
@@ -47,6 +47,32 @@
 
 同一版本已经以相同字节发布时，workflow 会跳过 npm publish（用于首次发布后补建
 Release 或失败重跑）；字节不同则直接失败，不会覆盖已发布版本。
+
+## 聚合发布
+
+只推一个 `release-v<date>` tag，就能按顺序发布所有版本尚未进入 npm 的包：
+
+```sh
+git tag release-v2026-12-11
+git push origin release-v2026-12-11
+```
+
+`release-train.yml` 会：
+
+1. 校验 tag 在 `main` 历史里；
+2. 读取各包 `package.json` 的版本，用 `npm view <pkg>@<version>` 判断是否已发布，并检查
+   `<包名>-v<版本>` tag 是否存在；
+3. 对“版本不在 npm”或“版本已在 npm 但缺少包 tag（需要补 Release asset）”的包，按
+   bmfts → bmfts-minisearch → vite-bmplugin → create-bmplugin 的顺序，在同一个提交上创建
+   `<包名>-v<版本>` tag，并用 `workflow_dispatch` 调用该包的 workflow（`publish=true`）；
+4. 等这个包的 run 结束（含 `npm-release` 审批），并确认 npm 上出现该版本后，再处理下一个；
+5. 任何一步失败就停止，后面的包不会发布。
+
+每个包仍然需要一次 `npm-release` 审批。用 `workflow_dispatch` 手动运行 train 时默认只打印
+计划，取消 `dry_run` 才会真正发布。
+
+`GITHUB_TOKEN` 创建的 tag 不会触发 `push` workflow，train 用 `workflow_dispatch` 显式调用，
+不会重复发布；train 本身只负责建 tag、调度和等待，不直接执行 `npm publish`。
 
 ## 首次发布
 

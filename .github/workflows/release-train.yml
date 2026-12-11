@@ -1,0 +1,48 @@
+# Releasing a version train: push one `release-v*` tag and this workflow releases
+# every package whose package.json version is still missing from npm, in
+# dependency order. It creates the per-package tags and dispatches the package
+# workflows, so each package keeps its own npm trusted-publisher binding and its
+# npm-release approval. A workflow_dispatch run only prints the plan unless
+# dry_run is unchecked.
+name: release train
+on:
+  push:
+    tags: ['release-v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only print the plan; do not create tags or dispatch workflows
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: release-train
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Verify the train tag is on main
+        if: github.event_name == 'push'
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Plan releases
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        run: node scripts/release/release-train.ts plan --repository "$GITHUB_REPOSITORY"
+      - name: Release pending packages in order
+        if: github.event_name == 'push' || inputs.dry_run == false
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/release-train.ts run --repository "$GITHUB_REPOSITORY"
