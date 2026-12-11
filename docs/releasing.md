@@ -109,8 +109,10 @@ pnpm check:package
 发布成功后 tarball 挂在同名 Release 上，可以绕过 registry 安装同一个包：
 
 ```sh
-npm install -g https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.1.0/bilimusic-vite-bmplugin-0.1.0.tgz
+npm install --save-dev https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.1.0/bilimusic-vite-bmplugin-0.1.0.tgz
 ```
+
+带 `bin` 的包（`create-bmplugin`、`vite-bmplugin`）也可以用同一 URL 全局安装。
 
 安装时运行时依赖仍从 npm registry 解析，所以依赖包必须先发布：`bmfts-minisearch` 需要
 `bmfts`，`create-bmplugin` 生成的模板需要 `@bilimusic/vite-bmplugin` 与宿主工具链。
