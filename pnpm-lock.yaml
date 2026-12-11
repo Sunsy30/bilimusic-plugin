@@ -324,6 +324,9 @@ importers:
       '@bilimusic/vite-bmplugin':
         specifier: workspace:*
         version: link:../vite-bmplugin
+      '@sveltejs/vite-plugin-svelte':
+        specifier: 7.3.3
+        version: 7.3.3(svelte@5.60.2(@typescript-eslint/types@8.74.0))(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
@@ -342,6 +345,12 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+      svelte:
+        specifier: ^5.60.2
+        version: 5.60.2(@typescript-eslint/types@8.74.0)
+      svelte-check:
+        specifier: 4.7.9
+        version: 4.7.9(picomatch@4.0.7)(svelte@5.60.2(@typescript-eslint/types@8.74.0))(typescript@6.0.3)
       typescript:
         specifier: 'catalog:'
         version: 6.0.3

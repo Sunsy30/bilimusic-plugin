@@ -52,8 +52,8 @@ function fakePrompt() {
   }
 }
 
-async function generate(directory: string): Promise<readonly string[]> {
-  const options = await resolveOptions(argumentsFor(directory), fakePrompt())
+async function generate(directory: string, overrides: Partial<CliArguments> = {}): Promise<readonly string[]> {
+  const options = await resolveOptions(argumentsFor(directory, overrides), fakePrompt())
   return generateProject(options)
 }
 
@@ -154,7 +154,8 @@ describe('monorepo template', () => {
         'README.md',
         'packages/example/package.json',
         'packages/example/bmplugin.config.ts',
-        'packages/example/src/views/home/App.tsx',
+        'packages/example/src/views/home/main.svelte',
+        'packages/example/svelte.config.js',
         'packages/example/tests/manifest.test.ts',
         'packages/shared/utils/package.json',
         'packages/shared/utils/src/index.ts',
@@ -182,8 +183,10 @@ describe('monorepo template', () => {
     expect(root.devDependencies).toMatchObject({
       '@bilimusic/plugin-tools': 'catalog:',
       '@bilimusic/vite-bmplugin': 'catalog:',
-      '@vitejs/plugin-react': 'catalog:',
-      react: 'catalog:',
+      '@sveltejs/vite-plugin-svelte': 'catalog:',
+      '@types/node': 'catalog:',
+      svelte: 'catalog:',
+      'svelte-check': 'catalog:',
       typescript: 'catalog:',
       vite: 'catalog:',
       vitest: 'catalog:'
@@ -199,18 +202,35 @@ describe('monorepo template', () => {
       scripts?: Record<string, string>
       dependencies?: Record<string, string>
     }
-    expect(example.scripts).toMatchObject({build: 'vite build --mode production', typecheck: 'tsc --noEmit'})
+    expect(example.scripts).toMatchObject({
+      build: 'vite build --mode production',
+      typecheck: 'svelte-check --tsconfig ./tsconfig.json && tsc --noEmit'
+    })
     expect(example.scripts?.test).toBeUndefined()
     expect(example.scripts?.['plugin:test']).toBeUndefined()
     expect(example.dependencies).toMatchObject({
       '@bilimusic/plugin-sdk': 'catalog:',
-      react: 'catalog:',
-      'react-dom': 'catalog:'
+      svelte: 'catalog:'
     })
     expect(await readFile(join(directory, 'packages/example/tsconfig.json'), 'utf8')).toContain(
       '"extends": "../../tsconfig.base.json"'
     )
     expect(await readFile(join(directory, 'vitest.config.mts'), 'utf8')).toContain('listPlugins()')
+  })
+
+  it('writes the Svelte AI files at the workspace root and honors --no-svelte-ai', async () => {
+    const directory = await mkdtemp(join(packageRoot, '.tmp-mono-ai-'))
+    roots.push(directory)
+    const files = await generate(directory)
+    expect(files).toEqual(
+      expect.arrayContaining(['.mcp.json', 'AGENTS.md', '.claude/CLAUDE.md', '.claude/agents/svelte-file-editor.md'])
+    )
+
+    const withoutAi = await mkdtemp(join(packageRoot, '.tmp-mono-no-ai-'))
+    roots.push(withoutAi)
+    const plain = await generate(withoutAi, {svelteAi: false})
+    expect(plain).not.toContain('.mcp.json')
+    expect(plain).not.toContain('AGENTS.md')
   })
 
   it('discovers only packages that contain bmplugin.config.ts', async () => {

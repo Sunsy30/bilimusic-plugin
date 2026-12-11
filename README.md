@@ -48,7 +48,7 @@ node packages/create-bmplugin/dist/cli.js my-plugins --template monorepo
 `pnpm create bmplugin` / `npx create-bmplugin@latest` 要等包发布到 npm 后才可用，当前不可用。
 
 单插件项目生成后可直接 `pnpm install && pnpm run dev`；`--minimal` 只对单插件模板生效。
-monorepo 模板生成 `packages/example`（完整 React 示例插件）和 `packages/shared/utils`
+monorepo 模板生成 `packages/example`（完整 Svelte 示例插件）和 `packages/shared/utils`
 （普通共享包），共享包不会被视为插件；该模板要求 pnpm。生成项目的根命令
 `dev`/`build`/`typecheck` 由 `scripts/plugins.mjs` 分发，测试由根 `vitest.config.mts`
 聚合，详见下文目录规则。

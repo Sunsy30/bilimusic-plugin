@@ -23,7 +23,7 @@ export const USAGE = `Usage: create-bmplugin [directory] [options]
 Options:
   -t, --template <name>       svelte (default), vanilla-ts, react, vue, view-only or monorepo
       --minimal               only the view skeleton, a minimal entry and empty directories
-      --svelte-ai             include the Svelte AI tooling in the svelte template (default: yes)
+      --svelte-ai             include the Svelte AI tooling in the svelte and monorepo templates (default: yes)
       --no-svelte-ai          skip the Svelte AI tooling
       --id <author.tool>      manifest id (default: derived from the package name)
       --name <package-name>   npm package name (default: directory name)

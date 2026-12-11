@@ -16,7 +16,7 @@ node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 - `vanilla-ts` — TypeScript 后端与普通 TypeScript 视图
 - `react`、`vue` — 对应框架的视图；已存在但不在第一批推荐范围内
 - `view-only` — 最小后端入口加一个视图
-- `monorepo` — pnpm workspace，生成完整 React 示例插件与普通共享包
+- `monorepo` — pnpm workspace，生成完整 Svelte 示例插件与普通共享包
 
 ## 常用参数
 
@@ -24,7 +24,7 @@ node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 - `--name <package-name>`、`--id <author.tool>` — 覆盖包名与 manifest id
 - `--platforms <list>` — 逗号分隔的平台，默认 `windows,macos,linux`
 - `--minimal` — 只保留视图骨架与空目录（仅单插件模板）
-- `--svelte-ai` / `--no-svelte-ai` — Svelte 模板是否附带官方 AI 工具，默认附带
+- `--svelte-ai` / `--no-svelte-ai` — Svelte 与 monorepo 模板是否附带官方 AI 工具，默认附带
 - `--no-install`、`--no-git`、`--force`、`--yes`
 - `--package-manager <pnpm|npm|yarn|bun>` — monorepo 模板要求 pnpm
 
@@ -32,7 +32,7 @@ node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 
 ## Svelte AI 设施
 
-`svelte` 模板默认生成官方 Svelte AI 工具链，`--no-svelte-ai` 可关闭；非 Svelte 模板不生成这些文件。
+`svelte` 模板默认生成官方 Svelte AI 工具链，`--no-svelte-ai` 可关闭；monorepo 模板把同一套文件生成在 workspace 根，其他模板不生成这些文件。
 
 - `.mcp.json` — 启动 `npx -y @sveltejs/mcp` stdio 服务器；
 - `AGENTS.md`、`.claude/CLAUDE.md` — 约束 Svelte 5 写法与 MCP 工具用法；
