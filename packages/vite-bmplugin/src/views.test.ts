@@ -35,8 +35,9 @@ describe('viewBuildTargets', () => {
     expect(viewBuildTargets(['harmony'])).toEqual(['chrome114'])
   })
 
-  it('dedupes and sorts the targets of several platforms', () => {
-    expect(viewBuildTargets(['windows', 'macos', 'android'])).toEqual(['chrome105', 'chrome91', 'safari15'])
+  it('keeps the oldest target for each browser across platforms', () => {
+    expect(viewBuildTargets(['windows', 'macos', 'android', 'ios'])).toEqual(['chrome91', 'ios15', 'safari15'])
+    expect(viewBuildTargets(['windows', 'android', 'harmony', 'car'])).toEqual(['chrome66'])
   })
 })
 

@@ -133,7 +133,8 @@ function commandsModule(commands: readonly DiscoveredCommand[]): string {
     (command, index) => `import command${index} from ${JSON.stringify(normalizedPath(command.file))}`
   )
   const binds = commands.map(
-    (command, index) => `  sdk.commands.bind(${JSON.stringify(command.id)}, command${index}.handler)`
+    (command, index) =>
+      `  sdk.commands.bind(${JSON.stringify(command.id)}, (args, context) => command${index}.handler(sdk, args, context))`
   )
   return [...imports, '', 'export function registerCommands(sdk) {', ...binds, '}', ''].join('\n')
 }
@@ -150,10 +151,6 @@ function resolveEntry(root: string, requested: string | false | undefined): stri
     }
   }
   return undefined
-}
-
-function isSdkImport(id: string): boolean {
-  return id === SDK_PACKAGE || id.startsWith(`${SDK_PACKAGE}/`)
 }
 
 function isNodeBuiltin(id: string): boolean {
@@ -325,7 +322,8 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     build: NonNullable<UserConfig['build']> | undefined,
     entry: string
   ): PluginRolldownOptions {
-    codeOptions ??= pluginRolldownOptions(build, entry, isSdkImport)
+    // QuickJS exposes only the SDK root as a built-in module.
+    codeOptions ??= pluginRolldownOptions(build, entry, id => id === SDK_PACKAGE)
     return codeOptions
   }
 

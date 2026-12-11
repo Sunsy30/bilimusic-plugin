@@ -53,7 +53,8 @@ const base = {
   'bmplugin.config.ts': "export default {manifest: {id: 'author.commands'}}\n"
 }
 
-const command = "export default {\n  kind: 'command',\n  manifest: {title: 'Hello'},\n  handler: sdk => sdk\n}\n"
+const command =
+  "export default {\n  kind: 'command',\n  manifest: {title: 'Hello'},\n  handler: (sdk, args, context) => [sdk.marker, args, context]\n}\n"
 
 const importsCommands =
   "import {registerCommands} from 'virtual:bmplugin/commands'\nexport const activate = (sdk: never): void => registerCommands(sdk)\n"
@@ -97,6 +98,18 @@ describe('bilimusic virtual commands module', () => {
     const code = new TextDecoder().decode(archive.files.get('code/main.js'))
     expect(code).toContain('hello')
     expect(code).toContain('commands.bind')
+    const handlers = new Map<string, (args: unknown, context: unknown) => unknown[]>()
+    const sdk = {marker: 'sdk', commands: {bind: handlers.set.bind(handlers)}}
+    const {activate} = (await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)) as {
+      activate: (instance: typeof sdk) => void
+    }
+    activate(sdk)
+    const args = {track: 42}
+    const context = {trigger: 'menu'}
+    const result = handlers.get('hello')?.(args, context)
+    expect(result).toEqual(['sdk', args, context])
+    expect(result?.[1]).toBe(args)
+    expect(result?.[2]).toBe(context)
   })
 
   it('warns when commands are discovered but the entry never imports the module', async () => {
