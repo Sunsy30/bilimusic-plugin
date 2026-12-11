@@ -56,7 +56,7 @@ VS Code、Codex CLI、GitHub Copilot CLI 需要按 README 手动添加一次
 
 - `tsconfig.backend.json`：`src/**`（排除 `src/views`），只有 ECMAScript lib，后端用 `document`、`process` 会报错；
 - `tsconfig.views.json`：`src/views/**`，允许 DOM，Svelte/Vue/React 各自补框架类型与 JSX；
-- `tsconfig.node.json`：Vite/Vitest 配置与 `tests/**`，允许 Node 全局；
+- `tsconfig.node.json`：Vite/Vitest 配置、`tests/**` 以及测试 import 的后端源码，允许 Node 全局；
 - `tsconfig.json`：solution，只放 `references`；`tsc -b` 一次检查全部 project。
 
 `pnpm run typecheck` 已按模板改写：Svelte 先跑 `svelte-check --tsconfig ./tsconfig.views.json`，Vue 先跑

@@ -426,7 +426,7 @@ tsconfig.json is a solution file that references:
 
 - tsconfig.backend.json - src/** except src/views; ECMAScript libs only, so DOM and Node globals fail
 - tsconfig.views.json - src/views/**; DOM plus the framework view types
-- tsconfig.node.json - Vite/Vitest configs and tests; Node globals
+- tsconfig.node.json - Vite/Vitest configs, tests and the backend sources they import; Node globals
 
 ${pm} run typecheck runs tsc -b, or svelte-check / vue-tsc for the view project followed by
 tsc -b for the backend and node projects. Platform globals such as URL do not have ambient
