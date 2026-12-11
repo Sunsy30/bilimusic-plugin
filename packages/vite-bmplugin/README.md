@@ -3,7 +3,19 @@
 BiliMusic 的 Vite 适配器：把插件的入口、视图、命令与资源构建成一个可执行的
 `.bmplugin` 包，并在构建期校验 manifest、贡献与 slot。
 
-0.1.0 尚未发布到 npm；发布前请在仓库内使用。
+## 安装
+
+```sh
+pnpm add -D @bilimusic/vite-bmplugin@{{version}}
+```
+
+也可以直接安装本次 GitHub Release 里的 tarball：
+
+```sh
+pnpm add -D {{release-url}}
+```
+
+版本号与链接由发布流程在打包时按本次 tag 渲染。
 
 ## 使用
 

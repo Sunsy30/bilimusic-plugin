@@ -72,7 +72,7 @@ jobs:
         id: pack
         run: >-
           node scripts/release/npm-package.ts pack --package 'bmfts-minisearch'
-          --out-dir .release
+          --out-dir .release --repository "${{ github.repository }}"
       - uses: actions/upload-artifact@v4
         with:
           name: npm-tarball-bmfts-minisearch

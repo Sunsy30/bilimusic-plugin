@@ -163,6 +163,14 @@ pnpm check:package
 
 任一违规都会以非 0 退出。`files` 白名单决定打包内容，`dist/` 目录本身不是判断依据。
 
+## 包 README 的安装示例
+
+各包 README 的安装示例用占位符写版本与下载地址：`{{package}}`、`{{version}}`、`{{tag}}`、
+`{{tarball}}`、`{{repository}}`、`{{release-url}}`。`npm-package.ts pack` 在打包前按本次
+tag 渲染 README，打包后在 `finally` 里恢复仓库文件，因此 npm 页面和 Release 上看到的是
+当前版本，仓库里保持占位符。新增安装示例时只用这些占位符，不要写死版本号；未知占位符
+会原样保留，拼错时能直接看出来。
+
 ## 从 GitHub Release 直接安装
 
 发布成功后 tarball 挂在同名 Release 上，可以绕过 registry 安装同一个包；`publish_npm=false`

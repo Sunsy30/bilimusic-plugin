@@ -3,6 +3,17 @@
 BiliMusic 全文检索契约（[`bmfts`](https://www.npmjs.com/package/bmfts)）的
 MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插件打包器打进自己的代码。
 
+## 安装
+
+```sh
+pnpm add bmfts-minisearch@{{version}}
+# 或直接安装本次 GitHub Release 的 tarball
+pnpm add {{release-url}}
+```
+
+依赖 `bmfts` 仍从 npm 解析，所以对应的 `bmfts` 版本必须已经发布；发布顺序见仓库的
+`docs/releasing.md`。版本号与链接由发布流程在打包时按本次 tag 渲染。
+
 ## 当前范围
 
 FTS-04 / FTS-05 提供最小闭环：

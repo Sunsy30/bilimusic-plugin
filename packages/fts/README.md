@@ -6,6 +6,20 @@ BiliMusic 全文检索的契约包：纯 TypeScript 类型、错误码、配置�
 契约来源是设计文档的 FTS 契约（类型、错误码与版本规则）。`./envelope`
 子路径发布信封的 Protobuf 编解码；唯一运行时依赖是 `@bufbuild/protobuf`。
 
+## 安装
+
+```sh
+pnpm add bmfts@{{version}}
+```
+
+也可以直接安装本次 GitHub Release 里的 tarball：
+
+```sh
+pnpm add {{release-url}}
+```
+
+版本号与链接由发布流程在打包时按本次 tag 渲染。
+
 ## 使用
 
 ```ts

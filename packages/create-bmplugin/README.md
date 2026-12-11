@@ -1,14 +1,28 @@
 # create-bmplugin
 
-创建 BiliMusic 插件项目的脚手架。0.1.0 尚未发布到 npm；发布前请在仓库内使用：
+创建 BiliMusic 插件项目的脚手架。
+
+## 安装
+
+```sh
+pnpm create bmplugin@{{version}} my-plugin
+# 或
+npx create-bmplugin@{{version}} my-plugin
+```
+
+没有发布到 npm 的版本，直接运行本次 GitHub Release 里的 tarball：
+
+```sh
+npx {{release-url}} my-plugin
+```
+
+版本号与链接由发布流程在打包时按本次 tag 渲染。在仓库内开发时先构建，再运行本地 CLI：
 
 ```sh
 pnpm --filter create-bmplugin run build
 node packages/create-bmplugin/dist/cli.js my-plugin
 node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 ```
-
-发布后可使用 `pnpm create bmplugin` 或 `npx create-bmplugin@latest`。
 
 ## 模板
 

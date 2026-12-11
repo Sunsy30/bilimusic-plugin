@@ -6,7 +6,7 @@
 // the same commands here, which keeps the tag/version checks, the tarball that is
 // attached to the GitHub Release and the bytes npm publishes identical.
 import {createHash} from 'node:crypto'
-import {appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync} from 'node:fs'
+import {appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
@@ -127,6 +127,45 @@ export function tarballName(packageName: string, version: string): string {
   return `${packageName.replace(/^@/u, '').replaceAll('/', '-')}-${version}.tgz`
 }
 
+/** Extracts `owner/repo` from the `repository.url` the packages declare. */
+export function repositorySlug(manifest: Manifest): string | undefined {
+  const url = manifest.repository?.url
+  if (url === undefined) return undefined
+  const prefix = url.startsWith('git+') ? 'git+https://github.com/' : 'https://github.com/'
+  if (!url.startsWith(prefix) || !url.endsWith('.git')) return undefined
+  const slug = url.slice(prefix.length, -'.git'.length)
+  return slug.includes('/') ? slug : undefined
+}
+
+export interface ReadmeValues {
+  name: string
+  version: string
+  tag: string
+  tarball: string
+  repository: string
+}
+
+/**
+ * Replaces the install placeholders in a package README with this release's
+ * version and GitHub Release URL. Unknown placeholders are left untouched so a
+ * typo is visible instead of silently producing a broken command.
+ */
+export function renderReadme(readme: string, values: ReadmeValues): string {
+  const replacements: ReadonlyArray<readonly [string, string]> = [
+    ['package', values.name],
+    ['version', values.version],
+    ['tag', values.tag],
+    ['tarball', values.tarball],
+    ['repository', values.repository],
+    ['release-url', `https://github.com/${values.repository}/releases/download/${values.tag}/${values.tarball}`]
+  ]
+  let rendered = readme
+  for (const [token, value] of replacements) {
+    rendered = rendered.split(`{{${token}}}`).join(value)
+  }
+  return rendered
+}
+
 function readManifest(file: string): Manifest {
   return JSON.parse(readFileSync(file, 'utf8')) as Manifest
 }
@@ -221,10 +260,31 @@ function verifyRegistryDependencies(entry: WorkspacePackage): void {
   }
 }
 
-function packTarball(entry: WorkspacePackage, outDir: string): string {
+function packTarball(entry: WorkspacePackage, outDir: string, repository: string): string {
   mkdirSync(outDir, {recursive: true})
-  run('pnpm', ['--filter', entry.name, 'pack', '--pack-destination', outDir], process.cwd())
-  const file = join(outDir, tarballName(entry.name, entry.version))
+  const fileName = tarballName(entry.name, entry.version)
+  const readmePath = join(entry.directory, 'README.md')
+  const originalReadme = existsSync(readmePath) ? readFileSync(readmePath, 'utf8') : undefined
+  let restoreReadme: (() => void) | undefined
+  if (originalReadme !== undefined) {
+    const rendered = renderReadme(originalReadme, {
+      name: entry.name,
+      version: entry.version,
+      tag: releaseTagName(entry.name, entry.version),
+      tarball: fileName,
+      repository
+    })
+    if (rendered !== originalReadme) {
+      writeFileSync(readmePath, rendered, 'utf8')
+      restoreReadme = () => writeFileSync(readmePath, originalReadme, 'utf8')
+    }
+  }
+  try {
+    run('pnpm', ['--filter', entry.name, 'pack', '--pack-destination', outDir], process.cwd())
+  } finally {
+    restoreReadme?.()
+  }
+  const file = join(outDir, fileName)
   if (!existsSync(file)) throw new Error(`pnpm pack did not create ${file}`)
   return file
 }
@@ -298,7 +358,9 @@ function main(): void {
       return
     }
     case 'pack': {
-      const tarball = packTarball(entry, parsed.values['out-dir'] ?? '.release')
+      const repository = parsed.values.repository ?? repositorySlug(entry.manifest)
+      if (repository === undefined) throw new Error(`${entry.name} does not declare a GitHub repository.url`)
+      const tarball = packTarball(entry, parsed.values['out-dir'] ?? '.release', repository)
       setOutputs({tarball, version: entry.version})
       console.log(tarball)
       return
