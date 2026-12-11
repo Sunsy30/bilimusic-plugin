@@ -126,6 +126,7 @@ describe('publishProject', () => {
       pullRequest: {title: string; body: string}
     }
     expect(preview.pullRequest.title).toBe('Publish author.tool 1.0.0')
+    expect(preview.files['plugins/authors/author.json']).toMatchObject({id: 'author', name: 'author'})
     expect(preview.files['plugins/packages/author.tool/plugin.json']).toMatchObject({
       name: '@example/tool',
       description: 'Demo tool',
