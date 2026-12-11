@@ -27,7 +27,7 @@ npm 上还没有的版本可以从 [Releases](https://github.com/Sunsy30/bilimus
 打开对应 `<包名>-v<版本>` 的 Release，下载 `<包名>-<版本>.tgz`，再以本地文件安装：
 
 ```sh
-pnpm add -D ./bilimusic-vite-bmplugin-0.1.0.tgz
+pnpm add -D ./bilimusic-vite-bmplugin-<version>.tgz
 ```
 
 `publish_npm=false` 的提前体验版本只以这种方式发布。各包 README 的安装示例会在发布时

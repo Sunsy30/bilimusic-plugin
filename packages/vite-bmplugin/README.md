@@ -15,7 +15,7 @@ pnpm add -D @bilimusic/vite-bmplugin@{{version}}
 pnpm add -D {{release-url}}
 ```
 
-版本号与链接由发布流程在打包时按本次 tag 渲染。
+示例中的版本号与下载链接在发布时替换为当次 tag。
 
 ## 使用
 

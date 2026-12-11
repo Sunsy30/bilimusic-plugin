@@ -16,7 +16,7 @@ npx create-bmplugin@{{version}} my-plugin
 npx {{release-url}} my-plugin
 ```
 
-版本号与链接由发布流程在打包时按本次 tag 渲染。在仓库内开发时先构建，再运行本地 CLI：
+示例中的版本号与下载链接在发布时替换为当次 tag。在仓库内开发时先构建，再运行本地 CLI：
 
 ```sh
 pnpm --filter create-bmplugin run build

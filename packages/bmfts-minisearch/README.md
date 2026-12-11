@@ -12,7 +12,7 @@ pnpm add {{release-url}}
 ```
 
 依赖 `bmfts` 仍从 npm 解析，所以对应的 `bmfts` 版本必须已经发布；发布顺序见仓库的
-`docs/releasing.md`。版本号与链接由发布流程在打包时按本次 tag 渲染。
+`docs/releasing.md`。示例中的版本号与下载链接在发布时替换为当次 tag。
 
 ## 当前范围
 
