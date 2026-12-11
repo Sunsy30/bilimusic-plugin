@@ -1,39 +1,89 @@
 # 版本与发布
 
-本文件说明各版本轴、兼容策略、发布前检查和 deprecate/回滚步骤。发布动作仍然只从受保护的
-GitHub environment 手工触发，PR 不能发布任何产物。
+本文件说明各版本轴、兼容策略、每个包的发布 workflow、发布前检查和 deprecate/回滚步骤。
+发布动作只从受保护的 GitHub environment 触发：PR 不能发布任何产物；tag push 先完成
+`pack`，再停在 `npm-release` 的审批上，批准后才执行 `npm publish`。
 
 ## 版本轴
 
-| 轴           | 位置                                                              | 规则                                                                     |
-| ------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| npm 包版本   | `@bilimusic/vite-bmplugin`、`create-bmplugin`、`bmfts-minisearch` | 各自独立 semver，独立发版；一个包升级不要求另一个同步升级                |
-| 工具链依赖   | `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools`                | 由 `packages/create-bmplugin/src/pins.ts` 固定版本，本仓库不随其版本联动 |
-| 宿主 API     | manifest `hostApiVersion`、`minAppVersion`                        | 描述插件与宿主应用的 API 契约，升级需要宿主侧同步                        |
-| 插件产物契约 | payload `schemaVersion`、信封 `format`、`engine.version`          | 各自独立；任一变化都必须显式升级并说明迁移方式                           |
+| 轴           | 位置                                                                       | 规则                                                                     |
+| ------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| npm 包版本   | `bmfts`、`bmfts-minisearch`、`@bilimusic/vite-bmplugin`、`create-bmplugin` | 各自独立 semver，独立发版；一个包升级不要求另一个同步升级                |
+| 工具链依赖   | `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools`                         | 由 `packages/create-bmplugin/src/pins.ts` 固定版本，本仓库不随其版本联动 |
+| 宿主 API     | manifest `hostApiVersion`、`minAppVersion`                                 | 描述插件与宿主应用的 API 契约，升级需要宿主侧同步                        |
+| 插件产物契约 | payload `schemaVersion`、信封 `format`、`engine.version`                   | 各自独立；任一变化都必须显式升级并说明迁移方式                           |
 
 跨包升级依赖时，同时更新 `pins.ts`、生成模板和本文件，`pins.test.ts` 会拦住漂移。
 
-## 兼容策略
+## 发布单元与顺序
 
-- 0.x 阶段允许破坏性变更，但必须升 minor 并在发布说明中写明迁移方式。
-- `@bilimusic/vite-bmplugin` 把 Vite 声明为 `peerDependencies: vite ^8.0.0`；扩大或收紧
-  peer 范围视为兼容性变更。
-- manifest、payload 或信封格式的语义变化必须提升对应版本轴，不能只改实现。
-- 已发布版本不可撤回：只能 `npm deprecate` 并发布修复版本。
-- 生成的模板锁定仓库验证过的版本；升级模板依赖需要同时通过 `pnpm ci:full`。
-- 宿主仓库自己的 npm 包（`plugin-sdk`、`plugin-tools`）有独立的白名单与 sourcemap 规则，
-  本仓库的 `check-package` 只适用于 `packages/*` 下的公开包。
-- `bmfts` 的唯一运行时依赖是 `@bufbuild/protobuf`（信封编解码）；新增其他运行时依赖
-  属于契约变更，需要单独评审并在发布说明中写明。
-- `bmfts-minisearch` 运行时依赖 `minisearch`（精确锁版本）、`bmfts` 与
-  `@bufbuild/protobuf`（信封编解码，版本与 `bmfts` 保持一致）；升级
-  `minisearch` 或信封依赖必须重跑索引兼容测试，并按需要提升 `engine.version`。
-- 不引入 `lodash-es` 一类的通用工具库。去重、分组、分页、排序都用原生
-  `Set` / `Map` 与显式循环：它们不增加插件产物体积和 QuickJS 启动开销，也便于
-  钉住跨平台行为。若 bmfts 或 bmknow 的算法确实需要深合并、深比较、防抖等
-  非平凡工具，先单独提案，走本节的依赖评审、catalog 精确锁版本和
-  `THIRD_PARTY_NOTICES.md`，并测量插件体积与启动开销。
+每个公开包都有自己的 tag、workflow 和 npm trusted publisher：
+
+| 包                         | tag                           | workflow                       | 顺序 |
+| -------------------------- | ----------------------------- | ------------------------------ | ---- |
+| `bmfts`                    | `bmfts-v<version>`            | `release-bmfts.yml`            | 1    |
+| `bmfts-minisearch`         | `bmfts-minisearch-v<version>` | `release-bmfts-minisearch.yml` | 2    |
+| `@bilimusic/vite-bmplugin` | `vite-bmplugin-v<version>`    | `release-vite-bmplugin.yml`    | 3    |
+| `create-bmplugin`          | `create-bmplugin-v<version>`  | `release-create-bmplugin.yml`  | 4    |
+
+- 顺序由已发布依赖决定：`bmfts-minisearch` 的 `bmfts` 范围、生成模板里固定的
+  `@bilimusic/vite-bmplugin` 版本都必须先能安装；倒序发布会留下装不上的版本。
+- tag 必须指向 `main` 上包含该版本 `package.json` 的提交。workflow 会校验 tag 与版本、
+  `repository.url`，并拒绝不在 `main` 历史里的 tag。
+- `@bilimusic/plugin-testkit` 保持 `private: true`，只在本工作区使用，不参与发布。
+- `workflow_dispatch` 只运行检查和打包，把 tarball 上传为 artifact；它不发布、不建
+  Release，用于首次发布取包和发布前预演。
+
+## 发布流程
+
+1. 在 `main` 上修改目标包的 `version`（连带 `pins.ts`、生成模板与测试），合并并等待 CI 通过。
+2. 在包含该版本的 `main` 提交上打 tag：`git tag bmfts-v0.3.0 && git push origin bmfts-v0.3.0`。
+3. `pack` job 依次执行 `pnpm install --frozen-lockfile`、tag 校验、`pnpm ci:full` 和
+   `node scripts/release/npm-package.ts pack`，把同一个 tarball 上传为 artifact。
+4. `publish` job 需要 `npm-release` environment 审批，然后执行
+   `npm publish <tarball> --provenance --access public`，并核对 registry 的
+   `dist.integrity` 与本地 tarball 一致。
+5. 发布成功后把该 tarball 挂到同名 GitHub Release，供直接下载安装。
+
+同一版本已经以相同字节发布时，workflow 会跳过 npm publish（用于首次发布后补建
+Release 或失败重跑）；字节不同则直接失败，不会覆盖已发布版本。
+
+## 首次发布
+
+npm 的 Trusted Publisher 只能配置在已存在的包上，OIDC 不能创建新包。四个包的首次发布
+由 `@bilimusic` scope 的维护者手工完成，顺序同上：
+
+```sh
+pnpm install --frozen-lockfile
+pnpm ci:full
+node scripts/release/npm-package.ts pack --package bmfts --out-dir .release
+npm publish .release/bmfts-0.3.0.tgz --access public
+```
+
+也可以先运行对应 workflow 的 `workflow_dispatch`，下载它上传的 tarball 再执行
+`npm publish`——字节与正式发布完全相同。首次发布没有 provenance，属预期；随后按下一节
+配置 Trusted Publisher。
+
+## 维护者一次性配置
+
+GitHub 仓库：
+
+1. Settings → Environments → 新建 `npm-release`。
+2. Required reviewers 至少一名维护者；建议开启 Prevent self-review。
+3. Deployment branches and tags 允许 `main` 分支与 `*-v*` tag，其他 ref 不能进入发布 job。
+4. Actions 默认权限保持只读；发布 workflow 的 `publish` job 自己声明
+   `id-token: write` 与 `contents: write`。
+
+npm（每个包，包管理员）：
+
+1. 打开 `https://www.npmjs.com/package/<包名>` 的 Settings → Publishing access。
+2. 添加 Trusted Publisher → GitHub Actions。
+3. 填入 `Sunsy30`、`bilimusic-plugin`、对应 workflow 文件名（只写文件名，如
+   `release-bmfts.yml`）、环境名 `npm-release`。
+4. 如果默认只允许 staged publish，显式启用 `npm publish`。
+5. 这些字段区分大小写且保存时不校验，拼错要到下一次发布才暴露；配置后需要在 2 天内
+   完成一次通过该 workflow 的发布，npm 才会绑定并生效。
+6. 绑定后停用 token 发布，并撤销首次发布用的临时 token。
 
 ## 发布前检查
 
@@ -43,6 +93,8 @@ pnpm ci:full
 pnpm check:package
 ```
 
+发布 workflow 的 `pack` job 会先跑同样的门禁，再打包。
+
 `pnpm check:package` 会构建每个公开包并运行 `npm pack --dry-run`，校验：
 
 - tarball 自动包含 `LICENSE` 与 `README.md`；
@@ -51,6 +103,17 @@ pnpm check:package
 - `bin` 目标存在且首行是 shebang。
 
 任一违规都会以非 0 退出。`files` 白名单决定打包内容，`dist/` 目录本身不是判断依据。
+
+## 从 GitHub Release 直接安装
+
+发布成功后 tarball 挂在同名 Release 上，可以绕过 registry 安装同一个包：
+
+```sh
+npm install -g https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.1.0/bilimusic-vite-bmplugin-0.1.0.tgz
+```
+
+安装时运行时依赖仍从 npm registry 解析，所以依赖包必须先发布：`bmfts-minisearch` 需要
+`bmfts`，`create-bmplugin` 生成的模板需要 `@bilimusic/vite-bmplugin` 与宿主工具链。
 
 ## deprecate 与回滚
 
