@@ -13,10 +13,15 @@ import {resolveOptions} from './options.js'
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
 const vitestBin = join(packageRoot, 'node_modules/vitest/vitest.mjs')
 const typescriptBin = join(packageRoot, 'node_modules/typescript/bin/tsc')
+const svelteCheckBin = join(packageRoot, 'node_modules/svelte-check/bin/svelte-check')
+const vueTscBin = join(packageRoot, 'node_modules/vue-tsc/bin/vue-tsc.js')
 
 const roots: string[] = []
 
-function argumentsFor(target: string, template: 'vanilla-ts' | 'react' = 'vanilla-ts'): CliArguments {
+function argumentsFor(
+  target: string,
+  template: 'vanilla-ts' | 'react' | 'svelte' | 'vue' = 'vanilla-ts'
+): CliArguments {
   return {
     target,
     template,
@@ -35,12 +40,33 @@ function argumentsFor(target: string, template: 'vanilla-ts' | 'react' = 'vanill
   }
 }
 
-function generate(directory: string, template?: 'vanilla-ts' | 'react'): Promise<readonly string[]> {
+function generate(directory: string, template?: 'vanilla-ts' | 'react' | 'svelte' | 'vue'): Promise<readonly string[]> {
   return resolveOptions(argumentsFor(directory, template), fakePrompt()).then(generateProject)
 }
 
 function typecheck(directory: string): string {
   return execFileSync(process.execPath, [typescriptBin, '-b'], {
+    cwd: directory,
+    stdio: 'pipe',
+    encoding: 'utf8'
+  })
+}
+
+function typecheckFramework(directory: string, template: 'svelte' | 'vue'): string {
+  if (template === 'svelte') {
+    execFileSync(process.execPath, [svelteCheckBin, '--tsconfig', './tsconfig.views.json'], {
+      cwd: directory,
+      stdio: 'pipe',
+      encoding: 'utf8'
+    })
+  } else {
+    execFileSync(process.execPath, [vueTscBin, '--noEmit', '-p', 'tsconfig.views.json'], {
+      cwd: directory,
+      stdio: 'pipe',
+      encoding: 'utf8'
+    })
+  }
+  return execFileSync(process.execPath, [typescriptBin, '-b', 'tsconfig.backend.json', 'tsconfig.node.json'], {
     cwd: directory,
     stdio: 'pipe',
     encoding: 'utf8'
@@ -122,14 +148,32 @@ describe('generated project', () => {
     expect(typecheck(directory).trim()).toBe('')
   }, 120_000)
 
-  it('rejects DOM globals in the generated backend', async () => {
-    const directory = await mkdtemp(join(packageRoot, '.tmp-typecheck-dom-'))
+  it('type-checks the generated Svelte project', async () => {
+    const directory = await mkdtemp(join(packageRoot, '.tmp-typecheck-svelte-'))
     roots.push(directory)
-    await generate(directory)
-    await appendFile(join(directory, 'src/activation.ts'), "\ndocument.title = 'not allowed'\n")
+    await generate(directory, 'svelte')
 
-    expect(typecheckFailure(directory)).toContain('TS2584')
-  }, 120_000)
+    expect(() => typecheckFramework(directory, 'svelte')).not.toThrow()
+  }, 180_000)
+
+  it('type-checks the generated Vue project', async () => {
+    const directory = await mkdtemp(join(packageRoot, '.tmp-typecheck-vue-'))
+    roots.push(directory)
+    await generate(directory, 'vue')
+
+    expect(() => typecheckFramework(directory, 'vue')).not.toThrow()
+  }, 180_000)
+
+  it('rejects DOM globals in every template backend', async () => {
+    for (const template of ['vanilla-ts', 'react', 'svelte', 'vue'] as const) {
+      const directory = await mkdtemp(join(packageRoot, `.tmp-typecheck-dom-${template}-`))
+      roots.push(directory)
+      await generate(directory, template)
+      await appendFile(join(directory, 'src/activation.ts'), "\ndocument.title = 'not allowed'\n")
+
+      expect(typecheckFailure(directory)).toContain('TS2584')
+    }
+  }, 180_000)
 
   it('rejects Node globals in the generated backend', async () => {
     const directory = await mkdtemp(join(packageRoot, '.tmp-typecheck-node-'))

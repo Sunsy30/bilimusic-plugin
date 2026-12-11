@@ -33,13 +33,16 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "@vitejs/plugin-vue": "6.1.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "svelte": "^5.60.2",
     "svelte-check": "4.7.9",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "vue": "^3.5.47",
+    "vue-tsc": "3.4.1"
   },
   "repository": {
     "type": "git",
