@@ -266,23 +266,38 @@ function packTarball(entry: WorkspacePackage, outDir: string, repository: string
   const readmePath = join(entry.directory, 'README.md')
   const originalReadme = existsSync(readmePath) ? readFileSync(readmePath, 'utf8') : undefined
   let restoreReadme: (() => void) | undefined
-  if (originalReadme !== undefined) {
-    const rendered = renderReadme(originalReadme, {
-      name: entry.name,
-      version: entry.version,
-      tag: releaseTagName(entry.name, entry.version),
-      tarball: fileName,
-      repository
-    })
-    if (rendered !== originalReadme) {
-      writeFileSync(readmePath, rendered, 'utf8')
-      restoreReadme = () => writeFileSync(readmePath, originalReadme, 'utf8')
-    }
+  let restored = false
+  const restore = (): void => {
+    if (restored) return
+    restored = true
+    restoreReadme?.()
   }
+  // A cancelled run must not leave the rendered README behind in the checkout.
+  const onSignal = (): void => {
+    restore()
+    process.exit(130)
+  }
+  process.once('SIGINT', onSignal)
+  process.once('SIGTERM', onSignal)
   try {
+    if (originalReadme !== undefined) {
+      const rendered = renderReadme(originalReadme, {
+        name: entry.name,
+        version: entry.version,
+        tag: releaseTagName(entry.name, entry.version),
+        tarball: fileName,
+        repository
+      })
+      if (rendered !== originalReadme) {
+        writeFileSync(readmePath, rendered, 'utf8')
+        restoreReadme = () => writeFileSync(readmePath, originalReadme, 'utf8')
+      }
+    }
     run('pnpm', ['--filter', entry.name, 'pack', '--pack-destination', outDir], process.cwd())
   } finally {
-    restoreReadme?.()
+    restore()
+    process.off('SIGINT', onSignal)
+    process.off('SIGTERM', onSignal)
   }
   const file = join(outDir, fileName)
   if (!existsSync(file)) throw new Error(`pnpm pack did not create ${file}`)

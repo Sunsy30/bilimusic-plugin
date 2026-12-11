@@ -10,7 +10,7 @@ BiliMusic 的 Vite 适配器：把插件的入口、视图、命令与资源构�
 ```json
 {
   "devDependencies": {
-    "@bilimusic/vite-bmplugin": "{{version}}"
+    "@bilimusic/vite-bmplugin": "^{{version}}"
   }
 }
 ```

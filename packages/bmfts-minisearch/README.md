@@ -10,7 +10,7 @@ MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插�
 ```json
 {
   "dependencies": {
-    "bmfts-minisearch": "{{version}}"
+    "bmfts-minisearch": "^{{version}}"
   }
 }
 ```

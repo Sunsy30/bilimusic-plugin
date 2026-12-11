@@ -13,7 +13,7 @@ BiliMusic 全文检索的契约包：纯 TypeScript 类型、错误码、配置�
 ```json
 {
   "dependencies": {
-    "bmfts": "{{version}}"
+    "bmfts": "^{{version}}"
   }
 }
 ```

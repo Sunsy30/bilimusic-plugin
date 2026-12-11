@@ -2,7 +2,7 @@ import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, describe, expect, it} from 'vitest'
-import {publicPackages, validateFiles, validateMetadata} from './check-package.js'
+import {publicPackages, validateFiles, validateMetadata, validateReadme} from './check-package.js'
 
 interface PackageJson {
   name?: string
@@ -83,6 +83,26 @@ describe('non-published directories', () => {
       'tarball contains a non-published directory: fixtures/music-3k/documents.jsonl',
       'tarball contains a non-published directory: bench/run.js',
       'tarball contains a non-published directory: scripts/generate.ts'
+    ])
+  })
+})
+
+describe('package README placeholders', () => {
+  it('accepts placeholder URLs and version examples', () => {
+    expect(validateReadme('"bmfts": "{{release-url}}"\n"bmfts": "^{{version}}"')).toEqual([])
+  })
+
+  it('accepts angle-bracket versions in hand-written examples', () => {
+    expect(
+      validateReadme('https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v<版本>/bmfts-<版本>.tgz')
+    ).toEqual([])
+  })
+
+  it('rejects a rendered Release URL that was committed by mistake', () => {
+    const readme =
+      'ok\n"bmfts": "https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v0.3.1/bmfts-0.3.1.tgz"'
+    expect(validateReadme(readme)).toEqual([
+      'README.md line 2 contains a rendered Release URL: /releases/download/bmfts-v0.3.1/'
     ])
   })
 })
