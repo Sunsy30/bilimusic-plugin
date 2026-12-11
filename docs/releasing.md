@@ -31,16 +31,22 @@
 - tag 必须指向 `main` 上包含该版本 `package.json` 的提交。workflow 会校验 tag 与版本、
   `repository.url`，并拒绝不在 `main` 历史里的 tag。
 - `@bilimusic/plugin-testkit` 保持 `private: true`，只在本工作区使用，不参与发布。
-- `workflow_dispatch` 有两个输入：`publish_npm`（默认 true）决定是否把 tarball 发布到
-  npm；`version` 只用于直接在 `main` 上运行、不从 tag 运行的场合，必须与该包的
-  `package.json` 一致。无论是否发布 npm，最后都会创建或更新同名 GitHub Release 并挂上
-  tarball（聚合发布 workflow 以 `publish_npm=true` 调用）。
+- `workflow_dispatch` 有两个输入：`publish_npm`（默认 false）决定是否把 tarball 发布到
+  npm；`version` 只用于直接在 `main` 上运行、不从 tag 运行的场合，必须是 semver 并与该包
+  的 `package.json` 一致。同时给出 tag ref 与 `version` 时两者必须对得上。无论是否发布
+  npm，最后都会创建或更新同名 GitHub Release 并挂上 tarball；tag push 与聚合发布都发布
+  npm（聚合发布以 `publish_npm=true` 调用）。
+- 每个包只有触发器和包名写在自己的 `release-<包>.yml` 里，打包与发布流程放在共享的
+  `release-package.yml`（`workflow_call`）。npm trusted publishing 校验的是**调用方**的
+  文件名，所以 npmjs.com 上仍填各自的 `release-<包>.yml`；调用方与共享 workflow 都需要
+  `id-token: write`。
 
 ## 发布流程
 
 1. 在 `main` 上修改目标包的 `version`（连带 `pins.ts`、生成模板与测试），合并并等待 CI 通过。
 2. 在包含该版本的 `main` 提交上打 tag：`git tag bmfts-v0.3.0 && git push origin bmfts-v0.3.0`。
-3. `pack` job 依次执行 `pnpm install --frozen-lockfile`、tag 校验、`pnpm ci:full` 和
+3. `pack` job 先校验 tag 指向 `main`、tag 与 `package.json` 版本一致，再执行
+   `pnpm install --frozen-lockfile`、`pnpm ci:full` 和
    `node scripts/release/npm-package.ts pack`，把同一个 tarball 上传为 artifact。
 4. `publish` job 需要 `npm-release` environment 审批，然后执行
    `npm publish <tarball> --provenance --access public`，并核对 registry 的
@@ -91,6 +97,8 @@ gh workflow run release-bmfts.yml --repo Sunsy30/bilimusic-plugin --ref main \
   `GITHUB_TOKEN` 补建该 tag；这类 tag 不会触发 `push` workflow。
 - `version` 必须与 `main` 上该包的 `package.json` 一致，否则 tag 校验直接失败。
 - `publish` job 仍需一次 `npm-release` 审批；`main` 已在 environment 的允许分支里。
+- 每个包的 concurrency group 定义在调用方、跨 ref 共用：一次停在 `npm-release` 审批上的
+  `main` 运行会挡住这个包后续的 tag 发布，直到它被批准或取消；不同包之间互不阻塞。
 - 用户从 Release 页面下载 tarball 安装，命令见各包 README 的“安装”一节。
 
 之后要正式发到 npm，再对同一个 tag 运行一次：
@@ -99,9 +107,9 @@ gh workflow run release-bmfts.yml --repo Sunsy30/bilimusic-plugin --ref main \
 gh workflow run release-bmfts.yml --ref bmfts-v0.3.1 -f publish_npm=true
 ```
 
-已有 Release 时只更新资产；`--skip-existing` 保证字节一致时不重复发布。tag push 仍默认发布
-npm（聚合发布也走 `publish_npm=true`），只有显式传 `publish_npm=false` 的 `workflow_dispatch`
-才是纯 Release。
+已有 Release 时只更新资产；`--skip-existing` 保证字节一致时不重复发布。tag push 仍然发布
+npm（聚合发布也走 `publish_npm=true`）；`workflow_dispatch` 默认（`publish_npm=false`）
+只创建 Release，要发布 npm 需显式传 `publish_npm=true`。
 
 ## 首次发布
 
@@ -136,8 +144,8 @@ npm（每个包，包管理员）：
 
 1. 打开 `https://www.npmjs.com/package/<包名>` 的 Settings → Publishing access。
 2. 添加 Trusted Publisher → GitHub Actions。
-3. 填入 `Sunsy30`、`bilimusic-plugin`、对应 workflow 文件名（只写文件名，如
-   `release-bmfts.yml`）、环境名 `npm-release`。
+3. 填入 `Sunsy30`、`bilimusic-plugin`、对应**调用方** workflow 的文件名（只写文件名，
+   如 `release-bmfts.yml`，不是共享的 `release-package.yml`）、环境名 `npm-release`。
 4. 如果默认只允许 staged publish，显式启用 `npm publish`。
 5. 这些字段区分大小写且保存时不校验，拼错要到下一次发布才暴露；配置后需要在 2 天内
    完成一次通过该 workflow 的发布，npm 才会绑定并生效，过期后只能删除重建。
@@ -156,7 +164,8 @@ pnpm check:package
 
 `pnpm check:package` 会构建每个公开包并运行 `npm pack --dry-run`，校验：
 
-- tarball 自动包含 `LICENSE` 与 `README.md`；
+- tarball 自动包含 `LICENSE` 与 `README.md`，且 README 里没有已渲染的 Release 下载地址
+  （出现真实版本号说明占位符被提交了）；
 - 不包含任何 `*.map`（包括 `*.d.ts.map`）、测试文件或测试目录；
 - `license` 为 MIT，`engines.node` 与根 `package.json` 一致，`repository` 指向本 monorepo；
 - `bin` 目标存在且首行是 shebang。
@@ -167,8 +176,8 @@ pnpm check:package
 
 各包 README 的安装示例用占位符写版本与下载地址：`{{package}}`、`{{version}}`、`{{tag}}`、
 `{{tarball}}`、`{{repository}}`、`{{release-url}}`。`npm-package.ts pack` 在打包前按本次
-tag 渲染 README，打包后在 `finally` 里恢复仓库文件，因此 npm 页面和 Release 上看到的是
-当前版本，仓库里保持占位符。新增安装示例时只用这些占位符，不要写死版本号；未知占位符
+tag 渲染 README，打包后（包括收到 `SIGINT`/`SIGTERM` 时）恢复仓库文件，因此 npm 页面和
+Release 上看到的是当前版本，仓库里保持占位符。新增安装示例时只用这些占位符，不要写死版本号；未知占位符
 会原样保留，拼错时能直接看出来。
 
 ## 从 GitHub Release 直接安装
@@ -205,9 +214,6 @@ overrides:
 ```
 
 如果按发布顺序先发布 `bmfts`，直接用上面的简单写法即可，不需要 override。
-
-安装时运行时依赖仍从 npm registry 解析，所以依赖包必须先发布：`bmfts-minisearch` 需要
-`bmfts`，`create-bmplugin` 生成的模板需要 `@bilimusic/vite-bmplugin` 与宿主工具链。
 
 ## deprecate 与回滚
 

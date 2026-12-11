@@ -1,0 +1,147 @@
+# Shared release pipeline for one public package. The four `release-<package>.yml`
+# workflows call it with their package name and tag prefix; npm trusted publishing
+# validates the *calling* workflow's filename, so each package still registers its
+# own caller (e.g. `release-bmfts.yml`) on npmjs.com. The caller must grant
+# `contents: write` and `id-token: write`, and this workflow must request the same
+# permissions again. See docs/releasing.md.
+name: release package
+on:
+  workflow_call:
+    inputs:
+      package:
+        description: Workspace package to release
+        type: string
+        required: true
+      tag_prefix:
+        description: Tag prefix before -v<version>, e.g. bmfts for bmfts-v0.3.0
+        type: string
+        required: true
+      publish_npm:
+        description: Publish the packed tarball to npm after the npm-release approval
+        type: boolean
+        default: false
+      version:
+        description: Version to release when running on main (must match package.json)
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      tarball: ${{ steps.pack.outputs.tarball }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Verify the tag is on main
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Resolve the release tag
+        id: release
+        env:
+          TAG_PREFIX: ${{ inputs.tag_prefix }}
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            if [[ -n "$VERSION_INPUT" && "$GITHUB_REF_NAME" != "$TAG_PREFIX-v$VERSION_INPUT" ]]; then
+              echo "::error::version input ($VERSION_INPUT) does not match tag $GITHUB_REF_NAME"
+              exit 1
+            fi
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            if [[ -z "$VERSION_INPUT" ]]; then
+              echo "::error::version is required when releasing from main"
+              exit 1
+            fi
+            if [[ ! "$VERSION_INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
+              echo "::error::version must be a semver like 0.3.1; the tag check below enforces the exact package version"
+              exit 1
+            fi
+            echo "tag=$TAG_PREFIX-v$VERSION_INPUT" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::releases run on main or a $TAG_PREFIX-v* tag"
+            exit 1
+          fi
+      - name: Verify release tag
+        run: >-
+          node scripts/release/npm-package.ts verify --package '${{ inputs.package }}'
+          --tag "${{ steps.release.outputs.tag }}" --repository "${{ github.repository }}"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm ci:full
+      - name: Pack the npm tarball
+        id: pack
+        run: >-
+          node scripts/release/npm-package.ts pack --package '${{ inputs.package }}'
+          --out-dir .release --repository "${{ github.repository }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-tarball-${{ inputs.tag_prefix }}
+          path: .release/*.tgz
+          if-no-files-found: error
+  publish:
+    needs: pack
+    if: "startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'"
+    environment: npm-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Verify release tag
+        run: >-
+          node scripts/release/npm-package.ts verify --package '${{ inputs.package }}'
+          --tag "${{ needs.pack.outputs.tag }}" --repository "${{ github.repository }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-tarball-${{ inputs.tag_prefix }}
+          path: .release
+      - name: Publish the packed tarball to npm
+        if: "github.event_name == 'push' || inputs.publish_npm"
+        run: >-
+          node scripts/release/npm-package.ts publish --package '${{ inputs.package }}'
+          --tarball "${{ needs.pack.outputs.tarball }}" --skip-existing
+      - name: Create or update the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.pack.outputs.tag }}
+        run: |
+          set -euo pipefail
+          tarball="${{ needs.pack.outputs.tarball }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$tarball" --clobber
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            gh release create "$TAG" "$tarball" --verify-tag --generate-notes
+          elif git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            # The tag already exists (for example from an earlier release-only run);
+            # only release it if it names this exact commit.
+            git fetch --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG"
+            tagged=$(git rev-list -n 1 "$TAG")
+            if [[ "$tagged" != "$GITHUB_SHA" ]]; then
+              echo "::error::tag $TAG points at $tagged, not $GITHUB_SHA"
+              exit 1
+            fi
+            gh release create "$TAG" "$tarball" --generate-notes
+          else
+            gh release create "$TAG" "$tarball" --target "$GITHUB_SHA" --generate-notes
+          fi
