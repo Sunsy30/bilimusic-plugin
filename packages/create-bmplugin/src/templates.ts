@@ -1010,7 +1010,11 @@ import '@bilimusic/vite-bmplugin/client'
     'packages/shared/utils/tsconfig.json',
     jsonFile({
       extends: '../../tsconfig.base.json',
-      compilerOptions: {lib: ['ES2023'], types: []},
+      compilerOptions: {
+        lib: ['ES2023'],
+        types: [],
+        tsBuildInfoFile: './node_modules/.tmp/tsconfig.shared.tsbuildinfo'
+      },
       include: ['src']
     })
   )
