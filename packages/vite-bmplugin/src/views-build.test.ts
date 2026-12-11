@@ -134,7 +134,7 @@ describe('bilimusic views build', () => {
     const root = await fixture({
       ...base,
       'bmplugin.config.ts':
-        "export default {manifest: {id: 'author.views', platforms: ['windows', 'macos', 'linux']}}\n",
+        "export default {manifest: {id: 'author.views', platforms: ['windows', 'macos', 'linux', 'android']}}\n",
       'src/views/settings/advanced/view.config.ts': "export default {kind: 'view', title: 'Advanced'}\n",
       'src/views/settings/advanced/index.html':
         '<!doctype html>\n<html><head><title>Advanced</title></head><body><script type="module" src="./main.ts"></script></body></html>\n',

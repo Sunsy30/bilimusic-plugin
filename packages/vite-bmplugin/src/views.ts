@@ -129,10 +129,16 @@ export async function loadViewHtml(plan: ViewBuildPlan, id: string): Promise<str
   return readFile(entry.source, 'utf8')
 }
 
-/** Deduped and sorted esbuild targets for the manifest platforms. */
+/** Keep the oldest required version of each browser for Rolldown. */
 export function viewBuildTargets(platforms: readonly Platform[]): string[] {
-  const targets = new Set(platforms.map(platform => PLUGIN_VIEW_TARGETS[platform]))
-  return [...targets].sort((left, right) => left.localeCompare(right))
+  const targets = platforms.map(platform => PLUGIN_VIEW_TARGETS[platform])
+  targets.sort((left, right) => left.localeCompare(right, 'en', {numeric: true}))
+  const browsers = new Map<string, string>()
+  for (const target of targets) {
+    const [browser = target] = target.split(/\d/u, 1)
+    if (!browsers.has(browser)) browsers.set(browser, target)
+  }
+  return [...browsers.values()]
 }
 
 /**

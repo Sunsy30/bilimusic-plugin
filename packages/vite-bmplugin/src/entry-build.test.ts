@@ -1,4 +1,4 @@
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import {cp, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
@@ -93,6 +93,31 @@ describe('bilimusic entry build', () => {
       'code/main.js',
       'manifest.json'
     ])
+  })
+
+  it('bundles SDK subpaths that QuickJS does not expose', async () => {
+    const sdkRoot = dirname(createRequire(import.meta.url).resolve('@bilimusic/plugin-sdk'))
+    const root = await fixture({
+      ...base,
+      'src/main.ts':
+        "import {PACKAGE_FORMAT} from '@bilimusic/plugin-sdk/contract'\nexport const activate = () => PACKAGE_FORMAT\n"
+    })
+    const sdkPackage = join(root, 'node_modules/@bilimusic/plugin-sdk')
+    await mkdir(dirname(sdkPackage), {recursive: true})
+    await cp(sdkRoot, sdkPackage, {recursive: true})
+    await runBuild(root)
+
+    const code = await readFile(join(root, 'dist/plugin/production/build/code/main.js'), 'utf8')
+    expect(code).not.toContain('@bilimusic/plugin-sdk/contract')
+    expect(code).toContain('bmplugin/1')
+  })
+
+  it('rejects an unresolved third-party import', async () => {
+    const root = await fixture({
+      ...base,
+      'src/main.ts': "import missing from 'missing-bmplugin-dependency'\nexport const activate = () => missing\n"
+    })
+    await expect(runBuild(root)).rejects.toThrow(/failed to resolve import "missing-bmplugin-dependency"/)
   })
 
   it('rejects Vite environments the adapter does not own', async () => {
