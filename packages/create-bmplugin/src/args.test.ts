@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {ScaffoldError} from './errors.js'
-import {parseCliArguments} from './args.js'
+import {parseCliArguments, USAGE} from './args.js'
 
 describe('create-bmplugin arguments', () => {
   it('parses the directory, template and flags', () => {
@@ -47,6 +47,11 @@ describe('create-bmplugin arguments', () => {
   it('rejects unknown options with usage', () => {
     expect(() => parseCliArguments(['--unknown'])).toThrow(ScaffoldError)
     expect(() => parseCliArguments(['--unknown'])).toThrow(/Usage: create-bmplugin/u)
+  })
+
+  it('documents svelte as the default template', () => {
+    expect(USAGE).toContain('svelte (default)')
+    expect(USAGE).not.toMatch(/vanilla-ts, react, vue, svelte/u)
   })
 
   it('accepts one positional directory only', () => {
