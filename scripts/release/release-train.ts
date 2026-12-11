@@ -36,7 +36,6 @@ export interface ReleaseCandidate extends PackageVersion {
   tag: string
   workflow: string
   onNpm: boolean
-  tagExists: boolean
 }
 
 export function unscopedName(packageName: string): string {
@@ -50,12 +49,11 @@ export function releaseTagName(packageName: string, version: string): string {
 }
 
 /**
- * Keeps the declared order and selects packages that still need a run: either
- * the version is missing from npm, or the version is published but its package
- * tag (and therefore the download asset on the GitHub Release) is missing.
+ * Keeps the declared order and selects only packages whose exact version is
+ * still missing from npm. An unchanged version is never re-released.
  */
 export function pendingReleases(candidates: readonly ReleaseCandidate[]): ReleaseCandidate[] {
-  return candidates.filter(candidate => !candidate.onNpm || !candidate.tagExists)
+  return candidates.filter(candidate => !candidate.onNpm)
 }
 
 function readManifest(file: string): {name?: string; version?: string} {
@@ -196,7 +194,7 @@ function verifyPublished(name: string, version: string): void {
 
 function release(repository: string, sha: string, pending: readonly ReleaseCandidate[]): void {
   if (pending.length === 0) {
-    console.log('nothing to release: every package version has its tag and is on npm')
+    console.log('nothing to release: every package version is already on npm')
     return
   }
   for (const candidate of pending) {
@@ -211,7 +209,7 @@ function release(repository: string, sha: string, pending: readonly ReleaseCandi
   }
 }
 
-function buildCandidates(repository: string, versions: readonly PackageVersion[]): ReleaseCandidate[] {
+function buildCandidates(versions: readonly PackageVersion[]): ReleaseCandidate[] {
   return RELEASE_UNITS.map(unit => {
     const entry = versions.find(candidate => candidate.name === unit.name)
     if (entry === undefined) throw new Error(`no package.json version found for ${unit.name}`)
@@ -221,8 +219,7 @@ function buildCandidates(repository: string, versions: readonly PackageVersion[]
       version: entry.version,
       tag,
       workflow: unit.workflow,
-      onNpm: isPublished(entry.name, entry.version),
-      tagExists: tagTargetSha(repository, tag) !== undefined
+      onNpm: isPublished(entry.name, entry.version)
     }
   })
 }
@@ -235,9 +232,7 @@ function usage(): never {
 }
 
 function describeCandidate(candidate: ReleaseCandidate): string {
-  if (!candidate.onNpm) return 'not on npm'
-  if (!candidate.tagExists) return 'on npm, tag missing (will create the release asset)'
-  return 'done'
+  return candidate.onNpm ? 'unchanged (already on npm)' : 'new version'
 }
 
 function main(): void {
@@ -252,10 +247,10 @@ function main(): void {
   if (command === undefined) usage()
   const repository = parsed.values.repository ?? process.env.GITHUB_REPOSITORY
   if (repository === undefined) usage()
-  const candidates = buildCandidates(repository, workspaceVersions(process.cwd()))
+  const candidates = buildCandidates(workspaceVersions(process.cwd()))
   for (const candidate of candidates) {
     const state = describeCandidate(candidate)
-    console.log(`${state === 'done' ? '✓' : '▸'} ${candidate.name}@${candidate.version} (${state})`)
+    console.log(`${candidate.onNpm ? '✓' : '▸'} ${candidate.name}@${candidate.version} (${state})`)
   }
   const pending = pendingReleases(candidates)
   if (command === 'plan' || parsed.values['dry-run']) return
