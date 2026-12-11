@@ -61,8 +61,11 @@ npm publish .release/bmfts-0.3.0.tgz --access public
 ```
 
 也可以先运行对应 workflow 的 `workflow_dispatch`，下载它上传的 tarball 再执行
-`npm publish`——字节与正式发布完全相同。首次发布没有 provenance，属预期；随后按下一节
-配置 Trusted Publisher。
+`npm publish`——字节与正式发布完全相同。首次发布没有 provenance，属预期。
+
+Trusted Publisher 留到下一个版本发布前再配置：新建配置必须在 2 天内完成一次经该
+workflow 的 `npm publish` 才会绑定。首次发布后的 tag 运行只会跳过 npm publish 并补建
+Release，不会完成绑定。
 
 ## 维护者一次性配置
 
@@ -82,8 +85,9 @@ npm（每个包，包管理员）：
    `release-bmfts.yml`）、环境名 `npm-release`。
 4. 如果默认只允许 staged publish，显式启用 `npm publish`。
 5. 这些字段区分大小写且保存时不校验，拼错要到下一次发布才暴露；配置后需要在 2 天内
-   完成一次通过该 workflow 的发布，npm 才会绑定并生效。
-6. 绑定后停用 token 发布，并撤销首次发布用的临时 token。
+   完成一次通过该 workflow 的发布，npm 才会绑定并生效，过期后只能删除重建。
+6. 已创建的连接不能修改字段，只能删除重建；workflow 文件名因此不要改，改名会中断发布。
+7. 绑定后停用 token 发布，并撤销首次发布用的临时 token。
 
 ## 发布前检查
 
