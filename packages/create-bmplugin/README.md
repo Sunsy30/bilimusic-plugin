@@ -20,7 +20,7 @@ node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 
 ## 常用参数
 
-- `--template <name>` — 选择模板
+- `--template <name>` — 选择模板，默认 `svelte`
 - `--name <package-name>`、`--id <author.tool>` — 覆盖包名与 manifest id
 - `--platforms <list>` — 逗号分隔的平台，默认 `windows,macos,linux`
 - `--minimal` — 只保留视图骨架与空目录（仅单插件模板）
@@ -30,14 +30,25 @@ node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 
 生成项目的依赖固定在仓库已验证的版本，清单见 `src/pins.ts`；`pins.test.ts` 会在版本漂移时失败。
 
-Svelte 模板默认额外写入 `.mcp.json`、`AGENTS.md`、`.claude/CLAUDE.md`、
-`.claude/agents/svelte-file-editor.md` 与 `.claude/skills/` 下的两个官方 skills；
-`--no-svelte-ai` 可跳过这些文件。生成项目的 README 会列出各家 harness 的接入步骤：
-Claude Code 首次打开时批准项目 `svelte` MCP 服务器（选择 "Use this and all future
-MCP servers" 可长期启用）；Cursor、VS Code、Codex CLI、GitHub Copilot CLI 需要按 README
-手动添加一次 `npx -y @sveltejs/mcp` stdio 服务器。`.mcp.json` 有意保持上游未锁版本的
+## Svelte AI 设施
+
+`svelte` 模板默认生成官方 Svelte AI 工具链，`--no-svelte-ai` 可关闭；非 Svelte 模板不生成这些文件。
+
+- `.mcp.json` — 启动 `npx -y @sveltejs/mcp` stdio 服务器；
+- `AGENTS.md`、`.claude/CLAUDE.md` — 约束 Svelte 5 写法与 MCP 工具用法；
+- `.claude/agents/svelte-file-editor.md` — 面向 `.svelte`/`.svelte.ts` 的编辑子代理；
+- `.claude/skills/` — `svelte-code-writer` 与 `svelte-core-bestpractices` 两个官方 skill。
+
+生成项目的 README 会列出各家 harness 的接入步骤：Claude Code 首次打开时批准项目
+`svelte` MCP 服务器（选择 "Use this and all future MCP servers" 可长期启用）；Cursor、
+VS Code、Codex CLI、GitHub Copilot CLI 需要按 README 手动添加一次
+`npx -y @sveltejs/mcp` stdio 服务器。`.mcp.json` 有意保持上游未锁版本的
 `npx -y @sveltejs/mcp`，需要可复现工具链时自行 pin 版本。上游说明见
 [svelte.dev/docs/ai](https://svelte.dev/docs/ai)。
+
+文件从 [sveltejs/ai-tools](https://github.com/sveltejs/ai-tools) vendoring，来源 commit
+记录在 `src/svelte-ai.ts` 顶部。升级时复制上游 `tools/instructions`、`tools/skills` 与
+`tools/agents`，更新 commit 注释，并单独提交 + 跑 `scaffold.test.ts` 的文件快照。
 
 ## 生成后
 
