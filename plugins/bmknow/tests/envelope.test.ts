@@ -1,6 +1,6 @@
 import {create, toBinary} from '@bufbuild/protobuf'
-import type {FtsError, FtsErrorCode, FtsStats} from 'bmfts'
-import {EngineSchema, IndexEnvelopeSchema, StatsSchema} from 'bmfts/envelope'
+import type {FtsError, FtsErrorCode, FtsStats} from '@sunsy30-repo/bmfts'
+import {EngineSchema, IndexEnvelopeSchema, StatsSchema} from '@sunsy30-repo/bmfts/envelope'
 import {describe, expect, it} from 'vitest'
 import {ENGINE_CONFIG_HASH} from '../src/contracts/descriptor.ts'
 import {

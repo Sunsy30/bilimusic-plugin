@@ -3,8 +3,8 @@
 // Node baseline for FTS-12b; the QuickJS/mobile half of that task depends on
 // FTS-10 and is intentionally not claimed here. Run after a package build:
 //
-//   pnpm --filter bmfts-minisearch run build
-//   pnpm --filter bmfts-minisearch run bench
+//   pnpm --filter @sunsy30-repo/bmfts-minisearch run build
+//   pnpm --filter @sunsy30-repo/bmfts-minisearch run bench
 //
 // `--json` prints only the report; `--gate` exits 1 when a D3 budget is missed.
 // The default run never fails CI: the current uncompressed JSON payload is
@@ -17,7 +17,7 @@ import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import process from 'node:process'
 import {fileURLToPath} from 'node:url'
-import type {FtsDocument, IndexDescriptor} from 'bmfts'
+import type {FtsDocument, IndexDescriptor} from '@sunsy30-repo/bmfts'
 import {createIndex, createMemoryIndexStore, ENGINE_ID, ENGINE_VERSION, type BmftsIndex} from '../dist/index.js'
 
 interface CorpusDocument {

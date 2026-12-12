@@ -1,7 +1,13 @@
 import {readFile} from 'node:fs/promises'
-import {computeConfigHash, type FtsConfig, type FtsDocument, type IndexDescriptor, type Tokenizer} from 'bmfts'
-import type {IndexEnvelope} from 'bmfts/envelope'
-import {IndexEnvelopeSchema} from 'bmfts/envelope'
+import {
+  computeConfigHash,
+  type FtsConfig,
+  type FtsDocument,
+  type IndexDescriptor,
+  type Tokenizer
+} from '@sunsy30-repo/bmfts'
+import type {IndexEnvelope} from '@sunsy30-repo/bmfts/envelope'
+import {IndexEnvelopeSchema} from '@sunsy30-repo/bmfts/envelope'
 import {fromBinary, toBinary} from '@bufbuild/protobuf'
 import {describe, expect, it} from 'vitest'
 import {createIndex, ENGINE_ID, ENGINE_VERSION, MAX_QUERY_LENGTH, type BmftsIndex} from './engine.js'

@@ -7,7 +7,7 @@
 
 - `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools` — 第一方包，由独立仓库维护。
 - `vite`（MIT）— `@bilimusic/vite-bmplugin` 的 peer dependency。
-- `minisearch` 7.2.0（MIT）— `bmfts-minisearch` 的引擎依赖。
+- `minisearch` 7.2.0（MIT）— `@sunsy30-repo/bmfts-minisearch` 的引擎依赖。
 - `@msgpack/msgpack` 3.1.3（ISC）— `bmknow` 的 manifest payload 编解码；随插件 bundle 发布，不单独发包。
 
 ## 构建、测试与模板工具链（不随包发布）
@@ -62,5 +62,5 @@ SOFTWARE.
 
 ## 计划中的第三方组件（随对应包引入时补齐）
 
-- @bufbuild/protobuf（FTS 信封，`bmfts` 与 `bmfts-minisearch`）
+- @bufbuild/protobuf（FTS 信封，`@sunsy30-repo/bmfts` 与 `@sunsy30-repo/bmfts-minisearch`）
 - msgpack（索引 payload）

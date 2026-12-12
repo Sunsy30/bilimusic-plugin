@@ -1,4 +1,4 @@
-import type {Tokenizer} from 'bmfts'
+import type {Tokenizer} from '@sunsy30-repo/bmfts'
 import {describe, expect, it} from 'vitest'
 import {
   cjkBigramV1,

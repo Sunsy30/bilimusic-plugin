@@ -1,5 +1,5 @@
-import type {IndexEnvelope} from 'bmfts/envelope'
-import {EngineSchema, IndexEnvelopeSchema, StatsSchema} from 'bmfts/envelope'
+import type {IndexEnvelope} from '@sunsy30-repo/bmfts/envelope'
+import {EngineSchema, IndexEnvelopeSchema, StatsSchema} from '@sunsy30-repo/bmfts/envelope'
 import {create, fromBinary, toBinary} from '@bufbuild/protobuf'
 
 /** Registered envelope format written by this engine. */

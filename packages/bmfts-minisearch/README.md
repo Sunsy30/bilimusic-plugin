@@ -1,6 +1,6 @@
 # bmfts-minisearch
 
-BiliMusic 全文检索契约（[`bmfts`](https://www.npmjs.com/package/bmfts)）的
+BiliMusic 全文检索契约（[`@sunsy30-repo/bmfts`](https://www.npmjs.com/package/@sunsy30-repo/bmfts)）的
 MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插件打包器打进自己的代码。
 
 ## 安装
@@ -10,7 +10,7 @@ MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插�
 ```json
 {
   "dependencies": {
-    "bmfts-minisearch": "^{{version}}"
+    "@sunsy30-repo/bmfts-minisearch": "^{{version}}"
   }
 }
 ```
@@ -20,20 +20,20 @@ MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插�
 ```json
 {
   "dependencies": {
-    "bmfts-minisearch": "{{release-url}}"
+    "@sunsy30-repo/bmfts-minisearch": "{{release-url}}"
   }
 }
 ```
 
-然后执行 `pnpm install` 或 `npm install`。它依赖的 `bmfts` 按普通依赖解析：`bmfts` 已发布
-到 npm 时会自动安装；如果 `bmfts` 也只有 Release tarball，npm 可以把两个 URL 都写进顶层
+然后执行 `pnpm install` 或 `npm install`。它依赖的 `@sunsy30-repo/bmfts` 按普通依赖解析：该包已发布
+到 npm 时会自动安装；如果它也只有 Release tarball，npm 可以把两个 URL 都写进顶层
 `dependencies`，由 npm 复用同一个版本。pnpm 12 需要把 `overrides` 写在 `pnpm-workspace.yaml`
 （`package.json` 里的 `pnpm` 字段不再读取），并允许 URL 子依赖：
 
 ```yaml
 blockExoticSubdeps: false
 overrides:
-  bmfts: https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v<版本>/bmfts-<版本>.tgz
+  '@sunsy30-repo/bmfts': https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v<版本>/sunsy30-repo-bmfts-<版本>.tgz
 ```
 
 示例中的版本与下载地址在发布时替换为当次 tag。
@@ -117,7 +117,7 @@ FTS-15/FTS-16 用实测替换）。
 ## 使用
 
 ```ts
-import {createIndex} from 'bmfts-minisearch'
+import {createIndex} from '@sunsy30-repo/bmfts-minisearch'
 
 // cjk-bigram-v1 与 unicode-v1 无需传入 tokenizer。
 const index = createIndex({
@@ -150,6 +150,6 @@ const response = await index.search({query: '音乐', limit: 10})
 ## 开发
 
 ```sh
-pnpm --filter bmfts-minisearch run build
+pnpm --filter @sunsy30-repo/bmfts-minisearch run build
 npx vitest run --project unit packages/bmfts-minisearch
 ```

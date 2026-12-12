@@ -1,4 +1,4 @@
-import type {IndexStore} from 'bmfts'
+import type {IndexStore} from '@sunsy30-repo/bmfts'
 import {describe, expect, it} from 'vitest'
 import {MAX_KEY_BYTES} from './store-utils.js'
 

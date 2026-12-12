@@ -123,10 +123,10 @@ describe('published package', () => {
   type FtsError,
   type FtsErrorCode,
   type NormalizedFtsConfig
-} from 'bmfts'
-import type {FtsFormat, FtsHit, FtsStats, IndexDescriptor, IndexEntry, IndexStore, IndexStoreCapabilities} from 'bmfts'
-import type {SearchRequest, SearchResponse, Tokenizer, TokenizerId} from 'bmfts'
-import {IndexEnvelopeSchema} from 'bmfts/envelope'
+} from '@sunsy30-repo/bmfts'
+import type {FtsFormat, FtsHit, FtsStats, IndexDescriptor, IndexEntry, IndexStore, IndexStoreCapabilities} from '@sunsy30-repo/bmfts'
+import type {SearchRequest, SearchResponse, Tokenizer, TokenizerId} from '@sunsy30-repo/bmfts'
+import {IndexEnvelopeSchema} from '@sunsy30-repo/bmfts/envelope'
 
 export type PublicTypes = [
   FtsConfig,
@@ -168,10 +168,12 @@ export const envelope = IndexEnvelopeSchema
       project
     )
     run(process.execPath, [tsc, '--noEmit', '-p', project], project)
-    const installed = JSON.parse(await readFile(join(project, 'node_modules/bmfts/package.json'), 'utf8')) as {
+    const installed = JSON.parse(
+      await readFile(join(project, 'node_modules/@sunsy30-repo/bmfts/package.json'), 'utf8')
+    ) as {
       name?: string
     }
-    expect(installed.name).toBe('bmfts')
+    expect(installed.name).toBe('@sunsy30-repo/bmfts')
     const installedProtobuf = JSON.parse(
       await readFile(join(project, 'node_modules/@bufbuild/protobuf/package.json'), 'utf8')
     ) as {version?: string}

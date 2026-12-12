@@ -6,12 +6,12 @@
 
 ## 版本轴
 
-| 轴           | 位置                                                                       | 规则                                                                     |
-| ------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| npm 包版本   | `bmfts`、`bmfts-minisearch`、`@bilimusic/vite-bmplugin`、`create-bmplugin` | 各自独立 semver，独立发版；一个包升级不要求另一个同步升级                |
-| 工具链依赖   | `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools`                         | 由 `packages/create-bmplugin/src/pins.ts` 固定版本，本仓库不随其版本联动 |
-| 宿主 API     | manifest `hostApiVersion`、`minAppVersion`                                 | 描述插件与宿主应用的 API 契约，升级需要宿主侧同步                        |
-| 插件产物契约 | payload `schemaVersion`、信封 `format`、`engine.version`                   | 各自独立；任一变化都必须显式升级并说明迁移方式                           |
+| 轴           | 位置                                                                                                   | 规则                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| npm 包版本   | `@sunsy30-repo/bmfts`、`@sunsy30-repo/bmfts-minisearch`、`@bilimusic/vite-bmplugin`、`create-bmplugin` | 各自独立 semver，独立发版；一个包升级不要求另一个同步升级                |
+| 工具链依赖   | `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools`                                                     | 由 `packages/create-bmplugin/src/pins.ts` 固定版本，本仓库不随其版本联动 |
+| 宿主 API     | manifest `hostApiVersion`、`minAppVersion`                                                             | 描述插件与宿主应用的 API 契约，升级需要宿主侧同步                        |
+| 插件产物契约 | payload `schemaVersion`、信封 `format`、`engine.version`                                               | 各自独立；任一变化都必须显式升级并说明迁移方式                           |
 
 跨包升级依赖时，同时更新 `pins.ts`、生成模板和本文件，`pins.test.ts` 会拦住漂移。
 
@@ -19,14 +19,14 @@
 
 每个公开包都有自己的 tag、workflow 和 npm trusted publisher：
 
-| 包                         | tag                           | workflow                       | 顺序 |
-| -------------------------- | ----------------------------- | ------------------------------ | ---- |
-| `bmfts`                    | `bmfts-v<version>`            | `release-bmfts.yml`            | 1    |
-| `bmfts-minisearch`         | `bmfts-minisearch-v<version>` | `release-bmfts-minisearch.yml` | 2    |
-| `@bilimusic/vite-bmplugin` | `vite-bmplugin-v<version>`    | `release-vite-bmplugin.yml`    | 3    |
-| `create-bmplugin`          | `create-bmplugin-v<version>`  | `release-create-bmplugin.yml`  | 4    |
+| 包                               | tag                           | workflow                       | 顺序 |
+| -------------------------------- | ----------------------------- | ------------------------------ | ---- |
+| `@sunsy30-repo/bmfts`            | `bmfts-v<version>`            | `release-bmfts.yml`            | 1    |
+| `@sunsy30-repo/bmfts-minisearch` | `bmfts-minisearch-v<version>` | `release-bmfts-minisearch.yml` | 2    |
+| `@bilimusic/vite-bmplugin`       | `vite-bmplugin-v<version>`    | `release-vite-bmplugin.yml`    | 3    |
+| `create-bmplugin`                | `create-bmplugin-v<version>`  | `release-create-bmplugin.yml`  | 4    |
 
-- 顺序由已发布依赖决定：`bmfts-minisearch` 的 `bmfts` 范围、生成模板里固定的
+- 顺序由已发布依赖决定：`@sunsy30-repo/bmfts-minisearch` 的 `@sunsy30-repo/bmfts` 范围、生成模板里固定的
   `@bilimusic/vite-bmplugin` 版本都必须先能安装；倒序发布会留下装不上的版本。
 - tag 必须指向 `main` 上包含该版本 `package.json` 的提交。workflow 会校验 tag 与版本、
   `repository.url`，并拒绝不在 `main` 历史里的 tag。
@@ -44,7 +44,7 @@
 ## 发布流程
 
 1. 在 `main` 上修改目标包的 `version`（连带 `pins.ts`、生成模板与测试），合并并等待 CI 通过。
-2. 在包含该版本的 `main` 提交上打 tag：`git tag bmfts-v0.3.0 && git push origin bmfts-v0.3.0`。
+2. 在包含该版本的 `main` 提交上打 tag：`git tag bmfts-v0.4.0 && git push origin bmfts-v0.4.0`。
 3. `pack` job 先校验 tag 指向 `main`、tag 与 `package.json` 版本一致，再执行
    `pnpm install --frozen-lockfile`、`pnpm ci:full` 和
    `node scripts/release/npm-package.ts pack`，把同一个 tarball 上传为 artifact。
@@ -70,7 +70,7 @@ git push origin release-v2026-12-11
 1. 校验 tag 在 `main` 历史里；
 2. 读取各包 `package.json` 的版本，用 `npm view <pkg>@<version>` 判断这个精确版本是否已在
    npm；
-3. 只对版本号有变更（npm 上还没有该版本）的包，按 bmfts → bmfts-minisearch → vite-bmplugin
+3. 只对版本号有变更（npm 上还没有该版本）的包，按 `@sunsy30-repo/bmfts` → `@sunsy30-repo/bmfts-minisearch` → vite-bmplugin
    → create-bmplugin 的顺序，在同一个提交上创建 `<包名>-v<版本>` tag，并用
    `workflow_dispatch` 调用该包的 workflow（`publish_npm=true`）；
 4. 版本号没变的包保持原样，不构建、不发布；
@@ -90,10 +90,10 @@ git push origin release-v2026-12-11
 
 ```sh
 gh workflow run release-bmfts.yml --repo Sunsy30/bilimusic-plugin --ref main \
-  -f version=0.3.1 -f publish_npm=false
+  -f version=0.4.1 -f publish_npm=false
 ```
 
-- 在 `main` 上运行时，workflow 用 `version` 拼出 tag（`bmfts-v0.3.1`），创建 Release 时由
+- 在 `main` 上运行时，workflow 用 `version` 拼出 tag（`bmfts-v0.4.1`），创建 Release 时由
   `GITHUB_TOKEN` 补建该 tag；这类 tag 不会触发 `push` workflow。
 - `version` 必须与 `main` 上该包的 `package.json` 一致，否则 tag 校验直接失败。
 - `publish` job 仍需一次 `npm-release` 审批；`main` 已在 environment 的允许分支里。
@@ -104,7 +104,7 @@ gh workflow run release-bmfts.yml --repo Sunsy30/bilimusic-plugin --ref main \
 之后要正式发到 npm，再对同一个 tag 运行一次：
 
 ```sh
-gh workflow run release-bmfts.yml --ref bmfts-v0.3.1 -f publish_npm=true
+gh workflow run release-bmfts.yml --ref bmfts-v0.4.1 -f publish_npm=true
 ```
 
 已有 Release 时只更新资产；`--skip-existing` 保证字节一致时不重复发布。tag push 仍然发布
@@ -114,13 +114,13 @@ npm（聚合发布也走 `publish_npm=true`）；`workflow_dispatch` 默认（`p
 ## 首次发布
 
 npm 的 Trusted Publisher 只能配置在已存在的包上，OIDC 不能创建新包。四个包的首次发布
-由 `@bilimusic` scope 的维护者手工完成，顺序同上：
+由拥有对应包发布权限的维护者手工完成，顺序同上：
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm ci:full
-node scripts/release/npm-package.ts pack --package bmfts --out-dir .release
-npm publish .release/bmfts-0.3.0.tgz --access public
+node scripts/release/npm-package.ts pack --package @sunsy30-repo/bmfts --out-dir .release
+npm publish .release/sunsy30-repo-bmfts-0.4.0.tgz --access public
 ```
 
 也可以先运行对应 workflow 的 `workflow_dispatch`，下载它上传的 tarball 再执行
@@ -197,8 +197,8 @@ Release 上看到的是当前版本，仓库里保持占位符。新增安装示
   被重新校验。
 - 带 `bin` 的包（`create-bmplugin`、`vite-bmplugin`）安装后直接 `pnpm exec <bin>`。
 
-安装时运行时依赖仍从 npm registry 解析，所以依赖包必须先发布：`bmfts-minisearch` 需要
-`bmfts`，`create-bmplugin` 生成的模板需要 `@bilimusic/vite-bmplugin` 与宿主工具链。
+安装时运行时依赖仍从 npm registry 解析，所以依赖包必须先发布：`@sunsy30-repo/bmfts-minisearch` 需要
+`@sunsy30-repo/bmfts`，`create-bmplugin` 生成的模板需要 `@bilimusic/vite-bmplugin` 与宿主工具链。
 
 被依赖的包也只有 Release 时，两个包管理器的处理不同：
 
@@ -210,10 +210,10 @@ Release 上看到的是当前版本，仓库里保持占位符。新增安装示
 ```yaml
 blockExoticSubdeps: false
 overrides:
-  bmfts: https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v0.3.0/bmfts-0.3.0.tgz
+  '@sunsy30-repo/bmfts': https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v0.4.0/sunsy30-repo-bmfts-0.4.0.tgz
 ```
 
-如果按发布顺序先发布 `bmfts`，直接用上面的简单写法即可，不需要 override。
+如果按发布顺序先发布 `@sunsy30-repo/bmfts`，直接用上面的简单写法即可，不需要 override。
 
 ## deprecate 与回滚
 

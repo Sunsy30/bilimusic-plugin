@@ -1,4 +1,4 @@
-import type {IndexDescriptor} from 'bmfts'
+import type {IndexDescriptor} from '@sunsy30-repo/bmfts'
 
 /** Registered bmknow manifest format written into the shared envelope header. */
 export const BMKNOW_FORMAT = 'bmknow/1'

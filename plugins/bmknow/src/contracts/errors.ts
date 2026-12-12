@@ -1,4 +1,4 @@
-import type {FtsError, FtsErrorCode} from 'bmfts'
+import type {FtsError, FtsErrorCode} from '@sunsy30-repo/bmfts'
 
 /**
  * Creates an error carrying one registered FTS code. Messages never include
