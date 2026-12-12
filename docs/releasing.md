@@ -152,6 +152,16 @@ npm（每个包，包管理员）：
 6. 已创建的连接不能修改字段，只能删除重建；workflow 文件名因此不要改，改名会中断发布。
 7. 绑定后停用 token 发布，并撤销首次发布用的临时 token。
 
+### OIDC 发布的实现要求
+
+- `publish` job 的 `setup-node` 必须设置 `registry-url`，否则 npm 不会发起 OIDC 交换。
+  setup-node 同时会写入一行空的 `_authToken`（`NODE_AUTH_TOKEN` 未设置时展开为空），
+  npm 会把它当成已配置的 token 认证并报 `ENEEDAUTH`，所以发布前要删掉这一行。
+- OIDC 交换失败时 npm 只报 `ENEEDAUTH`。带 OIDC token 直接
+  `POST https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/<包名>` 能看到原因，
+  例如 `package not found` 表示该包没有匹配 repo、workflow 文件名与环境名的 Trusted Publisher。
+- npm 索引新版本可能需要一两分钟，发布脚本最多轮询 3 分钟再判定失败。
+
 ## 发布前检查
 
 ```sh
