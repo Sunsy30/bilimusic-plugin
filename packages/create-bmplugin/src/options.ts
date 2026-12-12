@@ -54,7 +54,7 @@ function validatePlatforms(requested: readonly string[]): readonly string[] {
 }
 
 async function resolveTemplate(parsed: CliArguments, prompt: ScaffoldPrompt): Promise<string> {
-  if (parsed.template !== undefined) return Promise.resolve(parsed.template)
+  if (parsed.template !== undefined) return parsed.template
   const mode = await prompt.select(
     'Select a page type',
     [

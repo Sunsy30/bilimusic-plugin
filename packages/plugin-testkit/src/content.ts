@@ -44,8 +44,9 @@ function bad(): never {
   throw new PluginError('invalid_argument', 'Invalid content request')
 }
 function allowedUrl(url: string, allow: Json | undefined) {
-  const target = new URL(url)
+  const target = URL.parse(url)
   if (
+    !target ||
     target.protocol !== 'https:' ||
     target.username ||
     target.password ||
@@ -65,7 +66,7 @@ function allowedUrl(url: string, allow: Json | undefined) {
       return false
     const prefix = rule.pathPrefix
     return (
-      new URL(rule.origin).origin === target.origin &&
+      URL.parse(rule.origin)?.origin === target.origin &&
       Array.isArray(rule.methods) &&
       rule.methods.includes('GET') &&
       (target.pathname === prefix || target.pathname.startsWith(prefix.endsWith('/') ? prefix : prefix + '/'))

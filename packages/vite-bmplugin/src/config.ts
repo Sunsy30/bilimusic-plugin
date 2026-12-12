@@ -1,4 +1,5 @@
-import {normalizeIcon} from './command.js'
+import {isPackagePath, STANDARD_COMPONENTS} from '@bilimusic/plugin-sdk/contract'
+import {normalizeIcon, normalizeIconReference} from './command.js'
 import type {PermissionName} from '@bilimusic/plugin-sdk/permissions'
 import type {
   ActivationEvent,
@@ -29,6 +30,7 @@ import {
   expectRecord,
   expectString,
   expectStringArray,
+  expectUiEntry,
   expectVersion,
   isRecord
 } from './validation.js'
@@ -298,39 +300,49 @@ function normalizeCommand(value: unknown, label: string): CommandContribution {
   return contribution
 }
 
+const componentNames = Object.keys(STANDARD_COMPONENTS) as (keyof typeof STANDARD_COMPONENTS)[]
+
 function normalizeView(value: unknown, label: string): ViewContribution {
   const view = expectRecord(value, label)
-  if (view.renderer === 'standard') {
-    assertKnownKeys(
-      view,
-      [
-        'id',
-        'title',
-        'renderer',
-        'registration',
-        'uiEntry',
-        'presentation',
-        'skeleton',
-        'components',
-        'fallback',
-        'icon'
-      ],
-      label
-    )
-    expectLocalId(view.id, label + '.id')
-    expectLocalId(view.registration, label + '.registration')
-    expectString(view.uiEntry, label + '.uiEntry', 512)
-    return view as unknown as ViewContribution
-  }
-  assertKnownKeys(view, ['id', 'title', 'entry', 'presentation', 'renderer', 'skeleton', 'icon'], label)
-  if (view.renderer !== undefined && view.renderer !== 'webview') fail('Unknown renderer')
-  if (view.renderer || view.skeleton || view.icon) return view as unknown as ViewContribution
-  return {
+  const shared = ['id', 'title', 'presentation', 'renderer', 'skeleton', 'icon']
+  const renderer =
+    view.renderer === undefined
+      ? undefined
+      : expectEnum(view.renderer, ['standard', 'webview'] as const, `${label}.renderer`)
+  assertKnownKeys(
+    view,
+    renderer === 'standard' ? [...shared, 'registration', 'uiEntry', 'components', 'fallback'] : [...shared, 'entry'],
+    label
+  )
+  const common: Pick<ViewContribution, 'id' | 'title' | 'presentation' | 'skeleton' | 'icon'> = {
     id: expectLocalId(view.id, `${label}.id`),
     title: expectString(view.title, `${label}.title`, 160),
-    entry: expectString(view.entry, `${label}.entry`, 512),
     presentation: expectEnum(view.presentation, ['page', 'panel', 'dialog'] as const, `${label}.presentation`)
   }
+  if (view.skeleton !== undefined)
+    common.skeleton = expectEnum(view.skeleton, ['list', 'detail', 'grid'] as const, `${label}.skeleton`)
+  if (view.icon !== undefined) common.icon = normalizeIconReference(view.icon, `${label}.icon`)
+  if (renderer !== 'standard') {
+    if (!isPackagePath(view.entry) || !/^views\/.+\.html$/u.test(view.entry))
+      fail(`${label}.entry must be views/<name>.html`)
+    return {...common, entry: view.entry, ...(renderer && {renderer})}
+  }
+  const result: Extract<ViewContribution, {renderer: 'standard'}> = {
+    ...common,
+    renderer,
+    registration: expectLocalId(view.registration, `${label}.registration`),
+    uiEntry: expectUiEntry(view.uiEntry, `${label}.uiEntry`)
+  }
+  if (view.fallback !== undefined) result.fallback = expectLocalId(view.fallback, `${label}.fallback`)
+  if (view.components !== undefined) {
+    const path = `${label}.components`
+    const components = expectArray(view.components, path)
+    if (!components.length || components.length > componentNames.length)
+      fail(`${path} must contain 1 to ${componentNames.length} components`)
+    result.components = components.map((item, index) => expectEnum(item, componentNames, `${path}[${index}]`))
+    assertUnique(result.components, path)
+  }
+  return result
 }
 
 function normalizeTitledEntry(value: unknown, label: string): ThemeContribution {
@@ -355,20 +367,25 @@ const SLOT_TEMPLATE_BY_PLACEMENT: Record<SlotPlacement, SlotTemplate> = {
 function normalizeSlot(value: unknown, label: string): SlotContribution {
   const slot = expectRecord(value, label)
   assertKnownKeys(slot, ['id', 'title', 'placement', 'template', 'command', 'tabLabel', 'icon'], label)
-  expectLocalId(slot.id, `${label}.id`)
-  expectString(slot.title, `${label}.title`, 160)
+  const common: Pick<SlotContribution, 'id' | 'title' | 'command' | 'icon'> = {
+    id: expectLocalId(slot.id, `${label}.id`),
+    title: expectString(slot.title, `${label}.title`, 160)
+  }
   const placement = expectEnum(slot.placement, SLOT_PLACEMENTS, `${label}.placement`)
   const template = expectEnum(slot.template, SLOT_TEMPLATES, `${label}.template`)
   const expectedTemplate = SLOT_TEMPLATE_BY_PLACEMENT[placement]
   if (template !== expectedTemplate) {
     fail(`${label}.template must be '${expectedTemplate}' when ${label}.placement is '${placement}'`)
   }
-  if (slot.command !== undefined) expectLocalId(slot.command, `${label}.command`)
-  if (slot.tabLabel !== undefined) {
-    if (template !== 'rankedList') fail(`${label}.tabLabel is only allowed with template 'rankedList'`)
-    expectString(slot.tabLabel, `${label}.tabLabel`, 80)
+  if (slot.command !== undefined) common.command = expectLocalId(slot.command, `${label}.command`)
+  if (slot.icon !== undefined) common.icon = normalizeIconReference(slot.icon, `${label}.icon`)
+  if (placement === 'explore.cards') {
+    if (slot.tabLabel !== undefined) fail(`${label}.tabLabel is only allowed with template 'rankedList'`)
+    return {...common, placement, template: 'card'}
   }
-  return slot as unknown as SlotContribution
+  const result: SlotContribution = {...common, placement, template: 'rankedList'}
+  if (slot.tabLabel !== undefined) result.tabLabel = expectString(slot.tabLabel, `${label}.tabLabel`, 80)
+  return result
 }
 
 function normalizeSetting(value: unknown, label: string): SettingContribution {
@@ -448,14 +465,14 @@ function normalizeContributes(value: unknown, label: string): ContributesConfig 
     )
   }
   if (contributes.icons !== undefined)
-    normalized.icons = expectArray(contributes.icons, label + '.icons').map(value => {
-      const icon = expectRecord(value, label + '.icons')
-      assertKnownKeys(icon, ['id', 'entry', 'name'], label)
-      return {
-        id: expectLocalId(icon.id, label),
-        entry: expectString(icon.entry, label, 512),
-        name: expectString(icon.name, label, 128)
-      }
+    normalized.icons = expectArray(contributes.icons, `${label}.icons`).map((value, index) => {
+      const path = `${label}.icons[${index}]`
+      const icon = expectRecord(value, path)
+      assertKnownKeys(icon, ['id', 'entry', 'name'], path)
+      const id = expectLocalId(icon.id, `${path}.id`)
+      if (!isPackagePath(icon.entry) || !/^icons\/.+\.json$/u.test(icon.entry))
+        fail(`${path}.entry must be icons/<name>.json`)
+      return {id, entry: icon.entry, name: expectLocalId(icon.name, `${path}.name`)}
     })
   if (contributes.iconThemes !== undefined) {
     normalized.iconThemes = expectArray(contributes.iconThemes, `${label}.iconThemes`).map((item, index) =>

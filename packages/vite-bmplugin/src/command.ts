@@ -1,7 +1,15 @@
 import type {CommandContext, Json, Placement, Sdk} from '@bilimusic/plugin-sdk'
 import type {CommandContribution} from './contract.js'
 import {PLACEMENTS} from './contract.js'
-import {assertKnownKeys, expectArray, expectEnum, expectRecord, expectString, fail} from './validation.js'
+import {
+  assertKnownKeys,
+  expectArray,
+  expectEnum,
+  expectLocalId,
+  expectRecord,
+  expectString,
+  fail
+} from './validation.js'
 
 /**
  * Command handler. It runs in the backend QuickJS context, receives the SDK,
@@ -120,13 +128,15 @@ export function defineCommand<const Definition extends CommandInput>(
 
 /** Preserve legacy command icon strings and validate structured references. */
 export function normalizeIcon(input: unknown, label: string): NonNullable<CommandContribution['icon']> {
-  return typeof input === 'string' ? expectString(input, label, 512) : iconObject(input, label)
+  return typeof input === 'string' ? expectString(input, label, 512) : normalizeIconReference(input, label)
 }
-function iconObject(input: unknown, label: string) {
+
+/** Views and slots only support structured references, unlike legacy commands. */
+export function normalizeIconReference(input: unknown, label: string) {
   const icon = expectRecord(input, label)
   assertKnownKeys(icon, ['kind', 'id'], label)
   return {
     kind: expectEnum(icon.kind, ['host', 'plugin'] as const, label + '.kind'),
-    id: expectString(icon.id, label + '.id', 128)
+    id: expectLocalId(icon.id, label + '.id')
   }
 }

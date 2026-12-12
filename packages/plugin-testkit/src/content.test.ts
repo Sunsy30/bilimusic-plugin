@@ -53,6 +53,7 @@ describe('content host', () => {
       sdk.views.handle('actions', {
         refresh: () => ({title: 'Refreshed'}),
         cover: () => sdk.views.referenceArtwork({url: 'https://example.org/covers/a.jpg'}),
+        malformed: () => sdk.views.referenceArtwork({url: 'not a URL'}),
         denied: () => sdk.views.referenceArtwork({url: 'https://example.org/covers2/a.jpg'})
       })
     })
@@ -62,6 +63,7 @@ describe('content host', () => {
     expect(content.pages.get(page)?.value).toEqual({title: 'Refresh'})
     expect(await content.send(page, 'refresh')).toEqual({title: 'Refreshed'})
     await expect(content.send(page, 'denied')).rejects.toMatchObject({code: 'permission_denied'})
+    await expect(content.send(page, 'malformed')).rejects.toMatchObject({code: 'permission_denied'})
     const ref = (await content.send(page, 'cover')) as string
     expect(content.artwork(page, ref)).toEqual({url: 'https://example.org/covers/a.jpg'})
     expect(() => content.artwork('another', ref)).toThrow()

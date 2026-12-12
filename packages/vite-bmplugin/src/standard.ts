@@ -6,6 +6,7 @@ import {build, type PluginOption} from 'vite'
 import {LIMITS, validateManifestObject} from '@bilimusic/plugin-tools/core'
 import type {PluginManifest} from './contract.js'
 import {fail} from './errors.js'
+import {expectUiEntry} from './validation.js'
 
 /** Compile a single module with only the host Preact core left external per standard UI realm. */
 export async function buildStandardPages(
@@ -15,8 +16,9 @@ export async function buildStandardPages(
   plugins?: () => PluginOption[]
 ) {
   const targets = new Set<string>()
-  for (const view of manifest.contributes?.views ?? []) {
-    if (view.renderer === 'standard') targets.add(view.uiEntry)
+  for (const [index, view] of (manifest.contributes?.views ?? []).entries()) {
+    if (view.renderer === 'standard')
+      targets.add(expectUiEntry(view.uiEntry, `manifest.contributes.views[${index}].uiEntry`))
   }
   if (!targets.size) return
   validateManifestObject(manifest)
