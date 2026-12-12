@@ -440,7 +440,7 @@ describe('envelope', () => {
     await expect(index.open(index.descriptor, bytes)).rejects.toMatchObject({code: 'invalid_config'})
   })
 
-  it('rejects unsupported formats, schema versions and engine versions', async () => {
+  it('rejects unsupported formats, schema versions and engine ids', async () => {
     const {index, bytes} = await serialized()
     const target = newIndex()
 
@@ -460,10 +460,23 @@ describe('envelope', () => {
       target.open(
         index.descriptor,
         rewriteEnvelope(bytes, message => {
-          if (message.engine !== undefined) message.engine.version = '0.0.1'
+          if (message.engine !== undefined) message.engine.id = 'other-engine'
         })
       )
     ).rejects.toMatchObject({code: 'unsupported_format'})
+  })
+
+  it('opens an index written by an earlier engine version', async () => {
+    const {index, bytes} = await serialized()
+    const target = newIndex()
+    const descriptor = {...index.descriptor, engine: {...index.descriptor.engine, version: '0.5.0'}}
+    const earlier = rewriteEnvelope(bytes, message => {
+      if (message.engine !== undefined) message.engine.version = '0.5.0'
+    })
+
+    await target.open(descriptor, earlier)
+    expect((await target.stats()).documents).toBe(2)
+    expect(sorted((await target.search({query: 'music'})).hits.map(hit => hit.docId))).toEqual(['a', 'b'])
   })
 
   it('rejects descriptor and configuration mismatches', async () => {
