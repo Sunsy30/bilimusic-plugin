@@ -114,6 +114,13 @@ describe('readme rendering', () => {
     )
   })
 
+  it('fills references to other public packages with their own release URLs', () => {
+    const readme = "  '@sunsy30-repo/bmfts': '{{bmfts.release-url}}' @{{bmfts.version}}"
+    expect(renderReadme(readme, {...values, packages: [{name: '@sunsy30-repo/bmfts', version: '0.4.1'}]})).toBe(
+      "  '@sunsy30-repo/bmfts': 'https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v0.4.1/sunsy30-repo-bmfts-0.4.1.tgz' @0.4.1"
+    )
+  })
+
   it('leaves unknown placeholders untouched so typos stay visible', () => {
     expect(renderReadme('{{version}} {{unknown}}', values)).toBe('0.3.0 {{unknown}}')
   })

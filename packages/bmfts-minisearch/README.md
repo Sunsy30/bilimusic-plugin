@@ -33,7 +33,7 @@ MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插�
 ```yaml
 blockExoticSubdeps: false
 overrides:
-  '@sunsy30-repo/bmfts': https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v<版本>/sunsy30-repo-bmfts-<版本>.tgz
+  '@sunsy30-repo/bmfts': '{{bmfts.release-url}}'
 ```
 
 示例中的版本与下载地址在发布时替换为当次 tag。
