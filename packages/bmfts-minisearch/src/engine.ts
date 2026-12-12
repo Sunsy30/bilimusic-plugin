@@ -30,7 +30,7 @@ import {resolveTokenizer} from './tokenizers.js'
 export const ENGINE_ID = 'bmfts.minisearch'
 
 /** Engine implementation version; it must match the published package version. */
-export const ENGINE_VERSION = '0.6.0'
+export const ENGINE_VERSION = '0.6.1'
 
 const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 100
