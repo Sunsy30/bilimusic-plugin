@@ -1,12 +1,39 @@
 import {existsSync} from 'node:fs'
 import {mkdir, writeFile} from 'node:fs/promises'
 import {isBuiltin} from 'node:module'
-import {dirname, resolve} from 'node:path'
+import {dirname, relative, resolve} from 'node:path'
 import {build, type PluginOption} from 'vite'
 import {LIMITS, validateManifestObject} from '@bilimusic/plugin-tools/core'
 import type {PluginManifest} from './contract.js'
 import {fail} from './errors.js'
 import {expectUiEntry} from './validation.js'
+
+const STANDARD_SUFFIXES = ['.ts', '.js', '.mjs', '.tsx', '.jsx'] as const
+
+function targetLabel(target: string, ids: readonly string[]): string {
+  const names = ids.map(id => JSON.stringify(id)).join(', ')
+  return `${ids.length === 1 ? 'view' : 'views'} ${names} (${target})`
+}
+
+function displayPath(root: string, path: string): string {
+  return relative(root, path).replaceAll('\\', '/')
+}
+
+function standardEntry(root: string, target: string, ids: readonly string[]): string {
+  const stem = target.slice('code/'.length, -3)
+  const source = resolve(root, 'src/ui', stem)
+  const candidates = STANDARD_SUFFIXES.map(suffix => source + suffix).filter(path => existsSync(path))
+  const [entry, ...rest] = candidates
+  if (entry !== undefined && rest.length === 0) return entry
+  const expected = STANDARD_SUFFIXES.map(suffix => `src/ui/${stem}${suffix}`).join(', ')
+  if (candidates.length === 0)
+    fail(`No standard view module for ${targetLabel(target, ids)}: expected one of ${expected}`)
+  fail(
+    `Multiple standard view modules for ${targetLabel(target, ids)}: ${candidates
+      .map(path => displayPath(root, path))
+      .join(', ')}; keep exactly one`
+  )
+}
 
 /** Compile a single module with only the host Preact core left external per standard UI realm. */
 export async function buildStandardPages(
@@ -16,18 +43,16 @@ export async function buildStandardPages(
   plugins?: () => PluginOption[],
   production = true
 ) {
-  const targets = new Set<string>()
+  const targets = new Map<string, string[]>()
   for (const [index, view] of (manifest.contributes?.views ?? []).entries()) {
-    if (view.renderer === 'standard')
-      targets.add(expectUiEntry(view.uiEntry, `manifest.contributes.views[${index}].uiEntry`))
+    if (view.renderer !== 'standard') continue
+    const target = expectUiEntry(view.uiEntry, `manifest.contributes.views[${index}].uiEntry`)
+    targets.set(target, [...(targets.get(target) ?? []), view.id])
   }
   if (!targets.size) return
   validateManifestObject(manifest)
-  for (const target of targets) {
-    const source = resolve(root, 'src/ui', target.slice('code/'.length, -3))
-    const candidates = ['.ts', '.js', '.mjs', '.tsx', '.jsx'].map(ext => source + ext).filter(path => existsSync(path))
-    const entry = candidates[0]
-    if (!entry || candidates.length !== 1) fail('Expected one standard view module for ' + target + ' under src/ui')
+  for (const [target, ids] of targets) {
+    const entry = standardEntry(root, target, ids)
     const result = await build({
       root,
       configFile: false,
