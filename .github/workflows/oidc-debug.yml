@@ -1,0 +1,14 @@
+name: oidc debug
+on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report OIDC environment
+        run: |
+          echo "GITHUB_ACTIONS=${GITHUB_ACTIONS:-unset}"
+          echo "id_token_url=${ACTIONS_ID_TOKEN_REQUEST_URL:+present}"
+          echo "id_token_request_token=${ACTIONS_ID_TOKEN_REQUEST_TOKEN:+present}"
