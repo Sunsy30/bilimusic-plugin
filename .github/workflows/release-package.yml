@@ -113,6 +113,10 @@ jobs:
           # setup-node auto-caches when package.json has packageManager; this job
           # does not install pnpm, so the implicit pnpm lookup must be off.
           package-manager-cache: false
+          # Trusted publishing needs the registry in .npmrc; setup-node also writes
+          # an empty _authToken line, which is removed below so npm runs the OIDC
+          # exchange instead of token auth.
+          registry-url: https://registry.npmjs.org/
       - name: Verify release tag
         run: >-
           node scripts/release/npm-package.ts verify --package '${{ inputs.package }}'
@@ -126,6 +130,10 @@ jobs:
           echo "oidc-url=${ACTIONS_ID_TOKEN_REQUEST_URL:+present}"
           echo "oidc-token=${ACTIONS_ID_TOKEN_REQUEST_TOKEN:+present}"
           npm --version
+      - name: Drop the empty auth token setup-node writes
+        run: |
+          npmrc="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
+          if [ -f "$npmrc" ]; then sed -i "/_authToken/d" "$npmrc"; fi
       - name: Publish the packed tarball to npm
         if: "github.event_name == 'push' || inputs.publish_npm"
         run: >-
