@@ -1,15 +1,16 @@
 # bmknow
 
-BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、设置页壳、来源与分块配置的校验模型，以及以纯函数实现的工具面。索引、blob 持久化和 MCP 注册等 SDK 发布后再接线。
+BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、标准页设置界面、来源与分块配置的校验模型，以及以纯函数实现的工具面。索引、blob 持久化和 MCP 注册等 SDK 发布后再接线。
 
 ## 范围
 
-- `bmplugin.config.ts`：插件身份 `sunsy30.bmknow`、平台与 `views.open` 权限；设置页由 `src/views/settings/` 自动发现。
-- `src/views/settings/`：Svelte 5（runes）设置页，复用 `src/sources/model.ts` 做与工具面一致的校验。
-- `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝。
+- `bmplugin.config.ts`：插件身份 `sunsy30.bmknow`、平台与标准页视图声明；`minAppVersion` 为 `0.6.0`。
+- `src/ui/settings.tsx`：Standard UI 设置页，用 `@bilimusic/plugin-ui` 的宿主组件拼装，不接触 DOM。
+- `src/settings/`：设置页的状态与校验；`editor.ts` 生成 `views.handle` 的 handlers，在插件后端运行。
+- `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝；不依赖 `URL`，可在 QuickJS 与浏览器两种环境运行。
 - `src/tools/sources.ts`：D-31 形状的工具描述符，以及不依赖 SDK 的 `listSources` / `describeSource` 纯函数。
 - `src/contracts/`：`bmknow/1` manifest 的类型、MessagePack 编解码、引擎 descriptor 校验与共享信封读写；不依赖 SDK 或 Blob。
-- 不调用 `sdk.mcp.registerTool`（SDK 1.1.0 尚无此 API）；contracts 只依赖 `bmfts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。
+- 不调用 `sdk.mcp.registerTool`（SDK 1.2.0 尚无此 API）；contracts 只依赖 `bmfts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。
 
 ## 校验规则
 
@@ -21,15 +22,15 @@ BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、设�
 
 ## 命令
 
-- `pnpm run dev` — Vite 开发服务器
 - `pnpm run build` — 生成 `dist/plugin/production/sunsy30.bmknow-<version>.bmplugin`
-- `pnpm test` — 运行测试（模型、工具面、打包清单）
-- `pnpm run typecheck` — 类型检查
+- `pnpm test` — 运行测试（模型、工具面、设置页 handlers、打包清单）
+- `pnpm run typecheck` — 标准页与后端分别做类型检查
 - `pnpm run plugin:publish` — 通过 vite-bmplugin 投稿
 
 ## 手动验收
 
-1. `pnpm run dev` 或构建后装入宿主，打开“知识库设置”。
-2. 分别切换浅色/深色主题，确认输入框、按钮和错误文字对比度正常。
-3. 把窗口缩到 560 px 以下，确认两列表单折叠为单列、无横向滚动。
-4. 提交 `id = Manual`、`http://` 地址或 `overlap > maxChars / 2`，确认字段级错误可见；修正后能显示规范化 JSON。
+1. 构建后装入 0.6.0 及以上宿主，打开“知识库设置”。
+2. 分别切换浅色/深色主题，确认字段标签、按钮和错误文字对比度正常；标准组件由宿主渲染，主题应自动跟随。
+3. 窄窗口下确认表单可用、无横向滚动。
+4. 提交 `id = Manual`、`http://` 地址或 `overlap > maxChars / 2`，确认错误可见；修正后点“校验配置”显示规范化 JSON。
+5. 点“恢复默认”，确认输入框回到默认值（依赖 `revision` 重建节点）。
