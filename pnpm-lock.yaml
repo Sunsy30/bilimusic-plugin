@@ -474,10 +474,10 @@ packages:
     engines: {node: '>=6.9.0'}
 
   '@bilimusic/plugin-sdk@1.2.0':
-    resolution: {integrity: sha512-uWCoDdy++0qaqT/YT/ngB/AfjxK9YBjktxVidT4GXD7OCV8ml40EkbbQNkcp1yf9oZlFxxyxox/3h/zWmZFVbg==}
+    resolution: {integrity: sha512-zvKR0uV3p1ON4TdSk/3we5jdzTqYuG42ALJwgcn++VknsL0leMM2QV1mMkabOKmyUwamgiYmJ7KKy9/uJNUAXw==}
 
   '@bilimusic/plugin-tools@1.2.0':
-    resolution: {integrity: sha512-OATy2rnT0AwyUyFQ4QJgJn9u0LC349ZyY284jsmN+c/F5SyH2fY1YyNY7BuDeo09QOq1i/j9Dr1SpVLDD3sFZg==}
+    resolution: {integrity: sha512-ldGN4M12RCypea2J9eYFBLEexD6bch9dseSSCUEmTD2meBU+AcoASBNMyGHnw0+l8t/Z37rLXZdUDsMu3j4hVw==}
     engines: {node: '>=22'}
     hasBin: true
 
