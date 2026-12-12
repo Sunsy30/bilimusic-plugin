@@ -6,12 +6,12 @@
 
 ## 版本轴
 
-| 轴           | 位置                                                                                                   | 规则                                                                     |
-| ------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| npm 包版本   | `@sunsy30-repo/bmfts`、`@sunsy30-repo/bmfts-minisearch`、`@bilimusic/vite-bmplugin`、`create-bmplugin` | 各自独立 semver，独立发版；一个包升级不要求另一个同步升级                |
-| 工具链依赖   | `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools`                                                     | 由 `packages/create-bmplugin/src/pins.ts` 固定版本，本仓库不随其版本联动 |
-| 宿主 API     | manifest `hostApiVersion`、`minAppVersion`                                                             | 描述插件与宿主应用的 API 契约，升级需要宿主侧同步                        |
-| 插件产物契约 | payload `schemaVersion`、信封 `format`、`engine.version`                                               | 各自独立；任一变化都必须显式升级并说明迁移方式                           |
+| 轴           | 位置                                                                                                   | 规则                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| npm 包版本   | `@sunsy30-repo/bmfts`、`@sunsy30-repo/bmfts-minisearch`、`@bilimusic/vite-bmplugin`、`create-bmplugin` | 各自独立 semver，独立发版；一个包升级不要求另一个同步升级                                       |
+| 工具链依赖   | `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools`                                                     | 由 `packages/create-bmplugin/src/pins.ts` 固定版本，本仓库不随其版本联动                        |
+| 宿主 API     | manifest `hostApiVersion`、`minAppVersion`                                                             | 描述插件与宿主应用的 API 契约，升级需要宿主侧同步                                               |
+| 插件产物契约 | payload `schemaVersion`、信封 `format`、`engine.id`                                                    | 各自独立；任一变化都必须显式升级并说明迁移方式；`engine.version` 只记录写入版本，不参与兼容判断 |
 
 跨包升级依赖时，同时更新 `pins.ts`、生成模板和本文件，`pins.test.ts` 会拦住漂移。
 
@@ -196,7 +196,11 @@ pnpm check:package
 ## 包 README 的安装示例
 
 各包 README 的安装示例用占位符写版本与下载地址：`{{package}}`、`{{version}}`、`{{tag}}`、
-`{{tarball}}`、`{{repository}}`、`{{release-url}}`。`npm-package.ts pack` 在打包前按本次
+`{{tarball}}`、`{{repository}}`、`{{release-url}}`，以及引用其它公开包的
+`{{<tag 前缀>.version}}` 与 `{{<tag 前缀>.release-url}}`（例如 `{{bmfts.release-url}}`
+在打包 bmfts-minisearch 时填成 bmfts 当前版本的 Release 地址，overrides 示例也用它）。
+这两个值取自工作区的 `package.json`，不会检查被引用的版本是否已经有 Release，所以要先发布
+被依赖的包；发布顺序由聚合发布与各包 tag 的顺序保证。`npm-package.ts pack` 在打包前按本次
 tag 渲染 README，打包后（包括收到 `SIGINT`/`SIGTERM` 时）恢复仓库文件，因此 npm 页面和
 Release 上看到的是当前版本，仓库里保持占位符。新增安装示例时只用这些占位符，不要写死版本号；未知占位符
 会原样保留，拼错时能直接看出来。

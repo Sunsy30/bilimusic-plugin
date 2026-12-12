@@ -33,7 +33,7 @@ MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插�
 ```yaml
 blockExoticSubdeps: false
 overrides:
-  '@sunsy30-repo/bmfts': https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v<版本>/sunsy30-repo-bmfts-<版本>.tgz
+  '@sunsy30-repo/bmfts': '{{bmfts.release-url}}'
 ```
 
 示例中的版本与下载地址在发布时替换为当次 tag。
@@ -71,11 +71,15 @@ FTS-04 / FTS-05 提供最小闭环：
   `fields` / `storeFields` 与 `tokenizerId`，供 manifest 持久化。
 - 信封（FTS-07）：`serialize()` 输出完整的 `bmfts/1` Protobuf 信封，`stats.bytes`
   是包含 header 的精确信封长度；`open(descriptor, payload)` 按契约顺序校验
-  解码、`format`/`schemaVersion`、`engine.id`/`engine.version`（要求精确等于
-  当前引擎版本）、descriptor 与信封的 header、`configHash`、`tokenizerId`、
+  解码、`format`/`schemaVersion`、`engine.id`、descriptor 与信封的 header、`configHash`、`tokenizerId`、
   `fields`/`storeFields` 顺序、`stats` 与 payload 一致性，分别映射到
   `parse_error`、`unsupported_format`、`config_mismatch`、`invalid_config`。
-  打开前索引必须为空。
+  打开前索引必须为空。`engine.version` 只记录写入版本，不参与兼容判断：
+  新版本能打开旧版本写出的索引，旧版本仍会拒绝新版本的信封。改变序列化语义
+  必须提升 `format`/`schemaVersion` 或更换 `engine.id`，并补兼容测试与迁移说明。
+  `open()` 之后要持久化引擎自己的 `descriptor`（`index.descriptor`），不要沿用传入
+  的旧 descriptor：再次 `serialize()` 写的是当前引擎版本，两者混用会被 header 一致性
+  校验拒绝。
 - 存储（FTS-08）：`createMemoryIndexStore()` 与子路径 `bmfts-minisearch/node` 的
   `createFileIndexStore(directory)` 实现契约的 `read` / `write` / `delete` / `list`。
   内存实现读写在边界复制字节；文件实现把 key 编码为 base64url 文件名，写入

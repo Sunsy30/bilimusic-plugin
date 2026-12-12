@@ -143,6 +143,8 @@ export interface ReadmeValues {
   tag: string
   tarball: string
   repository: string
+  /** Other public packages, so a README can point at their releases too. */
+  packages?: readonly {name: string; version: string}[]
 }
 
 /**
@@ -151,7 +153,7 @@ export interface ReadmeValues {
  * typo is visible instead of silently producing a broken command.
  */
 export function renderReadme(readme: string, values: ReadmeValues): string {
-  const replacements: ReadonlyArray<readonly [string, string]> = [
+  const replacements: Array<readonly [string, string]> = [
     ['package', values.name],
     ['version', values.version],
     ['tag', values.tag],
@@ -159,6 +161,16 @@ export function renderReadme(readme: string, values: ReadmeValues): string {
     ['repository', values.repository],
     ['release-url', `https://github.com/${values.repository}/releases/download/${values.tag}/${values.tarball}`]
   ]
+  for (const dependency of values.packages ?? []) {
+    const prefix = unscopedName(dependency.name)
+    const tag = releaseTagName(dependency.name, dependency.version)
+    const tarball = tarballName(dependency.name, dependency.version)
+    replacements.push([`${prefix}.version`, dependency.version])
+    replacements.push([
+      `${prefix}.release-url`,
+      `https://github.com/${values.repository}/releases/download/${tag}/${tarball}`
+    ])
+  }
   let rendered = readme
   for (const [token, value] of replacements) {
     rendered = rendered.split(`{{${token}}}`).join(value)
@@ -260,7 +272,12 @@ function verifyRegistryDependencies(entry: WorkspacePackage): void {
   }
 }
 
-function packTarball(entry: WorkspacePackage, outDir: string, repository: string): string {
+function packTarball(
+  entry: WorkspacePackage,
+  outDir: string,
+  repository: string,
+  packages: readonly {name: string; version: string}[]
+): string {
   mkdirSync(outDir, {recursive: true})
   const fileName = tarballName(entry.name, entry.version)
   const readmePath = join(entry.directory, 'README.md')
@@ -286,7 +303,8 @@ function packTarball(entry: WorkspacePackage, outDir: string, repository: string
         version: entry.version,
         tag: releaseTagName(entry.name, entry.version),
         tarball: fileName,
-        repository
+        repository,
+        packages
       })
       if (rendered !== originalReadme) {
         writeFileSync(readmePath, rendered, 'utf8')
@@ -375,7 +393,10 @@ function main(): void {
     case 'pack': {
       const repository = parsed.values.repository ?? repositorySlug(entry.manifest)
       if (repository === undefined) throw new Error(`${entry.name} does not declare a GitHub repository.url`)
-      const tarball = packTarball(entry, parsed.values['out-dir'] ?? '.release', repository)
+      const packages = workspacePackages(root)
+        .filter(candidate => candidate.manifest.private !== true)
+        .map(candidate => ({name: candidate.name, version: candidate.version}))
+      const tarball = packTarball(entry, parsed.values['out-dir'] ?? '.release', repository, packages)
       setOutputs({tarball, version: entry.version})
       console.log(tarball)
       return

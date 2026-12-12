@@ -30,7 +30,7 @@ import {resolveTokenizer} from './tokenizers.js'
 export const ENGINE_ID = 'bmfts.minisearch'
 
 /** Engine implementation version; it must match the published package version. */
-export const ENGINE_VERSION = '0.6.0'
+export const ENGINE_VERSION = '0.6.1'
 
 const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 100
@@ -465,12 +465,12 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
           `unsupported index envelope ${envelope.format || '(missing format)'}/${envelope.schemaVersion}`
         )
       }
+      // The envelope format and schema version carry compatibility; the engine
+      // version only records which release wrote the bytes, so a newer reader
+      // accepts an index written by an older engine of the same family. The
+      // descriptor and envelope must still agree on the writer identity.
       const envelopeEngine = envelope.engine
-      if (
-        envelopeEngine === undefined ||
-        envelopeEngine.id !== ENGINE_ID ||
-        envelopeEngine.version !== ENGINE_VERSION
-      ) {
+      if (envelopeEngine === undefined || envelopeEngine.id !== ENGINE_ID) {
         throw ftsError(
           'unsupported_format',
           `unsupported engine ${envelopeEngine?.id ?? '(missing)'}@${envelopeEngine?.version ?? '(missing)'}`
