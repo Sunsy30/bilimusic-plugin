@@ -33,6 +33,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+          # setup-node auto-caches when package.json has packageManager; this job
+          # does not install pnpm, so the implicit pnpm lookup must be off.
+          package-manager-cache: false
       - name: Verify the train tag is on main
         if: github.event_name == 'push'
         run: |
