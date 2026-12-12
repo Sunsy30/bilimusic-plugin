@@ -319,9 +319,9 @@ function publishTarball(entry: WorkspacePackage, tarball: string, skipExisting: 
     return
   }
   run('npm', ['publish', tarball, '--provenance', '--access', 'public', `--registry=${REGISTRY}`], process.cwd())
-  // The registry can take a moment to serve the new version; poll before failing.
+  // A first publish can take a minute or two to appear; poll before failing.
   let verified = registryValue(entry.name, entry.version, 'dist.integrity')
-  for (let attempt = 0; attempt < 10 && verified !== integrity; attempt += 1) {
+  for (let attempt = 0; attempt < 60 && verified !== integrity; attempt += 1) {
     if (verified !== undefined) break
     sleep(3000)
     verified = registryValue(entry.name, entry.version, 'dist.integrity')

@@ -125,24 +125,10 @@ jobs:
         with:
           name: npm-tarball-${{ inputs.tag_prefix }}
           path: .release
-      - name: Report OIDC availability
-        run: |
-          echo "oidc-url=${ACTIONS_ID_TOKEN_REQUEST_URL:+present}"
-          echo "oidc-token=${ACTIONS_ID_TOKEN_REQUEST_TOKEN:+present}"
-          npm --version
       - name: Drop the empty auth token setup-node writes
         run: |
           npmrc="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
           if [ -f "$npmrc" ]; then sed -i "/_authToken/d" "$npmrc"; fi
-      - name: Probe the OIDC token exchange
-        run: |
-          set -euo pipefail
-          jwt=$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).value')
-          package=${{ inputs.package }}
-          encoded=$(node -p "encodeURIComponent(process.argv[1])" "$package")
-          code=$(curl -sS -o /tmp/exchange.json -w '%{http_code}' -X POST -H "Authorization: Bearer ${jwt}" "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/${encoded}")
-          echo "exchange status: $code"
-          if [ "$code" != "200" ]; then cat /tmp/exchange.json; fi
       - name: Publish the packed tarball to npm
         if: "github.event_name == 'push' || inputs.publish_npm"
         run: >-
