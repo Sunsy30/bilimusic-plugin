@@ -53,12 +53,23 @@ function validatePlatforms(requested: readonly string[]): readonly string[] {
   return platforms
 }
 
-function resolveTemplate(parsed: CliArguments, prompt: ScaffoldPrompt): Promise<string> {
+async function resolveTemplate(parsed: CliArguments, prompt: ScaffoldPrompt): Promise<string> {
   if (parsed.template !== undefined) return Promise.resolve(parsed.template)
+  const mode = await prompt.select(
+    'Select a page type',
+    [
+      {value: 'standard', label: 'Standard page (host components)'},
+      {value: 'custom', label: 'Custom page (HTML)'}
+    ],
+    'standard'
+  )
   return prompt.select(
     'Select a template',
-    TEMPLATES.map(template => ({value: template.name, label: `${template.name} - ${template.description}`})),
-    'svelte'
+    TEMPLATES.filter(t => t.name.startsWith('standard-') === (mode === 'standard')).map(template => ({
+      value: template.name,
+      label: `${template.name} - ${template.description}`
+    })),
+    mode === 'standard' ? 'standard-preact' : 'svelte'
   )
 }
 

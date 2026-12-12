@@ -201,6 +201,7 @@ function buildContributes(
   const contributes: NonNullable<PluginManifest['contributes']> = {}
   if (commands.length > 0) contributes.commands = commands
   if (views.length > 0) contributes.views = views
+  if (explicit?.icons?.length) contributes.icons = [...explicit.icons]
   if (slots.length > 0) contributes.slots = slots
   if (settings.length > 0) contributes.settings = settings
   if (configuration !== undefined) contributes.configuration = configuration

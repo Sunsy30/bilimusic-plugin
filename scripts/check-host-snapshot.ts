@@ -147,7 +147,7 @@ function collectPackageText(directory: string): string {
 export async function inspectInstalled(root: string): Promise<InstalledSdk> {
   const require = createRequire(join(root, 'packages/vite-bmplugin/package.json'))
   const sdkDirectory = dirname(require.resolve('@bilimusic/plugin-sdk'))
-  const toolsDirectory = dirname(require.resolve('@bilimusic/plugin-tools'))
+  const toolsDirectory = dirname(dirname(require.resolve('@bilimusic/plugin-tools/core')))
   const sdkPackage = readJson<InstalledPackage>(join(sdkDirectory, 'package.json'))
   const toolsPackage = readJson<InstalledPackage>(join(toolsDirectory, 'package.json'))
   const rootExport = sdkPackage.exports?.['.']

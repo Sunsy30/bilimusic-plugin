@@ -57,7 +57,8 @@ export function assertPackageLayout(files: ReadonlyMap<string, Uint8Array>, mani
   assertPackagePaths(files)
   assertManifestEntry(files, manifest)
   for (const view of manifest.contributes?.views ?? []) {
-    if (!files.has(view.entry)) fail(`Missing view entry: ${view.entry}`)
+    const entry = view.renderer === 'standard' ? view.uiEntry : view.entry
+    if (!files.has(entry)) fail('Missing view entry: ' + entry)
   }
   for (const theme of manifest.contributes?.themes ?? []) {
     if (!files.has(theme.entry)) fail(`Missing theme entry: ${theme.entry}`)

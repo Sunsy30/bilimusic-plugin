@@ -1,3 +1,4 @@
+import {buildStandardPages} from './standard.js'
 import {existsSync, realpathSync} from 'node:fs'
 import {builtinModules} from 'node:module'
 import {extname, normalize, resolve, sep} from 'node:path'
@@ -40,6 +41,8 @@ export interface BmpluginOptions {
    * @default 'src/main.ts'
    */
   entry?: string | false
+  /** Additional compilers for isolated standard views, e.g. Vue single-file components. */
+  uiPlugins?: () => import('vite').PluginOption[]
   /**
    * Root scanned for view directories. Defaults to `src/views`; every
    * `view.config.ts` below it contributes a `views` entry.
@@ -316,6 +319,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
       roots: resourceRoots(root, options),
       manifestOnly
     })
+    await buildStandardPages(root, outDir, manifest, options.uiPlugins)
   }
 
   function codeRolldownOptions(
@@ -333,7 +337,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     environments: NonNullable<UserConfig['environments']>
   ): Promise<UserConfig> {
     const built = await loadedManifest()
-    const views = built.manifest.contributes?.views ?? []
+    const views = built.manifest.contributes?.views?.filter(view => view.renderer !== 'standard') ?? []
     if (views.length > 0) {
       const plan = planViewBuild(root, viewsRoot, views)
       viewPlan = plan

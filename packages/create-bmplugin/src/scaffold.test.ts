@@ -134,8 +134,8 @@ describe('scaffold options', () => {
       argumentsFor('ignored-project', {target: undefined, template: undefined}),
       prompt
     )
-    expect(requested).toEqual(['Project directory', 'Select a template'])
-    expect(options.template).toBe('svelte')
+    expect(requested).toEqual(['Project directory', 'Select a page type', 'Select a template'])
+    expect(options.template).toBe('standard-preact')
     expect(basename(options.targetDir)).toBe('from-prompt-dir')
   })
 })

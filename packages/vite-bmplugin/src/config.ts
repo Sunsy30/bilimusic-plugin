@@ -1,3 +1,4 @@
+import {normalizeIcon} from './command.js'
 import type {PermissionName} from '@bilimusic/plugin-sdk/permissions'
 import type {
   ActivationEvent,
@@ -57,6 +58,8 @@ export interface ContributesConfig {
   commands?: readonly CommandContribution[]
   /** Explicit views, merged by id with `view.config.ts` discoveries. */
   views?: readonly ViewContribution[]
+  /** Package icons resolved in the current plugin only. */
+  icons?: readonly import('./contract.js').IconDeclaration[]
   /** Explore slot contributions. Slots have no convention file and are explicit only. */
   slots?: readonly SlotContribution[]
   /** Legacy SDK 1 settings entries; SDK 2 plugins should use `configuration`. */
@@ -285,7 +288,7 @@ function normalizeCommand(value: unknown, label: string): CommandContribution {
   }
   if (command.description !== undefined)
     contribution.description = expectString(command.description, `${label}.description`, 512)
-  if (command.icon !== undefined) contribution.icon = expectString(command.icon, `${label}.icon`, 512)
+  if (command.icon !== undefined) contribution.icon = normalizeIcon(command.icon, `${label}.icon`)
   if (command.shortcut !== undefined) contribution.shortcut = expectString(command.shortcut, `${label}.shortcut`, 64)
   if (command.placements !== undefined) {
     contribution.placements = expectArray(command.placements, `${label}.placements`).map((placement, index) =>
@@ -297,7 +300,31 @@ function normalizeCommand(value: unknown, label: string): CommandContribution {
 
 function normalizeView(value: unknown, label: string): ViewContribution {
   const view = expectRecord(value, label)
-  assertKnownKeys(view, ['id', 'title', 'entry', 'presentation'], label)
+  if (view.renderer === 'standard') {
+    assertKnownKeys(
+      view,
+      [
+        'id',
+        'title',
+        'renderer',
+        'registration',
+        'uiEntry',
+        'presentation',
+        'skeleton',
+        'components',
+        'fallback',
+        'icon'
+      ],
+      label
+    )
+    expectLocalId(view.id, label + '.id')
+    expectLocalId(view.registration, label + '.registration')
+    expectString(view.uiEntry, label + '.uiEntry', 512)
+    return view as unknown as ViewContribution
+  }
+  assertKnownKeys(view, ['id', 'title', 'entry', 'presentation', 'renderer', 'skeleton', 'icon'], label)
+  if (view.renderer !== undefined && view.renderer !== 'webview') fail('Unknown renderer')
+  if (view.renderer || view.skeleton || view.icon) return view as unknown as ViewContribution
   return {
     id: expectLocalId(view.id, `${label}.id`),
     title: expectString(view.title, `${label}.title`, 160),
@@ -327,7 +354,7 @@ const SLOT_TEMPLATE_BY_PLACEMENT: Record<SlotPlacement, SlotTemplate> = {
 
 function normalizeSlot(value: unknown, label: string): SlotContribution {
   const slot = expectRecord(value, label)
-  assertKnownKeys(slot, ['id', 'title', 'placement', 'template', 'command', 'tabLabel'], label)
+  assertKnownKeys(slot, ['id', 'title', 'placement', 'template', 'command', 'tabLabel', 'icon'], label)
   expectLocalId(slot.id, `${label}.id`)
   expectString(slot.title, `${label}.title`, 160)
   const placement = expectEnum(slot.placement, SLOT_PLACEMENTS, `${label}.placement`)
@@ -377,6 +404,7 @@ function normalizeContributes(value: unknown, label: string): ContributesConfig 
       'configuration',
       'deviceLayout',
       'themes',
+      'icons',
       'iconThemes',
       'activationEvents'
     ],
@@ -419,6 +447,16 @@ function normalizeContributes(value: unknown, label: string): ContributesConfig 
       normalizeTitledEntry(item, `${label}.themes[${index}]`)
     )
   }
+  if (contributes.icons !== undefined)
+    normalized.icons = expectArray(contributes.icons, label + '.icons').map(value => {
+      const icon = expectRecord(value, label + '.icons')
+      assertKnownKeys(icon, ['id', 'entry', 'name'], label)
+      return {
+        id: expectLocalId(icon.id, label),
+        entry: expectString(icon.entry, label, 512),
+        name: expectString(icon.name, label, 128)
+      }
+    })
   if (contributes.iconThemes !== undefined) {
     normalized.iconThemes = expectArray(contributes.iconThemes, `${label}.iconThemes`).map((item, index) =>
       normalizeTitledEntry(item, `${label}.iconThemes[${index}]`)

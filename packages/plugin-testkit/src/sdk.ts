@@ -1,3 +1,4 @@
+import {createContentHost, type MockContent} from './content.js'
 import {PluginError} from '@bilimusic/plugin-sdk'
 import type {
   CapabilityReason,
@@ -17,6 +18,7 @@ import {refreshCapabilities, type MockState} from './state.js'
 /** SDK object returned by the testkit; `mcp` is the MCP-03 stand-in. */
 export interface MockSdk extends Sdk {
   readonly mcp: MockMcp
+  readonly content: MockContent
 }
 
 const PAGE_SIZE = 100
@@ -94,6 +96,7 @@ function notifySettings(state: MockState): void {
  * @returns SDK object assignable to `Sdk`, with the MCP stand-in attached.
  */
 export function createMockSdk(state: MockState): MockSdk {
+  const content = createContentHost(state)
   const host = {
     getInfo: (): Promise<{
       platform: MockState['platform']
@@ -104,6 +107,7 @@ export function createMockSdk(state: MockState): MockSdk {
       limits: Record<string, number>
     }> =>
       Promise.resolve({
+        ...content.info,
         platform: state.platform,
         appVersion: state.appVersion,
         hostApiVersion: state.hostApiVersion,
@@ -126,22 +130,6 @@ export function createMockSdk(state: MockState): MockSdk {
       const cleanup = state.events.on(name as 'permissionChanged', handler)
       state.disposers.push(cleanup)
       return cleanup
-    }
-  }
-
-  const commands = {
-    bind(id: string, handler: Parameters<Sdk['commands']['bind']>[1]): () => void {
-      state.commands.set(id, handler)
-      const cleanup = (): void => {
-        if (state.commands.get(id) === handler) state.commands.delete(id)
-      }
-      state.disposers.push(cleanup)
-      return cleanup
-    },
-    execute: (id: string, args?: Json): Promise<Json> => {
-      const handler = state.commands.get(id)
-      if (handler === undefined) throw new PluginError('not_found', `unknown command: ${id}`, {field: 'id'})
-      return Promise.resolve(handler(args ?? null, {trigger: 'programmatic'})).then(result => result ?? null)
     }
   }
 
@@ -218,15 +206,16 @@ export function createMockSdk(state: MockState): MockSdk {
 
   const sdk = {
     host,
-    commands,
+    commands: content.sdk.commands,
+    content,
     settings,
     diagnostics,
     storage: state.storage as Sdk['storage'],
     mcp,
-    views: unsupportedNamespace('views'),
+    views: content.sdk.views,
     workspace: unsupportedNamespace('workspace'),
     notifications: unsupportedNamespace('notifications'),
-    player: unsupportedNamespace('player'),
+    player: content.sdk.player,
     catalog: unsupportedNamespace('catalog'),
     library: unsupportedNamespace('library'),
     metadata: unsupportedNamespace('metadata'),
@@ -240,7 +229,7 @@ export function createMockSdk(state: MockState): MockSdk {
     http: unsupportedNamespace('http'),
     accounts: unsupportedNamespace('accounts'),
     tasks: unsupportedNamespace('tasks'),
-    extensions: unsupportedNamespace('extensions')
+    extensions: content.sdk.extensions
   } as unknown as MockSdk
   return sdk
 }

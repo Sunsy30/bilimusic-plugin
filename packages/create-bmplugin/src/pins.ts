@@ -6,8 +6,9 @@
 export const TOOLCHAIN_PINS = {
   node: '>=22.18',
   packageManager: 'pnpm@12.26.0',
-  sdk: '1.1.0',
-  tools: '1.1.1',
+  sdk: '1.2.0',
+  ui: '1.0.0',
+  tools: '1.2.0',
   viteBmplugin: '0.1.0',
   vite: '8.4.1',
   vitest: '5.1.2',

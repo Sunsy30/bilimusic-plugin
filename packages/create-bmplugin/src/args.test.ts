@@ -49,8 +49,8 @@ describe('create-bmplugin arguments', () => {
     expect(() => parseCliArguments(['--unknown'])).toThrow(/Usage: create-bmplugin/u)
   })
 
-  it('documents svelte as the default template', () => {
-    expect(USAGE).toContain('svelte (default)')
+  it('documents standard-preact as the default template', () => {
+    expect(USAGE).toContain('standard-preact (default)')
     expect(USAGE).not.toMatch(/vanilla-ts, react, vue, svelte/u)
   })
 

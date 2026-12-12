@@ -38,7 +38,13 @@ node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 
 ## 模板
 
-- `svelte`（默认，推荐）— TypeScript 后端与 Svelte 5 视图，附 Svelte 官方 AI 工具
+先选页面形式，再选框架。标准页由宿主渲染，需要 0.6.0 的标准页能力。
+
+- `standard-preact`（默认）使用 Preact 和宿主组件
+- `standard-js` 使用原生 JavaScript 和 `defineView`
+- `standard-svelte` 使用 Svelte 5 store 订阅状态
+- `standard-vue` 使用 Vue 单文件组件的响应式脚本
+- `svelte`（自定义页默认）— TypeScript 后端与 Svelte 5 视图，附 Svelte 官方 AI 工具
 - `vanilla-ts` — TypeScript 后端与普通 TypeScript 视图
 - `react`、`vue` — 对应框架的视图；已存在但不在第一批推荐范围内
 - `view-only` — 最小后端入口加一个视图
@@ -46,7 +52,7 @@ node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 
 ## 常用参数
 
-- `--template <name>` — 选择模板，默认 `svelte`
+- `--template <name>` — 选择模板，默认 `standard-preact`
 - `--name <package-name>`、`--id <author.tool>` — 覆盖包名与 manifest id
 - `--platforms <list>` — 逗号分隔的平台，默认 `windows,macos,linux`
 - `--minimal` — 只保留视图骨架与空目录（仅单插件模板）
@@ -80,8 +86,8 @@ VS Code、Codex CLI、GitHub Copilot CLI 需要按 README 手动添加一次
 
 单插件模板生成 solution + 三个 project，按运行环境分开检查：
 
-- `tsconfig.backend.json`：`src/**`（排除 `src/views`），只有 ECMAScript lib，后端用 `document`、`process` 会报错；
-- `tsconfig.views.json`：`src/views/**`，允许 DOM，Svelte/Vue/React 各自补框架类型与 JSX；
+- `tsconfig.backend.json`：`src/**`（排除 `src/views` 和 `src/ui`），只有 ECMAScript lib，后端用 `document`、`process` 会报错；
+- `tsconfig.views.json`在标准页检查 `src/ui/**`，自定义页检查 `src/views/**` 并允许 DOM，Svelte/Vue/React 各自补框架类型与 JSX；
 - `tsconfig.node.json`：Vite/Vitest 配置、`tests/**` 以及测试 import 的后端源码，允许 Node 全局；
 - `tsconfig.json`：solution，只放 `references`；`tsc -b` 一次检查全部 project。
 

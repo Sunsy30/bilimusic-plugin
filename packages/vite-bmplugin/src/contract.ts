@@ -51,7 +51,7 @@ export interface CommandContribution {
   /** Optional description shown in the command palette. */
   description?: string
   /** Icon slot name or package-relative icon path. */
-  icon?: string
+  icon?: string | import('@bilimusic/plugin-sdk').IconReference
   /** Default keyboard shortcut. */
   shortcut?: string
   /** Places where the host exposes the command. */
@@ -59,16 +59,9 @@ export interface CommandContribution {
 }
 
 /** A view entry in the generated manifest. */
-export interface ViewContribution {
-  /** View id, unique within the plugin. */
-  id: string
-  /** Display title. */
-  title: string
-  /** Package-relative HTML entry, always `views/<directory>/index.html`. */
-  entry: string
-  /** How the host presents the view. */
-  presentation: 'page' | 'panel' | 'dialog'
-}
+export type ViewContribution = NonNullable<SdkContributes['views']>[number]
+/** A signed package vector document and its local name. */
+export type IconDeclaration = NonNullable<SdkContributes['icons']>[number]
 
 /** A color theme entry in the generated manifest. */
 export interface ThemeContribution {
@@ -131,6 +124,8 @@ export interface PluginManifest {
     commands?: CommandContribution[]
     /** View entries. */
     views?: ViewContribution[]
+    /** Local icon resources. */
+    icons?: IconDeclaration[]
     /** Explore slot entries. */
     slots?: SlotContribution[]
     /** Legacy settings entries. */

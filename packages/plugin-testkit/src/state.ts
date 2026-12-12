@@ -1,7 +1,7 @@
 import {PluginError} from '@bilimusic/plugin-sdk'
 import type {
   CapabilityReason,
-  CommandHandler,
+  PluginManifest,
   LogEntry,
   PermissionName,
   PermissionRequest,
@@ -29,6 +29,7 @@ export interface MockStateOptions {
   pluginId: string
   /** Permissions the manifest declares. */
   permissions?: readonly PermissionRequest[]
+  contributes?: PluginManifest['contributes']
   /** Overrides the granted set; defaults to every declared permission. */
   grantedPermissions?: readonly PermissionName[]
   platform?: Platform
@@ -38,6 +39,10 @@ export interface MockStateOptions {
   limits?: Record<string, number>
   /** Settings fields and initial values. */
   settings?: {version?: number; fields?: readonly SettingField[]; values?: Readonly<Record<string, SettingValue>>}
+  /** Optional search fixture used only when a matching row is selected. */
+  match?: (
+    input: Extract<import('@bilimusic/plugin-sdk').ContentPlayback, {kind: 'match'}>
+  ) => Promise<string | undefined>
   /** Mock clock; defaults to `Date.now`. */
   now?: () => number
 }
@@ -55,7 +60,8 @@ export interface MockState {
   readonly permissions: Set<PermissionName>
   readonly capabilities: Map<PermissionName, MockCapability>
   readonly logs: LogEntry[]
-  readonly commands: Map<string, CommandHandler>
+  readonly contributes?: PluginManifest['contributes']
+  readonly scopes: Map<PermissionName, PermissionRequest['scope']>
   readonly settings: {
     version: number
     revision: number
@@ -70,6 +76,7 @@ export interface MockState {
   }>
   readonly settingsListeners: Set<(snapshot: SettingsSnapshot) => void | Promise<void>>
   readonly disposers: Array<() => void | Promise<void>>
+  readonly match?: NonNullable<MockStateOptions['match']>
   readonly now: () => number
   deactivated: boolean
 }
@@ -118,7 +125,8 @@ export function createMockState(options: MockStateOptions): MockState {
     permissions,
     capabilities,
     logs: [],
-    commands: new Map(),
+    contributes: options.contributes,
+    scopes: new Map(options.permissions?.map(p => [p.name, p.scope])),
     settings: {version: options.settings?.version ?? 1, revision: 0, fields, values},
     storage: createMockStorage(),
     blob: createMockBlob(now),
@@ -127,6 +135,7 @@ export function createMockState(options: MockStateOptions): MockState {
     mcp,
     disposers: [],
     now,
+    match: options.match,
     deactivated: false
   }
   return state

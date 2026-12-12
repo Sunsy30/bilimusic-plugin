@@ -17,6 +17,7 @@ export type TestkitActivate = (sdk: MockSdk, context: ActivationContext) => void
 export interface Testkit {
   readonly pluginId: string
   readonly sdk: MockSdk
+  readonly content: MockSdk['content']
   readonly mcp: MockMcp
   readonly storage: MockStorage
   readonly blob: MockBlob
@@ -54,13 +55,14 @@ export function createTestkit(options: TestkitOptions): Testkit {
   async function runDisposers(): Promise<void> {
     const pending = state.disposers.splice(0)
     for (const dispose of pending.reverse()) await dispose()
-    state.commands.clear()
+    sdk.content.clear()
     state.settingsListeners.clear()
   }
 
   return {
     pluginId: state.pluginId,
     sdk,
+    content: sdk.content,
     mcp: sdk.mcp,
     storage: state.storage,
     blob: state.blob,
@@ -123,7 +125,7 @@ export function createTestkit(options: TestkitOptions): Testkit {
 
     revoke(name: PermissionName): void {
       assertActive(state)
-      state.permissions.delete(name)
+      if (state.permissions.delete(name)) sdk.content.clear()
       refreshCapabilities(state)
       state.events.emit('permissionChanged', {name, granted: false, available: true})
     }
