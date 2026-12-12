@@ -25,7 +25,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/dev/ci-local.ts push
   node22:
-    # The apps support Node 22.18+ (`engines`), so keep the floor covered.
+    # The apps support Node 22.18+ (`engines`), so test that exact floor.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -34,7 +34,7 @@ jobs:
           version: 12.26.0
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 22.18.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node scripts/dev/ci-local.ts push
