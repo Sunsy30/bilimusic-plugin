@@ -158,3 +158,25 @@ jobs:
           else
             gh release create "$TAG" "$tarball" --target "$GITHUB_SHA" --generate-notes
           fi
+      - name: Sync the README install commands
+        # A release dispatched from main may rewrite the branch; a tag release
+        # only runs the check inside ci:full, so it never rewrites main.
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          node scripts/release/readme.ts sync
+          if git diff --quiet -- README.md; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add README.md
+          git commit -m "docs: sync the README install commands for ${{ inputs.tag_prefix }}"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            git pull --rebase origin main
+          done
+          echo '::error::could not push the README update to main'
+          exit 1

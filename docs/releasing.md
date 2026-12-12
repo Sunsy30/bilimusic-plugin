@@ -52,6 +52,8 @@
    `npm publish <tarball> --provenance --access public`，并核对 registry 的
    `dist.integrity` 与本地 tarball 一致。
 5. 无论 npm publish 是否执行，最后都把该 tarball 挂到同名 GitHub Release，供直接下载安装。
+6. 从 `main` 触发（`workflow_dispatch`）的发布会把根 `README.md` 的安装命令同步到本次版本
+   并提交到 `main`；tag 触发的发布只由 `ci:full` 里的 `pnpm check:readme` 校验，不改写分支。
 
 同一版本已经以相同字节发布时，workflow 会跳过 npm publish（用于首次发布后补建
 Release 或失败重跑）；字节不同则直接失败，不会覆盖已发布版本。
@@ -166,6 +168,7 @@ npm（每个包，包管理员）：
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm release:readme        # 改了 version 之后同步根 README 的安装命令
 pnpm ci:full
 pnpm check:package
 ```
@@ -182,6 +185,14 @@ pnpm check:package
 
 任一违规都会以非 0 退出。`files` 白名单决定打包内容，`dist/` 目录本身不是判断依据。
 
+## 根 README 的安装命令
+
+根 `README.md` 的安装示例放在两个标记之间：`<!-- install:npm:start -->` 与
+`<!-- install:tarball:start -->`。`node scripts/release/readme.ts sync`（`pnpm release:readme`）
+按各包 `package.json` 的版本和仓库地址重新生成 npm 与 pnpm 的安装命令，也就是本次发布的
+版本号和 tarball URL；`pnpm check:readme` 在 CI 与 `ci:full` 里校验，版本变了却没同步会
+直接失败。标记之外的文字手写，标记之内的内容不要手改。
+
 ## 包 README 的安装示例
 
 各包 README 的安装示例用占位符写版本与下载地址：`{{package}}`、`{{version}}`、`{{tag}}`、
@@ -195,12 +206,9 @@ Release 上看到的是当前版本，仓库里保持占位符。新增安装示
 发布成功后 tarball 挂在同名 Release 上，可以把它的 URL 直接写成依赖，npm 与 pnpm 都支持；
 `publish_npm=false` 的提前体验版本也只能这样安装：
 
-```json
-{
-  "devDependencies": {
-    "@bilimusic/vite-bmplugin": "https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.1.0/bilimusic-vite-bmplugin-0.1.0.tgz"
-  }
-}
+```sh
+pnpm add -D https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.1.0/bilimusic-vite-bmplugin-0.1.0.tgz
+npm install --save-dev https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.1.0/bilimusic-vite-bmplugin-0.1.0.tgz
 ```
 
 - URL 依赖固定在这个 tarball 上，升级时改地址；lockfile 记录它的 integrity，字节变化会

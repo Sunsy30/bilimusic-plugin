@@ -15,33 +15,45 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、实用插件源�
 
 ## 安装
 
-包发布到 npm 后，在 `package.json` 里像普通依赖一样写版本：
+从 npm 安装，运行时依赖和开发依赖分开装：
 
-```json
-{
-  "dependencies": {
-    "@sunsy30-repo/bmfts": "^0.4.0",
-    "@sunsy30-repo/bmfts-minisearch": "^0.6.0"
-  },
-  "devDependencies": {
-    "@bilimusic/vite-bmplugin": "^0.1.0"
-  }
-}
+<!-- install:npm:start -->
+
+```sh
+# pnpm
+pnpm add @sunsy30-repo/bmfts@^0.4.1 @sunsy30-repo/bmfts-minisearch@^0.6.0
+pnpm add -D @bilimusic/vite-bmplugin@^0.1.0 create-bmplugin@^0.1.0
+
+# npm
+npm install @sunsy30-repo/bmfts@^0.4.1 @sunsy30-repo/bmfts-minisearch@^0.6.0
+npm install --save-dev @bilimusic/vite-bmplugin@^0.1.0 create-bmplugin@^0.1.0
 ```
 
-npm 上还没有的版本，可以把 [Releases](https://github.com/Sunsy30/bilimusic-plugin/releases)
-里对应 tarball 的 URL 直接写成依赖地址，npm 与 pnpm 都支持：
+<!-- install:npm:end -->
 
-```json
-{
-  "devDependencies": {
-    "@bilimusic/vite-bmplugin": "https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v<版本>/bilimusic-vite-bmplugin-<版本>.tgz"
-  }
-}
+npm 上还没有的版本，可以直接安装 [Releases](https://github.com/Sunsy30/bilimusic-plugin/releases)
+里对应 tarball 的 URL，npm 与 pnpm 都支持：
+
+<!-- install:tarball:start -->
+
+```sh
+# pnpm
+pnpm add https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v0.4.1/sunsy30-repo-bmfts-0.4.1.tgz
+pnpm add https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-minisearch-v0.6.0/sunsy30-repo-bmfts-minisearch-0.6.0.tgz
+pnpm add -D https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.1.0/bilimusic-vite-bmplugin-0.1.0.tgz
+pnpm add -D https://github.com/Sunsy30/bilimusic-plugin/releases/download/create-bmplugin-v0.1.0/create-bmplugin-0.1.0.tgz
+
+# npm
+npm install https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v0.4.1/sunsy30-repo-bmfts-0.4.1.tgz
+npm install https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-minisearch-v0.6.0/sunsy30-repo-bmfts-minisearch-0.6.0.tgz
+npm install --save-dev https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.1.0/bilimusic-vite-bmplugin-0.1.0.tgz
+npm install --save-dev https://github.com/Sunsy30/bilimusic-plugin/releases/download/create-bmplugin-v0.1.0/create-bmplugin-0.1.0.tgz
 ```
 
-脚手架用 `pnpm create bmplugin` 或 `npx create-bmplugin`；只发 Release 的版本可以写成
-`devDependencies` 后执行 `pnpm exec create-bmplugin`。`publish_npm=false` 的提前体验版本
+<!-- install:tarball:end -->
+
+脚手架用 `pnpm create bmplugin` 或 `npx create-bmplugin`；只发 Release 的版本用上面的 URL
+安装后执行 `pnpm exec create-bmplugin`。`publish_npm=false` 的提前体验版本
 只以 URL 依赖的方式发布；URL 固定在那个 tarball 上，升级时改地址。各包 README 的安装
 示例会在发布时替换成当次版本号与下载地址。
 
