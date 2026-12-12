@@ -77,6 +77,9 @@ FTS-04 / FTS-05 提供最小闭环：
   打开前索引必须为空。`engine.version` 只记录写入版本，不参与兼容判断：
   新版本能打开旧版本写出的索引，旧版本仍会拒绝新版本的信封。改变序列化语义
   必须提升 `format`/`schemaVersion` 或更换 `engine.id`，并补兼容测试与迁移说明。
+  `open()` 之后要持久化引擎自己的 `descriptor`（`index.descriptor`），不要沿用传入
+  的旧 descriptor：再次 `serialize()` 写的是当前引擎版本，两者混用会被 header 一致性
+  校验拒绝。
 - 存储（FTS-08）：`createMemoryIndexStore()` 与子路径 `bmfts-minisearch/node` 的
   `createFileIndexStore(directory)` 实现契约的 `read` / `write` / `delete` / `list`。
   内存实现读写在边界复制字节；文件实现把 key 编码为 base64url 文件名，写入

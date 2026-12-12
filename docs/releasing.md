@@ -198,7 +198,9 @@ pnpm check:package
 各包 README 的安装示例用占位符写版本与下载地址：`{{package}}`、`{{version}}`、`{{tag}}`、
 `{{tarball}}`、`{{repository}}`、`{{release-url}}`，以及引用其它公开包的
 `{{<tag 前缀>.version}}` 与 `{{<tag 前缀>.release-url}}`（例如 `{{bmfts.release-url}}`
-在打包 bmfts-minisearch 时填成 bmfts 当前版本的 Release 地址，overrides 示例也用它）。`npm-package.ts pack` 在打包前按本次
+在打包 bmfts-minisearch 时填成 bmfts 当前版本的 Release 地址，overrides 示例也用它）。
+这两个值取自工作区的 `package.json`，不会检查被引用的版本是否已经有 Release，所以要先发布
+被依赖的包；发布顺序由聚合发布与各包 tag 的顺序保证。`npm-package.ts pack` 在打包前按本次
 tag 渲染 README，打包后（包括收到 `SIGINT`/`SIGTERM` 时）恢复仓库文件，因此 npm 页面和
 Release 上看到的是当前版本，仓库里保持占位符。新增安装示例时只用这些占位符，不要写死版本号；未知占位符
 会原样保留，拼错时能直接看出来。
