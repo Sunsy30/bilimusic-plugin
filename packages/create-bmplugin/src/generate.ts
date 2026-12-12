@@ -5,6 +5,7 @@ import {validateManifestObject} from '@bilimusic/plugin-tools/core'
 import {fail} from './errors.js'
 import type {ResolvedOptions} from './options.js'
 import type {ScaffoldPrompt} from './prompts.js'
+import {standardManifest} from './standard.js'
 import {hasExamples, projectFiles} from './templates.js'
 
 /** Defaults mirror @bilimusic/vite-bmplugin's conservative manifest defaults. */
@@ -18,6 +19,7 @@ const ENTRY_FILE = 'code/main.js'
  * only covers the values the scaffold chooses (id, platforms, permissions).
  */
 export function manifestPreview(options: ResolvedOptions): unknown {
+  const standard = options.template.startsWith('standard-')
   return {
     format: 'bmplugin/1',
     id: options.id,
@@ -26,7 +28,8 @@ export function manifestPreview(options: ResolvedOptions): unknown {
     minAppVersion: DEFAULT_MIN_APP_VERSION,
     platforms: options.platforms,
     entry: ENTRY_FILE,
-    permissions: hasExamples(options.template, options.minimal) ? [{name: 'workspace.notify'}] : []
+    permissions: hasExamples(options.template, options.minimal) ? [{name: 'workspace.notify'}] : [],
+    ...(standard ? standardManifest : {})
   }
 }
 

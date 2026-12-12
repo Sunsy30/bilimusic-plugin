@@ -164,3 +164,64 @@ describe('defineBmpluginConfig', () => {
     expect(() => defineBmpluginConfig(null as never)).toThrow(/bmplugin config must be an object/)
   })
 })
+
+describe('view and icon configuration', () => {
+  const icon = {kind: 'plugin', id: 'songs'}
+  const common = {id: 'music', title: 'Music', presentation: 'page', icon, skeleton: 'list'}
+  const html = {...common, renderer: 'webview', entry: 'views/music/index.html'}
+  const standard = {
+    ...common,
+    id: 'songs',
+    renderer: 'standard',
+    registration: 'songs',
+    uiEntry: 'code/pages/songs.js',
+    components: ['Text', 'TrackList'],
+    fallback: 'music'
+  }
+  const slot = {id: 'music', title: 'Music', placement: 'explore.cards', template: 'card', icon}
+  const declaration = {id: 'songs', entry: 'icons/music.json', name: 'music'}
+
+  function normalize(contributes: unknown) {
+    return normalizeBmpluginConfig({manifest: {contributes}}).manifest.contributes
+  }
+
+  it('preserves validated standard, webview, slot and icon fields', () => {
+    const input = {views: [html, standard], slots: [slot], icons: [declaration]}
+    expect(normalize(input)).toEqual(input)
+  })
+
+  it.each([
+    [html, {title: ''}, 'title'],
+    [html, {presentation: 'popup'}, 'presentation'],
+    [html, {entry: 12}, 'entry'],
+    [html, {renderer: undefined, id: 'A'}, 'id'],
+    [html, {renderer: 'invalid'}, 'renderer'],
+    [standard, {title: false}, 'title'],
+    [standard, {presentation: 'popup'}, 'presentation'],
+    [standard, {registration: 'a b'}, 'registration'],
+    [standard, {components: []}, 'components'],
+    [standard, {components: ['Button', 'Button']}, 'components'],
+    [standard, {components: ['Text', 'Other']}, 'components[1]'],
+    [standard, {fallback: {}}, 'fallback'],
+    [standard, {skeleton: 'tiles'}, 'skeleton'],
+    [standard, {icon: 'legacy'}, 'icon'],
+    [html, {icon: {kind: 'remote', id: 'a'}}, 'icon.kind'],
+    [html, {icon: {kind: 'host', id: 'a/b'}}, 'icon.id']
+  ] as const)('checks fields in %o with %o', (base, patch, field) => {
+    expect(() => normalize({views: [{...base, ...patch}]})).toThrow('views[0].' + field)
+  })
+
+  it.each(['views/a.js', 'code/main.js', 'code/../../a.js', 'code/a.ts', 'code/.js'])(
+    'rejects malformed entry %s',
+    uiEntry => {
+      expect(() => normalize({views: [{...standard, uiEntry}]})).toThrow('views[0].uiEntry')
+    }
+  )
+
+  it('annotates slot and icon errors with their array index', () => {
+    expect(() => normalize({slots: [{...slot, icon: 'cover'}]})).toThrow('slots[0].icon')
+    for (const field of ['id', 'entry', 'name']) {
+      expect(() => normalize({icons: [declaration, {...declaration, [field]: '???'}]})).toThrow('icons[1].' + field)
+    }
+  })
+})

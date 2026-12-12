@@ -1,7 +1,15 @@
 import type {CommandContext, Json, Placement, Sdk} from '@bilimusic/plugin-sdk'
 import type {CommandContribution} from './contract.js'
 import {PLACEMENTS} from './contract.js'
-import {assertKnownKeys, expectArray, expectEnum, expectRecord, expectString, fail} from './validation.js'
+import {
+  assertKnownKeys,
+  expectArray,
+  expectEnum,
+  expectLocalId,
+  expectRecord,
+  expectString,
+  fail
+} from './validation.js'
 
 /**
  * Command handler. It runs in the backend QuickJS context, receives the SDK,
@@ -20,7 +28,7 @@ export interface CommandInput {
   /** Optional description shown in the command palette. */
   description?: string
   /** Icon slot name or package-relative icon path. */
-  icon?: string
+  icon?: NonNullable<CommandContribution['icon']>
   /** Default keyboard shortcut, for example `Ctrl+Shift+P`. */
   shortcut?: string
   /**
@@ -68,7 +76,7 @@ export function validateCommandContribution(value: unknown, label = 'command man
   if (command.title !== undefined) manifest.title = expectString(command.title, `${label}.title`, 160)
   if (command.description !== undefined)
     manifest.description = expectString(command.description, `${label}.description`, 512)
-  if (command.icon !== undefined) manifest.icon = expectString(command.icon, `${label}.icon`, 512)
+  if (command.icon !== undefined) manifest.icon = normalizeIcon(command.icon, `${label}.icon`)
   if (command.shortcut !== undefined) manifest.shortcut = expectString(command.shortcut, `${label}.shortcut`, 64)
   if (command.placements !== undefined) {
     manifest.placements = expectArray(command.placements, `${label}.placements`).map((placement, index) =>
@@ -116,4 +124,19 @@ export function defineCommand<const Definition extends CommandInput>(
   )
   if (typeof command.handler !== 'function') fail('command.handler must be a function')
   return Object.freeze({kind: 'command', manifest, handler: command.handler as CommandHandler})
+}
+
+/** Preserve legacy command icon strings and validate structured references. */
+export function normalizeIcon(input: unknown, label: string): NonNullable<CommandContribution['icon']> {
+  return typeof input === 'string' ? expectString(input, label, 512) : normalizeIconReference(input, label)
+}
+
+/** Views and slots only support structured references, unlike legacy commands. */
+export function normalizeIconReference(input: unknown, label: string) {
+  const icon = expectRecord(input, label)
+  assertKnownKeys(icon, ['kind', 'id'], label)
+  return {
+    kind: expectEnum(icon.kind, ['host', 'plugin'] as const, label + '.kind'),
+    id: expectLocalId(icon.id, label + '.id')
+  }
 }

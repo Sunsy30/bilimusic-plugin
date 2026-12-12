@@ -1,7 +1,9 @@
 import {FRAMEWORK_PINS, TOOLCHAIN_PINS, type PackageManager} from './pins.js'
 import {SVELTE_AI_FILES} from './svelte-ai.js'
 
-export type TemplateName = 'vanilla-ts' | 'react' | 'vue' | 'svelte' | 'view-only' | 'monorepo'
+import {standardFiles, standardTemplates, isStandard, type StandardName} from './standard.js'
+
+export type TemplateName = StandardName | 'vanilla-ts' | 'react' | 'vue' | 'svelte' | 'view-only' | 'monorepo'
 
 export interface TemplateChoice {
   name: TemplateName
@@ -9,7 +11,8 @@ export interface TemplateChoice {
 }
 
 export const TEMPLATES: readonly TemplateChoice[] = [
-  {name: 'svelte', description: 'TypeScript backend and a Svelte 5 view (recommended)'},
+  ...standardTemplates,
+  {name: 'svelte', description: 'Svelte 5 (recommended for custom pages)'},
   {name: 'vanilla-ts', description: 'TypeScript backend and a plain TypeScript view'},
   {name: 'react', description: 'TypeScript backend and a React view'},
   {name: 'vue', description: 'TypeScript backend and a Vue view'},
@@ -251,7 +254,7 @@ function tsconfigFiles(template: TemplateName): Record<string, string> {
       extends: './tsconfig.base.json',
       compilerOptions: backend,
       include: ['src/**/*.ts', 'src/**/*.mts'],
-      exclude: ['src/views/**']
+      exclude: ['src/views/**', 'src/ui/**']
     }),
     'tsconfig.views.json': jsonFile({
       extends: './tsconfig.base.json',
@@ -274,7 +277,7 @@ function tsconfigFiles(template: TemplateName): Record<string, string> {
         'e2e.config.ts',
         'bmplugin.config.ts'
       ],
-      exclude: ['src/views/**']
+      exclude: ['src/views/**', 'src/ui/**']
     })
   }
 }
@@ -343,18 +346,20 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {readPluginArchive} from '@bilimusic/plugin-tools/core'
 import {beforeAll, describe, expect, it} from 'vitest'
-import {createBuilder} from 'vite'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url))
 const archiveDirectory = fileURLToPath(new URL('../dist/plugin/production', import.meta.url))
 
 beforeAll(async () => {
-  const builder = await createBuilder({
-    root: projectRoot,
-    configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
-    logLevel: 'silent'
+  // Vitest sets NODE_ENV=test. Build in a separate process so JSX debug
+  // metadata and component filenames cannot replace the production output.
+  const vite = fileURLToPath(new URL('./bin/vite.js', import.meta.resolve('vite/package.json')))
+  await promisify(execFile)(process.execPath, [vite, 'build', '--mode', 'production'], {
+    cwd: projectRoot,
+    env: {...process.env, NODE_ENV: 'production'}
   })
-  await builder.buildApp()
 }, 120_000)
 
 describe('plugin package', () => {
@@ -559,6 +564,12 @@ export default defineConfig({
 `
   )
   files.set('.gitignore', 'node_modules\ndist\n*.local\n.DS_Store\n')
+  if (isStandard(template)) {
+    files.set('tests/manifest.test.ts', manifestTest())
+    files.set('marketplace/icon.png', new Uint8Array(Buffer.from(marketplaceIconBase64, 'base64')))
+    files.set('marketplace/screenshots/.gitkeep', '')
+    return standardFiles(files, template, context)
+  }
   files.set('README.md', readme(context, template))
   files.set('vite.config.ts', viteConfig(template))
   files.set(
@@ -711,7 +722,7 @@ function monorepoExampleTsconfigs(): Record<string, string> {
         tsBuildInfoFile: './node_modules/.tmp/tsconfig.backend.tsbuildinfo'
       },
       include: ['src/**/*.ts', 'src/**/*.mts'],
-      exclude: ['src/views/**']
+      exclude: ['src/views/**', 'src/ui/**']
     }),
     'tsconfig.views.json': jsonFile({
       extends: extendsBase,
@@ -738,7 +749,7 @@ function monorepoExampleTsconfigs(): Record<string, string> {
         'e2e.config.ts',
         'bmplugin.config.ts'
       ],
-      exclude: ['src/views/**']
+      exclude: ['src/views/**', 'src/ui/**']
     })
   }
 }

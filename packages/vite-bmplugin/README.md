@@ -3,6 +3,18 @@
 BiliMusic 的 Vite 适配器：把插件的入口、视图、命令与资源构建成一个可执行的
 `.bmplugin` 包，并在构建期校验 manifest、贡献与 slot。
 
+## 标准页与自定义页
+
+标准页的业务入口是 `src/main.ts`。在 `manifest.contributes.views` 中声明
+`renderer: 'standard'`、`registration` 和 `uiEntry: 'code/ui.js'`。
+适配器独立编译 `src/ui/ui.tsx`、`.ts` 或 `.js` 等入口。保留一个默认导出，
+把 SDK 调用放在业务入口。标准页仅将 `preact` 核心交给宿主提供，其他依赖随标准页打包。使用 Vue 单文件组件时将 `uiPlugins: () => [vue()]`
+传给 `bilimusic()`。标准页不需要空的 HTML 文件。
+
+自定义页沿用 `src/views`。混合包把两种页面写入同一份清单，声明两种渲染权限。
+图标文档放在 `src/icons`，通过 `contributes.icons` 声明局部名称。
+投稿前填写仓库和问题反馈地址，用 `vite-bmplugin publish --dry-run --registry-dir <path>` 检查合并结果。
+
 ## 安装
 
 在 `package.json` 里像普通开发依赖一样写版本：

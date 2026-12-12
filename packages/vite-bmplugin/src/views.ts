@@ -92,6 +92,7 @@ export function planViewBuild(root: string, viewsRoot: string, views: readonly V
   const sourceRoot = resolve(viewsRoot)
   const entries = new Map<string, ViewBuildEntry>()
   for (const view of views) {
+    if (view.renderer === 'standard') continue
     if (!isViewEntry(view.entry)) {
       fail(`View entry must be views/<directory>/index.html: ${view.id} -> ${view.entry}`)
     }

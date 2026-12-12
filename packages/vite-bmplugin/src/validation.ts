@@ -1,3 +1,4 @@
+import {isPackagePath} from '@bilimusic/plugin-sdk/contract'
 import {BmpluginError, fail} from './errors.js'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -81,6 +82,13 @@ function isPluginLabel(label: string): boolean {
 export function isPluginId(value: string): boolean {
   const labels = value.split('.')
   return labels.length === 2 && labels.every(label => isPluginLabel(label))
+}
+
+export function expectUiEntry(value: unknown, label: string): string {
+  if (!isPackagePath(value) || !/^code\/.+\.js$/u.test(value) || value === 'code/main.js') {
+    fail(`${label} must be code/<name>.js and distinct from the backend entry code/main.js`)
+  }
+  return value
 }
 
 export function expectPluginId(value: unknown, label: string): string {

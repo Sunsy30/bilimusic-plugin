@@ -1,0 +1,116 @@
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {LIMITS} from '@bilimusic/plugin-tools/core'
+import {afterEach, beforeEach, describe, expect, it} from 'vitest'
+import type {PluginManifest, ViewContribution} from './contract.js'
+import {assertPackageLayout} from './package-archive.js'
+import {buildStandardPages} from './standard.js'
+import {planViewBuild} from './views.js'
+
+const standard: ViewContribution = {
+  id: 'songs',
+  title: 'Songs',
+  renderer: 'standard',
+  presentation: 'page',
+  registration: 'songs',
+  uiEntry: 'code/pages/songs.js'
+}
+const manifest: PluginManifest = {
+  format: 'bmplugin/1',
+  id: 'author.songs',
+  version: '1.0.0',
+  hostApiVersion: 2,
+  minAppVersion: '0.6.0',
+  platforms: ['windows'],
+  entry: 'code/main.js',
+  permissions: [{name: 'views.open', scope: {renderers: ['standard']}}],
+  contributes: {views: [standard]}
+}
+
+describe('standard page build', () => {
+  let root: string
+  let source: string
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'bmplugin-standard-'))
+    const dir = join(root, 'src/ui/pages')
+    await mkdir(dir, {recursive: true})
+    source = join(dir, 'songs.ts')
+  })
+  afterEach(async () => {
+    await rm(root, {recursive: true, force: true})
+  })
+
+  it('leaves standard pages out of the HTML plan and packages the compiled uiEntry', async () => {
+    const html = {id: 'help', title: 'Help', presentation: 'panel', entry: 'views/help/index.html'} as const
+    await mkdir(join(root, 'src/views/help'), {recursive: true})
+    await writeFile(join(root, 'src', html.entry), '<title>Help</title>')
+    const plan = planViewBuild(root, join(root, 'src/views'), [standard, html])
+    expect(plan.entries.map(view => view.entry)).toEqual([html.entry])
+    const files = new Map([['code/main.js', new Uint8Array()]])
+    expect(() => assertPackageLayout(files, manifest)).toThrow('Missing view entry: code/pages/songs.js')
+    await writeFile(source, "import {h} from 'preact'; export default () => h('Text', {})")
+    await buildStandardPages(root, 'out', manifest)
+    const code = await readFile(join(root, 'out', standard.uiEntry))
+    expect(code.toString()).toMatch(/from\s*["']preact["']/u)
+    files.set(standard.uiEntry, new Uint8Array(code))
+    expect(() => assertPackageLayout(files, manifest)).not.toThrow()
+  })
+
+  it('reports malformed uiEntry before looking for its source file', async () => {
+    const bad = {...manifest, contributes: {views: [{...standard, uiEntry: 'code/../other.js'}]}}
+    await expect(buildStandardPages(root, 'out', bad)).rejects.toThrow('views[0].uiEntry')
+  })
+
+  it('requires exactly one source module per target', async () => {
+    await expect(buildStandardPages(root, 'out', manifest)).rejects.toThrow('Expected one standard view module')
+    await writeFile(source, 'export default 1')
+    await writeFile(join(root, 'src/ui/pages/songs.js'), 'export default 2')
+    await expect(buildStandardPages(root, 'out', manifest)).rejects.toThrow('Expected one standard view module')
+  })
+
+  it('minifies production pages so module paths stay out of the archive', async () => {
+    await writeFile(source, "// readable-only-in-development\nexport default 'page'")
+    await buildStandardPages(root, 'out', manifest)
+    const code = (await readFile(join(root, 'out', standard.uiEntry))).toString()
+    expect(code).not.toContain('pages/songs.ts')
+  })
+
+  it('rejects named exports without a default export', async () => {
+    await writeFile(source, 'export const songs = 1')
+    await expect(buildStandardPages(root, 'out', manifest)).rejects.toThrow('default export')
+  })
+
+  it('rejects additional output files', async () => {
+    await writeFile(source, 'export default 1')
+    await expect(
+      buildStandardPages(root, 'out', manifest, () => [
+        {
+          name: 'extra-output',
+          generateBundle() {
+            this.emitFile({type: 'asset', fileName: 'extra.txt', source: 'extra'})
+          }
+        }
+      ])
+    ).rejects.toThrow('one ES module')
+  })
+
+  it('rejects other external modules even when a UI plugin marks them external', async () => {
+    await writeFile(source, "export {default} from 'other-library'")
+    await expect(
+      buildStandardPages(root, 'out', manifest, () => [
+        {
+          name: 'external-library',
+          resolveId(id) {
+            return id === 'other-library' ? {id, external: true} : null
+          }
+        }
+      ])
+    ).rejects.toThrow('one ES module')
+  })
+
+  it('bounds emitted source by bytes, including multibyte text', async () => {
+    await writeFile(source, 'export default "' + '歌'.repeat(Math.ceil(LIMITS.entrySource / 3)) + '"')
+    await expect(buildStandardPages(root, 'out', manifest)).rejects.toThrow('runtime source limit')
+  })
+})

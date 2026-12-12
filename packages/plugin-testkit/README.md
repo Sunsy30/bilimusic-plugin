@@ -62,6 +62,21 @@ callable. `close()` deactivates and permanently rejects every later call.
   rejects empty keys until the `sdk.blob` contract decides whether they are
   valid.
 
+## Standard pages and content
+
+Pass the manifest's `permissions` and `contributes` to `createTestkit`.
+Use `kit.content.command('open')` for a menu gesture and `sdk.commands.execute`
+for a programmatic call. Read `kit.content.pages`, call
+`kit.content.send(instance, action, payload)` and close with `sdk.views.close`.
+The supplied clock timestamps view events. Artwork handles expire on close.
+
+Register the declared browse and resolve providers through `sdk.extensions.provide`.
+After a playback gesture, await `kit.content.settled()` for the selected entry.
+Inspect `sdk.player.getQueueEntries(cursor)` and drive prefetch with
+`kit.content.resolveEntry(id, 'prefetch')`. The mock checks the order digest
+and materializes metadata in batches of 32. It uses the optional `match` fixture
+for search, without starting a decoder or a network request.
+
 Every other SDK namespace is a proxy that throws `PluginError('unsupported')`
 when accessed, so a test never silently exercises a missing mock.
 
