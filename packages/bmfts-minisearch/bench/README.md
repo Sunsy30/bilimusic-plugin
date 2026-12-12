@@ -10,10 +10,10 @@ It is the Node baseline for FTS-12b; the QuickJS/mobile measurements stay with
 FTS-10 and are not claimed here.
 
 ```sh
-pnpm --filter bmfts-minisearch run build
-pnpm --filter bmfts-minisearch run bench
-pnpm --filter bmfts-minisearch run bench -- --json
-pnpm --filter bmfts-minisearch run bench -- --gate
+pnpm --filter @sunsy30-repo/bmfts-minisearch run build
+pnpm --filter @sunsy30-repo/bmfts-minisearch run bench
+pnpm --filter @sunsy30-repo/bmfts-minisearch run bench -- --json
+pnpm --filter @sunsy30-repo/bmfts-minisearch run bench -- --gate
 ```
 
 The default run reports `PASS`/`FAIL` per D3 budget but exits 0: the current

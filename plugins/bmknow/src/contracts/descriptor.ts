@@ -1,4 +1,10 @@
-import {computeConfigHash, type FtsConfig, type FtsFormat, type IndexDescriptor, type TokenizerId} from 'bmfts'
+import {
+  computeConfigHash,
+  type FtsConfig,
+  type FtsFormat,
+  type IndexDescriptor,
+  type TokenizerId
+} from '@sunsy30-repo/bmfts'
 import {bmknowError} from './errors.ts'
 
 /** Engine format referenced by every bmknow manifest. */

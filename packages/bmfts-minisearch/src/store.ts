@@ -1,4 +1,4 @@
-import type {IndexEntry, IndexStore} from 'bmfts'
+import type {IndexEntry, IndexStore} from '@sunsy30-repo/bmfts'
 import {compareKeys, expectStoreBytes, expectStoreKey} from './store-utils.js'
 
 /**

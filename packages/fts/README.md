@@ -13,7 +13,7 @@ BiliMusic 全文检索的契约包：纯 TypeScript 类型、错误码、配置�
 ```json
 {
   "dependencies": {
-    "bmfts": "^{{version}}"
+    "@sunsy30-repo/bmfts": "^{{version}}"
   }
 }
 ```
@@ -23,7 +23,7 @@ BiliMusic 全文检索的契约包：纯 TypeScript 类型、错误码、配置�
 ```json
 {
   "dependencies": {
-    "bmfts": "{{release-url}}"
+    "@sunsy30-repo/bmfts": "{{release-url}}"
   }
 }
 ```
@@ -34,8 +34,8 @@ URL 依赖固定在这个 tarball 上，升级时改地址。
 ## 使用
 
 ```ts
-import type {FtsEngine, IndexDescriptor, IndexStore} from 'bmfts'
-import {FTS_ERROR_CODES, type FtsErrorCode} from 'bmfts'
+import type {FtsEngine, IndexDescriptor, IndexStore} from '@sunsy30-repo/bmfts'
+import {FTS_ERROR_CODES, type FtsErrorCode} from '@sunsy30-repo/bmfts'
 
 const codes: readonly FtsErrorCode[] = FTS_ERROR_CODES
 ```
@@ -48,7 +48,7 @@ const codes: readonly FtsErrorCode[] = FTS_ERROR_CODES
 'lowercase-v1'`）、校验并冻结配置。
 
 ```ts
-import {computeConfigHash, normalizeFtsConfig} from 'bmfts'
+import {computeConfigHash, normalizeFtsConfig} from '@sunsy30-repo/bmfts'
 
 const config = normalizeFtsConfig({fields: ['title', 'body'], tokenizerId: 'cjk-bigram-v1'})
 const hash = computeConfigHash(config) // 'fnv1a32:...'
@@ -62,11 +62,11 @@ const hash = computeConfigHash(config) // 'fnv1a32:...'
 信封：
 
 ```ts
-import {IndexEnvelopeSchema} from 'bmfts/envelope'
+import {IndexEnvelopeSchema} from '@sunsy30-repo/bmfts/envelope'
 import {create, toBinary} from '@bufbuild/protobuf'
 ```
 
-`FtsEngine` 由具体引擎实现（`bmfts-minisearch`）提供；`IndexStore` 由调用方
+`FtsEngine` 由具体引擎实现（`@sunsy30-repo/bmfts-minisearch`）提供；`IndexStore` 由调用方
 注入，契约层不依赖 `@bilimusic/plugin-sdk`。索引与产物的字节格式不在本包
 定义。
 
@@ -77,7 +77,7 @@ import {create, toBinary} from '@bufbuild/protobuf'
 
 信封的唯一 schema 信源是 `contracts/proto/bmfts/v1/envelope.proto`，该文件随包发布。
 生成代码提交在 `src/gen/`，不要手工修改：改动 proto 后运行
-`pnpm --filter bmfts run generate:proto`，再用 `pnpm check:proto-drift`
+`pnpm --filter @sunsy30-repo/bmfts run generate:proto`，再用 `pnpm check:proto-drift`
 确认提交的生成物与 proto 一致。v1 的字段号已冻结。
 
 ## 版本

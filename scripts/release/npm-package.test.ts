@@ -17,8 +17,10 @@ describe('release tags', () => {
   it('strips the npm scope from the tag name', () => {
     expect(unscopedName('@bilimusic/vite-bmplugin')).toBe('vite-bmplugin')
     expect(unscopedName('bmfts')).toBe('bmfts')
+    expect(unscopedName('@sunsy30-repo/bmfts')).toBe('bmfts')
     expect(releaseTagName('@bilimusic/vite-bmplugin', '0.1.0')).toBe('vite-bmplugin-v0.1.0')
     expect(releaseTagName('bmfts', '0.3.0')).toBe('bmfts-v0.3.0')
+    expect(releaseTagName('@sunsy30-repo/bmfts', '0.4.0')).toBe('bmfts-v0.4.0')
   })
 
   it('parses a tag back into prefix and version', () => {
@@ -84,6 +86,7 @@ describe('publish metadata', () => {
   it('names the tarball like npm pack does for scoped packages', () => {
     expect(tarballName('@bilimusic/vite-bmplugin', '0.1.0')).toBe('bilimusic-vite-bmplugin-0.1.0.tgz')
     expect(tarballName('bmfts', '0.3.0')).toBe('bmfts-0.3.0.tgz')
+    expect(tarballName('@sunsy30-repo/bmfts', '0.4.0')).toBe('sunsy30-repo-bmfts-0.4.0.tgz')
   })
 })
 

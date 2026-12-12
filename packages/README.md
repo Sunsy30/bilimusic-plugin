@@ -2,13 +2,13 @@
 
 工作区包目录。目录名用短名，发布名写在各自的 `package.json`：
 
-| 计划目录           | 包名               | 说明                               |
-| ------------------ | ------------------ | ---------------------------------- |
-| `fts`              | `bmfts`            | FTS 契约、序列化与查询             |
-| `bmfts-minisearch` | `bmfts-minisearch` | minisearch 引擎适配                |
-| `schemas`          | 内部               | zod 源与生成的 JSON Schema/类型    |
-| `testkit`          | 内部               | 测试工具，是否公开在 G1 决定       |
-| `plugins/bmknow`   | `sunsy30.bmknow`   | 实用插件，投稿到 BiliMusic-Plugins |
+| 计划目录           | 包名                             | 说明                               |
+| ------------------ | -------------------------------- | ---------------------------------- |
+| `fts`              | `@sunsy30-repo/bmfts`            | FTS 契约、序列化与查询             |
+| `bmfts-minisearch` | `@sunsy30-repo/bmfts-minisearch` | minisearch 引擎适配                |
+| `schemas`          | 内部                             | zod 源与生成的 JSON Schema/类型    |
+| `testkit`          | 内部                             | 测试工具，是否公开在 G1 决定       |
+| `plugins/bmknow`   | `sunsy30.bmknow`                 | 实用插件，投稿到 BiliMusic-Plugins |
 
 规则：
 

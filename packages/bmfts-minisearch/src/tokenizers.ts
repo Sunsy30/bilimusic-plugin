@@ -1,4 +1,4 @@
-import type {Tokenizer, TokenizerId} from 'bmfts'
+import type {Tokenizer, TokenizerId} from '@sunsy30-repo/bmfts'
 
 /** Stable id of the default CJK bigram tokenizer. */
 export const CJK_BIGRAM_V1_ID = 'cjk-bigram-v1'

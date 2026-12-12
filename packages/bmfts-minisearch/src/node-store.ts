@@ -3,7 +3,7 @@
 import {mkdir, readdir, readFile, rename, stat, unlink, writeFile} from 'node:fs/promises'
 import {randomUUID} from 'node:crypto'
 import {join} from 'node:path'
-import type {IndexEntry, IndexStore} from 'bmfts'
+import type {IndexEntry, IndexStore} from '@sunsy30-repo/bmfts'
 import {compareKeys, expectStoreBytes, expectStoreKey} from './store-utils.js'
 
 const KEY_PREFIX = 'k_'

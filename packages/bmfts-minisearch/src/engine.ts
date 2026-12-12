@@ -12,7 +12,7 @@ import {
   type SearchRequest,
   type SearchResponse,
   type Tokenizer
-} from 'bmfts'
+} from '@sunsy30-repo/bmfts'
 import MiniSearch from 'minisearch'
 import {
   decodeEnvelope,
@@ -30,7 +30,7 @@ import {resolveTokenizer} from './tokenizers.js'
 export const ENGINE_ID = 'bmfts.minisearch'
 
 /** Engine implementation version; it must match the published package version. */
-export const ENGINE_VERSION = '0.5.0'
+export const ENGINE_VERSION = '0.6.0'
 
 const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 100

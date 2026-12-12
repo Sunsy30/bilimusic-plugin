@@ -3,8 +3,8 @@ import {releaseTagName as packageTagName} from './npm-package.js'
 import {RELEASE_UNITS, pendingReleases, releaseTagName, unscopedName, type ReleaseCandidate} from './release-train.js'
 
 const versions = new Map([
-  ['bmfts', '0.3.0'],
-  ['bmfts-minisearch', '0.5.0'],
+  ['@sunsy30-repo/bmfts', '0.4.0'],
+  ['@sunsy30-repo/bmfts-minisearch', '0.6.0'],
   ['@bilimusic/vite-bmplugin', '0.1.0'],
   ['create-bmplugin', '0.1.0']
 ])
@@ -25,8 +25,8 @@ function candidate(name: string, onNpm: boolean): ReleaseCandidate {
 describe('release train', () => {
   it('lists the packages in dependency order', () => {
     expect(RELEASE_UNITS.map(unit => unit.name)).toEqual([
-      'bmfts',
-      'bmfts-minisearch',
+      '@sunsy30-repo/bmfts',
+      '@sunsy30-repo/bmfts-minisearch',
       '@bilimusic/vite-bmplugin',
       'create-bmplugin'
     ])
@@ -43,12 +43,15 @@ describe('release train', () => {
 
   it('keeps only packages whose version is not on npm', () => {
     const candidates = [
-      candidate('bmfts', true),
-      candidate('bmfts-minisearch', false),
+      candidate('@sunsy30-repo/bmfts', true),
+      candidate('@sunsy30-repo/bmfts-minisearch', false),
       candidate('@bilimusic/vite-bmplugin', true),
       candidate('create-bmplugin', false)
     ]
-    expect(pendingReleases(candidates).map(entry => entry.name)).toEqual(['bmfts-minisearch', 'create-bmplugin'])
+    expect(pendingReleases(candidates).map(entry => entry.name)).toEqual([
+      '@sunsy30-repo/bmfts-minisearch',
+      'create-bmplugin'
+    ])
   })
 
   it('releases nothing when every version is unchanged', () => {
