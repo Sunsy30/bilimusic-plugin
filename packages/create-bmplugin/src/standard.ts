@@ -212,7 +212,10 @@ Run \`${context.packageManager} test\` to verify the archive.
 Open the plugin's Open command and press Refresh. The backend returns Refreshed.
 
 The module under src/ui produces a host component tree in its own QuickJS context.
-Use src/main.ts for SDK calls. No browser window is required.
+\`uiEntry: 'code/ui.js'\` maps to src/ui/ui.tsx (or .ts/.js/.jsx/.mjs); give each view
+its own entry path, and list every host component the page renders in components.
+Standard pages cannot use DOM globals, Node built-ins or @bilimusic/plugin-sdk; call the
+SDK from src/main.ts. No browser window is required.
 `
   )
   return files

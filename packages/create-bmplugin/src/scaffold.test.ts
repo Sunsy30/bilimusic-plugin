@@ -189,6 +189,18 @@ describe('scaffold generation', () => {
     expect(env).toContain("import '@bilimusic/vite-bmplugin/client'")
   })
 
+  it('writes the standard view entry and the uiEntry mapping in the README', async () => {
+    const standard = await scaffold('standard-preact')
+    expect(standard.files).toEqual(
+      expect.arrayContaining(['src/main.ts', 'src/ui/ui.tsx', 'bmplugin.config.ts', 'README.md'])
+    )
+    const config = await readFile(join(standard.directory, 'bmplugin.config.ts'), 'utf8')
+    expect(config).toContain('"uiEntry": "code/ui.js"')
+    const readme = await readFile(join(standard.directory, 'README.md'), 'utf8')
+    expect(readme).toContain("`uiEntry: 'code/ui.js'` maps to src/ui/ui.tsx")
+    expect(readme).toContain('list every host component')
+  })
+
   it('writes the README commands with the selected package manager', async () => {
     const {directory} = await scaffold('vanilla-ts', {packageManager: 'npm'})
     const readme = await readFile(join(directory, 'README.md'), 'utf8')

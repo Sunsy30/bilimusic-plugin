@@ -6,10 +6,19 @@ BiliMusic 的 Vite 适配器：把插件的入口、视图、命令与资源构�
 ## 标准页与自定义页
 
 标准页的业务入口是 `src/main.ts`。在 `manifest.contributes.views` 中声明
-`renderer: 'standard'`、`registration` 和 `uiEntry: 'code/ui.js'`。
-适配器独立编译 `src/ui/ui.tsx`、`.ts` 或 `.js` 等入口。保留一个默认导出，
-把 SDK 调用放在业务入口。标准页仅将 `preact` 核心交给宿主提供，其他依赖随标准页打包。使用 Vue 单文件组件时将 `uiPlugins: () => [vue()]`
-传给 `bilimusic()`。标准页不需要空的 HTML 文件。
+`renderer: 'standard'`、`registration` 和 `uiEntry`；按需声明 `components`。
+
+`uiEntry` 同时决定源码位置：`code/<path>.js` 对应 `src/ui/<path>`，扩展名可以是
+`.ts`、`.tsx`、`.js`、`.jsx` 或 `.mjs`，同一入口必须恰好命中一个文件。多个视图各写
+自己的入口路径，例如 `uiEntry: 'code/settings.js'` 对应 `src/ui/settings.tsx`；只按
+文件名共用一个 `src/ui/ui.tsx` 不会被自动识别。
+
+适配器为每个入口独立编译一个 ES 模块：必须有一个 `default` 导出（宿主只读取它），`preact` 由宿主提供，
+其他依赖随标准页打包，不支持动态导入、额外 asset 或第二个输出文件。`components` 要列出
+页面实际用到的全部宿主组件；运行时动态取用的组件构建期无法推断，漏列会在宿主端失败。
+标准页运行在宿主的 QuickJS realm，不能访问 DOM、Node 内置模块或 `@bilimusic/plugin-sdk`，
+SDK 调用放在 `src/main.ts` 注册的处理函数里；后端同样没有 `URL` 等 Web 全局。使用 Vue
+单文件组件时将 `uiPlugins: () => [vue()]` 传给 `bilimusic()`。标准页不需要空的 HTML 文件。
 
 自定义页沿用 `src/views`。混合包把两种页面写入同一份清单，声明两种渲染权限。
 图标文档放在 `src/icons`，通过 `contributes.icons` 声明局部名称。
