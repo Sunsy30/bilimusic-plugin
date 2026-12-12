@@ -319,7 +319,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
       roots: resourceRoots(root, options),
       manifestOnly
     })
-    await buildStandardPages(root, outDir, manifest, options.uiPlugins)
+    await buildStandardPages(root, outDir, manifest, options.uiPlugins, production)
   }
 
   function codeRolldownOptions(

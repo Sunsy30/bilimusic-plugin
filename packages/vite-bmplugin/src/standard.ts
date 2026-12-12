@@ -13,7 +13,8 @@ export async function buildStandardPages(
   root: string,
   outDir: string,
   manifest: PluginManifest,
-  plugins?: () => PluginOption[]
+  plugins?: () => PluginOption[],
+  production = true
 ) {
   const targets = new Set<string>()
   for (const [index, view] of (manifest.contributes?.views ?? []).entries()) {
@@ -52,7 +53,16 @@ export async function buildStandardPages(
         write: false,
         emptyOutDir: false,
         lib: {entry, formats: ['es'], fileName: 'view'},
-        rolldownOptions: {external: ['preact'], output: {codeSplitting: false}}
+        rolldownOptions: {
+          external: ['preact'],
+          output: {
+            codeSplitting: false,
+            // The nested build has its own config, and Vite's lib-mode Oxc pass keeps
+            // module-path comments that embed the build machine's paths; run the full
+            // rolldown minifier instead.
+            minify: production
+          }
+        }
       }
     })
     const outputs = Array.isArray(result) ? result : [result]

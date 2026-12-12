@@ -69,6 +69,13 @@ describe('standard page build', () => {
     await expect(buildStandardPages(root, 'out', manifest)).rejects.toThrow('Expected one standard view module')
   })
 
+  it('minifies production pages so module paths stay out of the archive', async () => {
+    await writeFile(source, "// readable-only-in-development\nexport default 'page'")
+    await buildStandardPages(root, 'out', manifest)
+    const code = (await readFile(join(root, 'out', standard.uiEntry))).toString()
+    expect(code).not.toContain('pages/songs.ts')
+  })
+
   it('rejects named exports without a default export', async () => {
     await writeFile(source, 'export const songs = 1')
     await expect(buildStandardPages(root, 'out', manifest)).rejects.toThrow('default export')
