@@ -121,6 +121,11 @@ jobs:
         with:
           name: npm-tarball-${{ inputs.tag_prefix }}
           path: .release
+      - name: Report OIDC availability
+        run: |
+          echo "oidc-url=${ACTIONS_ID_TOKEN_REQUEST_URL:+present}"
+          echo "oidc-token=${ACTIONS_ID_TOKEN_REQUEST_TOKEN:+present}"
+          npm --version
       - name: Publish the packed tarball to npm
         if: "github.event_name == 'push' || inputs.publish_npm"
         run: >-
