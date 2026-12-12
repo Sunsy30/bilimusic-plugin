@@ -93,6 +93,8 @@ jobs:
         with:
           name: npm-tarball-${{ inputs.tag_prefix }}
           path: .release/*.tgz
+          # `.release` is hidden, and upload-artifact skips hidden files by default.
+          include-hidden-files: true
           if-no-files-found: error
   publish:
     needs: pack
