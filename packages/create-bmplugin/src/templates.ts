@@ -346,18 +346,20 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {readPluginArchive} from '@bilimusic/plugin-tools/core'
 import {beforeAll, describe, expect, it} from 'vitest'
-import {createBuilder} from 'vite'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url))
 const archiveDirectory = fileURLToPath(new URL('../dist/plugin/production', import.meta.url))
 
 beforeAll(async () => {
-  const builder = await createBuilder({
-    root: projectRoot,
-    configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
-    logLevel: 'silent'
+  // Vitest sets NODE_ENV=test. Build in a separate process so JSX debug
+  // metadata and component filenames cannot replace the production output.
+  const vite = fileURLToPath(new URL('./bin/vite.js', import.meta.resolve('vite/package.json')))
+  await promisify(execFile)(process.execPath, [vite, 'build', '--mode', 'production'], {
+    cwd: projectRoot,
+    env: {...process.env, NODE_ENV: 'production'}
   })
-  await builder.buildApp()
 }, 120_000)
 
 describe('plugin package', () => {
