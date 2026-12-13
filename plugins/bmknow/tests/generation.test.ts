@@ -449,6 +449,23 @@ describe('createGenerationStore', () => {
     )
   })
 
+  it('reuses a reclaimed generation id without corrupting the pointer', async () => {
+    const {store} = setup()
+    await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})
+    await store.commit({generation: 'g2', manifest: MANIFEST, engine: ENGINE})
+    await store.cleanup({keepOld: 0})
+    const reused = await store.commit({
+      generation: 'g1',
+      manifest: Uint8Array.from([6]),
+      engine: Uint8Array.from([7])
+    })
+    expect(reused.previous).toEqual(['g2'])
+    const loaded = await store.loadCurrent()
+    expect(loaded?.pointer.generation).toBe('g1')
+    expect(loaded?.manifest).toEqual(Uint8Array.from([6]))
+    await expect(store.cleanup()).resolves.toBeUndefined()
+  })
+
   it('rejects invalid pointer history', async () => {
     const {storage, store} = setup()
     const pointer = await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})

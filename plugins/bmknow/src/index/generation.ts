@@ -8,7 +8,7 @@ export const GENERATION_SCHEMA = 1
 export const POINTER_KEY = 'index/current'
 /** Blob prefix owned by index generations. */
 export const INDEX_PREFIX = 'bmknow/index/'
-/** Default age after which a complete orphan may be reclaimed without a pointer. */
+/** Default age after which a generation outside the pointer history is reclaimed. */
 export const DEFAULT_GRACE_MS = 60 * 60 * 1000
 /** Bounded committed history carried by the pointer for rollback retention. */
 export const MAX_HISTORY = 16
@@ -67,11 +67,16 @@ export interface CommitGenerationInput {
 
 /** Knobs for {@link GenerationStore.cleanup}. */
 export interface CleanupOptions {
-  /** Non-current generations to keep for rollback; defaults to 1. */
+  /**
+   * Non-current generations to keep for rollback; defaults to 1. The pointer
+   * history is capped at {@link MAX_HISTORY}, so larger values retain at most
+   * that many.
+   */
   keepOld?: number
   /**
-   * Age after which an orphan may be reclaimed while no pointer exists.
-   * Defaults to one hour; it keeps the first in-flight build out of cleanup.
+   * Age after which a generation outside the pointer history may be
+   * reclaimed. Defaults to one hour; keep it above the longest build so
+   * cleanup never removes objects of a build still in progress.
    */
   graceMs?: number
 }
@@ -363,8 +368,15 @@ export function createGenerationStore(options: GenerationStoreOptions): Generati
       const observed = await readPointer()
       const expectedRevision =
         input.expectedRevision !== undefined ? input.expectedRevision : (observed?.revision ?? null)
+      // Filtering the new id keeps the history invariant the reader enforces
+      // when a reclaimed id is reused; otherwise the committed pointer would
+      // be unreadable.
       const previous =
-        observed === null ? [] : [observed.pointer.generation, ...observed.pointer.previous].slice(0, MAX_HISTORY)
+        observed === null
+          ? []
+          : [observed.pointer.generation, ...observed.pointer.previous]
+              .filter(generation => generation !== input.generation)
+              .slice(0, MAX_HISTORY)
       // Create-only writes: reusing an id must not mix two builds.
       try {
         await blob.put({key: keys.engineKey, bytes: engine, expected: null})
