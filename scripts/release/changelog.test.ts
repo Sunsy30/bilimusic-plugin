@@ -1,5 +1,14 @@
 import {describe, expect, it} from 'vitest'
-import {CATEGORIES, findSection, parseChangelog, renderNotes, validateChangelog, verifyRelease} from './changelog.js'
+import {
+  CATEGORIES,
+  changedDirectories,
+  findSection,
+  needsEntry,
+  parseChangelog,
+  renderNotes,
+  validateChangelog,
+  verifyRelease
+} from './changelog.js'
 
 const sample = `# Changelog
 
@@ -41,6 +50,21 @@ describe('changelog parsing', () => {
   it('requires a date and at least one entry for a released version', () => {
     expect(validateChangelog('## [0.1.0]\n\n### Added\n- one\n').join('\n')).toContain('release date')
     expect(validateChangelog('## [0.1.0] - 2026-12-01\n\n### Added\n').join('\n')).toContain('no change entries')
+  })
+})
+
+describe('changed package detection', () => {
+  it('ignores changelogs, docs and tests when deciding whether an entry is required', () => {
+    expect(needsEntry('CHANGELOG.md')).toBe(false)
+    expect(needsEntry('README.md')).toBe(false)
+    expect(needsEntry('tests/settings.test.ts')).toBe(false)
+    expect(needsEntry('src/index.ts')).toBe(true)
+    expect(needsEntry('package.json')).toBe(true)
+  })
+
+  it('does not treat a changelog-only diff as a package change', () => {
+    expect(changedDirectories('packages/fts/CHANGELOG.md\npackages/bmfts-minisearch/CHANGELOG.md\n')).toEqual(new Map())
+    expect([...changedDirectories('packages/fts/src/index.ts\n').keys()]).toEqual(['packages/fts'])
   })
 })
 

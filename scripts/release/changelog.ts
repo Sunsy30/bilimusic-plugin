@@ -279,19 +279,18 @@ function baseVersion(base: string, relativeDirectory: string): string | undefine
   return (JSON.parse(result.stdout) as Manifest).version
 }
 
-/** Files that need a changelog entry; docs, tests and the changelog itself do not. */
-function needsEntry(path: string): boolean {
-  const rest = path.slice(path.indexOf('/') + 1)
-  if (/^(tests?|docs?|fixtures)\//u.test(rest)) return false
-  if (/^(CHANGELOG|README)\.md$/u.test(rest)) return false
+/** Files inside a package that need a changelog entry; docs, tests and the changelog itself do not. */
+export function needsEntry(path: string): boolean {
+  if (/^(tests?|docs?|fixtures)\//u.test(path)) return false
+  if (/^(CHANGELOG|README)\.md$/u.test(path)) return false
   return true
 }
 
-function changedDirectories(output: string): Map<string, string[]> {
+export function changedDirectories(output: string): Map<string, string[]> {
   const changed = new Map<string, string[]>()
   for (const path of output.split('\n').filter(Boolean)) {
     const parts = path.split('/')
-    if (parts.length < 3 || parts[0] !== 'packages' || !needsEntry(path)) continue
+    if (parts.length < 3 || parts[0] !== 'packages' || !needsEntry(parts.slice(2).join('/'))) continue
     const directory = `packages/${parts[1]}`
     changed.set(directory, [...(changed.get(directory) ?? []), path])
   }
