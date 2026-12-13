@@ -151,9 +151,14 @@ npm publish .release/sunsy30-repo-bmfts-0.4.0.tgz --access public
 也可以先运行对应 workflow 的 `workflow_dispatch`，下载它上传的 tarball 再执行
 `npm publish`——字节与正式发布完全相同。首次发布没有 provenance，属预期。
 
-Trusted Publisher 留到下一个版本发布前再配置：新建配置必须在 2 天内完成一次经该
-workflow 的 `npm publish` 才会绑定。首次发布后的 tag 运行只会跳过 npm publish 并补建
-Release，不会完成绑定。
+首次发布完成后即可配置 Trusted Publisher：新建配置必须在 2 天内完成一次经该 workflow 的
+`npm publish` 才会绑定，过期后只能删除重建。首次发布版本对应的 tag 运行只会跳过 npm publish
+并补建 Release，不会完成绑定，所以绑定要等该包的下一个版本。
+
+2026-12-13：`@bilimusic/vite-bmplugin` 与 `create-bmplugin` 的 0.2.0 由维护者手工首次发布，
+同日按“维护者一次性配置”的字段添加了 Trusted Publisher。下一次版本发布是这两个包第一次
+走 OIDC，publish job 成功后连接才真正生效；发布日志里出现 `ENEEDAUTH` 时，先按“OIDC 发布
+的实现要求”排查仓库、workflow 文件名与环境名是否与调用方一致。
 
 ## 维护者一次性配置
 

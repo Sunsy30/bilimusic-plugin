@@ -6,7 +6,7 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、实用插件源�
 
 工作区、工具链、本地门禁与 CI 已就位。`@sunsy30-repo/bmfts`、`@sunsy30-repo/bmfts-minisearch`、`@bilimusic/vite-bmplugin`
 与 `create-bmplugin` 的发布 workflow、tag 约定与首次发布步骤见
-[版本与发布](docs/releasing.md)；npm 上的 Trusted Publisher 需要在包首次发布之后配置。
+[版本与发布](docs/releasing.md)；`@bilimusic/vite-bmplugin` 与 `create-bmplugin` 的 npm Trusted Publisher 已配置，后续 tag 发布走 OIDC。
 
 ## 环境
 
