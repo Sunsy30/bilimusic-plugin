@@ -11,6 +11,21 @@ export {
 export {createMockStorage, type MockStorage} from './storage.js'
 export {createMockBlob, MAX_BLOB_KEY_BYTES, type MockBlob, type MockBlobEntry, type MockBlobUsage} from './blob.js'
 export {
+  createMockBlobApi,
+  type MockBlobApi,
+  type MockBlobApiOptions,
+  type MockBlobDeleteInput,
+  type MockBlobGetInput,
+  type MockBlobKeyInput,
+  type MockBlobLeaseReadInput,
+  type MockBlobListInput,
+  type MockBlobPutInput,
+  type MockBlobReadIdInput,
+  type MockBlobUploadIdInput,
+  type MockBlobUploadInput,
+  type MockBlobUploadWriteInput
+} from './blob-api.js'
+export {
   createMockMcp,
   validateToolDescriptor,
   type MockMcp,

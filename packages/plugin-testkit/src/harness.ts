@@ -1,5 +1,6 @@
 import {PluginError} from '@bilimusic/plugin-sdk'
 import type {ActivationContext, Json, LogEntry, PermissionName} from '@bilimusic/plugin-sdk'
+import type {MockBlobApi} from './blob-api.js'
 import type {MockBlob} from './blob.js'
 import type {MockMcp, MockToolDescriptor} from './mcp.js'
 import {isPermissionName} from './permissions.js'
@@ -20,7 +21,10 @@ export interface Testkit {
   readonly content: MockSdk['content']
   readonly mcp: MockMcp
   readonly storage: MockStorage
+  /** Legacy positional blob helper; plugins should use `sdk.blob`. */
   readonly blob: MockBlob
+  /** Same instance as `sdk.blob`, for direct assertions. */
+  readonly blobApi: MockBlobApi
   readonly logs: readonly LogEntry[]
   readonly permissions: ReadonlySet<PermissionName>
   /** Tool descriptors currently registered, namespaced by plugin id. */
@@ -56,6 +60,7 @@ export function createTestkit(options: TestkitOptions): Testkit {
     const pending = state.disposers.splice(0)
     for (const dispose of pending.reverse()) await dispose()
     sdk.content.clear()
+    sdk.blob.releaseTransient()
     state.settingsListeners.clear()
   }
 
@@ -66,6 +71,7 @@ export function createTestkit(options: TestkitOptions): Testkit {
     mcp: sdk.mcp,
     storage: state.storage,
     blob: state.blob,
+    blobApi: state.blobApi,
     get logs(): readonly LogEntry[] {
       return state.logs
     },
@@ -126,6 +132,7 @@ export function createTestkit(options: TestkitOptions): Testkit {
     revoke(name: PermissionName): void {
       assertActive(state)
       if (state.permissions.delete(name)) sdk.content.clear()
+      if (name === 'storage.blob') sdk.blob.releaseTransient()
       refreshCapabilities(state)
       state.events.emit('permissionChanged', {name, granted: false, available: true})
     }
