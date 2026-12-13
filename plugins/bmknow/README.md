@@ -10,6 +10,7 @@ BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、标�
 - `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝；不依赖 `URL`，可在 QuickJS 与浏览器两种环境运行。
 - `src/tools/sources.ts`：D-31 形状的工具描述符，以及不依赖 SDK 的 `listSources` / `describeSource` 纯函数。
 - `src/contracts/`：`bmknow/1` manifest 的类型、MessagePack 编解码、引擎 descriptor 校验与共享信封读写；不依赖 SDK 或 Blob。
+- `src/index/generation.ts`：索引代际仓库。引擎信封与 manifest 写入 `bmknow/index/<generation>/{engine,manifest}.bin`，最后用 KV 指针 `index/current` 原子切换；提交失败保留旧代。指针另带最多 16 项已提交历史（`previous`，新的在前），回滚只从历史里选，完整但从未提交的构建不会顶掉上一代。构建开始时用 `currentRevision()` 取指针版本，提交时作为 `expectedRevision` 传入，晚到的构建会以 `duplicate_id`（`reason: pointer_changed`）失败而不是覆盖新索引。`cleanup` 保留当前代与历史中的 `keepOld` 代；其余代在“早于当前指针或超过 `graceMs`（默认 1 小时）”后回收，因此失败/中断的构建不会长期占用配额。`graceMs` 必须大于最长构建时间，且不要与构建并发调用 `cleanup`，否则可能删掉进行中构建已写入的原文对象（编排层后续用构建租约收紧）。代目录里的原文对象一并删除，所以后续编排必须把 `docStore.prefix` 放在该代目录内，不能跨代共享。当前代不完整时先报 `parse_error`，不删任何东西。读方在指针于两次读取之间变化时重试一次。SDK 的 `blob_revision_conflict` / `not_found` 删除竞态跳过，创建冲突映射为 `duplicate_id`，配额/对象数上限映射为 `storage_quota`。它只依赖 `sdk.blob`/`sdk.storage`，不解析信封；调用方提交前需自行校验 manifest 的 `engineIndex` 与引擎信封一致。
 - 不调用 `sdk.mcp.registerTool`（SDK 1.5.0 尚无此 API）；contracts 只依赖 `bmfts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。
 
 ## 校验规则
