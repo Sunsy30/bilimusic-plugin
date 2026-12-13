@@ -80,6 +80,7 @@ describe('createMockBlobApi', () => {
     expect((await rejection(() => blob.put({key: 'big', bytes: bytesOf(MiB + 1)}))).code).toBe('storage_too_large')
     await blob.put({key: 'chunk', bytes: Uint8Array.from([0, 1, 2, 3, 4, 5])})
     expect(await blob.get({key: 'chunk', offset: 1, length: 3})).toEqual(Uint8Array.from([1, 2, 3]))
+    expect(await blob.get({key: 'chunk', length: MiB + 1})).toEqual(Uint8Array.from([0, 1, 2, 3, 4, 5]))
     expect((await rejection(() => blob.get({key: 'chunk', offset: 7}))).code).toBe('invalid_argument')
 
     const upload = await blob.createUpload({key: 'large', sizeHint: 2 * MiB})
@@ -291,15 +292,42 @@ describe('createMockBlobApi', () => {
     )
   })
 
+  it('drops leases and uploads on failed activation but keeps objects', async () => {
+    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'storage.blob'}]})
+    let leaseId = ''
+    let uploadId = ''
+    await expect(
+      kit.activate(async sdk => {
+        await sdk.blob.put({key: 'a', bytes: bytesOf(1)})
+        leaseId = (await sdk.blob.openRead({key: 'a'}))?.id ?? ''
+        uploadId = (await sdk.blob.createUpload({key: 'b'})).id
+        throw new Error('activation failed')
+      })
+    ).rejects.toThrow('activation failed')
+    expect(await kit.sdk.blob.stat({key: 'a'})).toMatchObject({sizeBytes: 1})
+    expect((await rejection(() => kit.sdk.blob.read({readId: leaseId, offset: 0}))).code).toBe('not_found')
+    expect((await rejection(() => kit.sdk.blob.write({uploadId, offset: 0, bytes: bytesOf(1)}))).code).toBe('not_found')
+  })
+
   it('revoking storage.blob releases handles and denies later calls', async () => {
     const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'storage.blob'}]})
+    const changed = vi.fn()
+    let leaseId = ''
+    let uploadId = ''
     await kit.activate(async sdk => {
       await sdk.blob.put({key: 'a', bytes: bytesOf(1)})
+      leaseId = (await sdk.blob.openRead({key: 'a'}))?.id ?? ''
+      uploadId = (await sdk.blob.createUpload({key: 'b'})).id
+      sdk.blob.onChanged(changed)
     })
     kit.revoke('storage.blob')
     expect((await rejection(() => kit.sdk.blob.get({key: 'a'}))).code).toBe('permission_denied')
     kit.grant('storage.blob')
     expect(await kit.sdk.blob.get({key: 'a'})).toEqual(bytesOf(1))
+    expect((await rejection(() => kit.sdk.blob.read({readId: leaseId, offset: 0}))).code).toBe('not_found')
+    expect((await rejection(() => kit.sdk.blob.write({uploadId, offset: 0, bytes: bytesOf(1)}))).code).toBe('not_found')
+    await kit.sdk.blob.put({key: 'c', bytes: bytesOf(1)})
+    expect(changed).not.toHaveBeenCalled()
   })
 
   it('hands cleanups to the testkit disposer list', async () => {
