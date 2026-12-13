@@ -62,11 +62,34 @@ describe('standard page build', () => {
     await expect(buildStandardPages(root, 'out', bad)).rejects.toThrow('views[0].uiEntry')
   })
 
-  it('requires exactly one source module per target', async () => {
-    await expect(buildStandardPages(root, 'out', manifest)).rejects.toThrow('Expected one standard view module')
+  it('names the expected source path when a view has no module', async () => {
+    await expect(buildStandardPages(root, 'out', manifest)).rejects.toThrow(
+      'No standard view module for view "songs" (code/pages/songs.js): expected one of src/ui/pages/songs.ts'
+    )
+  })
+
+  it('names every view that shares a uiEntry', async () => {
+    const shared = {...manifest, contributes: {views: [standard, {...standard, id: 'help', registration: 'help'}]}}
+    await expect(buildStandardPages(root, 'out', shared)).rejects.toThrow(
+      'No standard view module for views "songs", "help" (code/pages/songs.js)'
+    )
+  })
+
+  it('lists conflicting modules when more than one source matches', async () => {
     await writeFile(source, 'export default 1')
     await writeFile(join(root, 'src/ui/pages/songs.js'), 'export default 2')
-    await expect(buildStandardPages(root, 'out', manifest)).rejects.toThrow('Expected one standard view module')
+    await expect(buildStandardPages(root, 'out', manifest)).rejects.toThrow(
+      'Multiple standard view modules for view "songs" (code/pages/songs.js): src/ui/pages/songs.ts, src/ui/pages/songs.js; keep exactly one'
+    )
+  })
+
+  it('resolves the entry from the whole uiEntry path, not the file basename', async () => {
+    await writeFile(source, "export default 'nested'")
+    await writeFile(join(root, 'src/ui/songs.ts'), "export default 'basename'")
+    await buildStandardPages(root, 'out', manifest)
+    const code = (await readFile(join(root, 'out', standard.uiEntry))).toString()
+    expect(code).toContain('nested')
+    expect(code).not.toContain('basename')
   })
 
   it('minifies production pages so module paths stay out of the archive', async () => {

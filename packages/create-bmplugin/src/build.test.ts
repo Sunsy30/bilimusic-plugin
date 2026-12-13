@@ -20,7 +20,7 @@ const roots: string[] = []
 
 function argumentsFor(
   target: string,
-  template: 'vanilla-ts' | 'react' | 'svelte' | 'vue' = 'vanilla-ts'
+  template: 'vanilla-ts' | 'react' | 'svelte' | 'vue' | 'standard-preact' = 'vanilla-ts'
 ): CliArguments {
   return {
     target,
@@ -40,7 +40,10 @@ function argumentsFor(
   }
 }
 
-function generate(directory: string, template?: 'vanilla-ts' | 'react' | 'svelte' | 'vue'): Promise<readonly string[]> {
+function generate(
+  directory: string,
+  template?: 'vanilla-ts' | 'react' | 'svelte' | 'vue' | 'standard-preact'
+): Promise<readonly string[]> {
   return resolveOptions(argumentsFor(directory, template), fakePrompt()).then(generateProject)
 }
 
@@ -128,6 +131,28 @@ describe('generated project', () => {
     expect(built.manifest.contributes?.iconThemes?.map(theme => theme.id)).toEqual(['example'])
     expect(built.manifest.contributes?.activationEvents).toEqual(['player.trackChanged'])
     expect(built.manifest.contributes?.configuration?.fields).toHaveLength(1)
+  }, 120_000)
+
+  it('builds the default standard-preact template into a validated archive', async () => {
+    const directory = await mkdtemp(join(packageRoot, '.tmp-build-standard-'))
+    roots.push(directory)
+    await generate(directory, 'standard-preact')
+
+    const builder = await createBuilder({
+      root: directory,
+      configFile: join(directory, 'vite.config.ts'),
+      logLevel: 'silent'
+    })
+    await builder.buildApp()
+
+    const built = await archive(directory)
+    expect(built.manifest.contributes?.views?.[0]).toMatchObject({
+      id: 'home',
+      renderer: 'standard',
+      uiEntry: 'code/ui.js'
+    })
+    expect(built.files.has('code/main.js')).toBe(true)
+    expect(built.files.has('code/ui.js')).toBe(true)
   }, 120_000)
 
   // vue-tsc and svelte-check are not installed in this workspace, so only the
