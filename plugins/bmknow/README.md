@@ -4,8 +4,8 @@ BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、标�
 
 ## 范围
 
-- `bmplugin.config.ts`：插件身份 `sunsy30.bmknow`、平台与标准页视图声明；`minAppVersion` 为 `0.6.0`。
-- `src/ui/settings.tsx`：Standard UI 设置页，用 `@bilimusic/plugin-ui` 的宿主组件拼装，不接触 DOM。
+- `bmplugin.config.ts`：插件身份 `sunsy30.bmknow`、平台与 `views.open` 权限；`minAppVersion` 为 `0.6.0`。标准页不再手写清单条目，由 `src/views` 自动发现。
+- `src/views/settings/ui.tsx`：Standard UI 设置页，用 `defineStandardView` 声明标题与组件白名单，再用 `@bilimusic/plugin-ui` 的宿主组件拼装，不接触 DOM。
 - `src/settings/`：设置页的状态与校验；`editor.ts` 生成 `views.handle` 的 handlers，在插件后端运行。
 - `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝；不依赖 `URL`，可在 QuickJS 与浏览器两种环境运行。
 - `src/tools/sources.ts`：D-31 形状的工具描述符，以及不依赖 SDK 的 `listSources` / `describeSource` 纯函数。

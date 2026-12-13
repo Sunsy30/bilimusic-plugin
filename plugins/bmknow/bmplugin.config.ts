@@ -6,20 +6,7 @@ export default defineBmpluginConfig({
     id: PLUGIN_ID,
     platforms: ['windows', 'macos', 'linux'],
     minAppVersion: '0.6.0',
-    permissions: [{name: 'views.open', scope: {renderers: ['standard']}}],
-    contributes: {
-      views: [
-        {
-          id: 'settings',
-          title: '知识库设置',
-          presentation: 'page',
-          renderer: 'standard',
-          registration: 'settings',
-          uiEntry: 'code/settings.js',
-          components: ['Stack', 'Grid', 'Text', 'Input', 'Tabs', 'Button']
-        }
-      ]
-    }
+    permissions: [{name: 'views.open', scope: {renderers: ['standard']}}]
   },
   marketplace: {
     name: 'bmknow',

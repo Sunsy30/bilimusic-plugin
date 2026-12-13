@@ -13,5 +13,5 @@
     "jsxImportSource": "preact",
     "types": []
   },
-  "include": ["src/ui/**/*", "src/settings/defaults.ts"]
+  "include": ["src/views/**/*", "src/settings/defaults.ts"]
 }

@@ -34,11 +34,12 @@ describe('plugin package', () => {
         presentation: 'page',
         renderer: 'standard',
         registration: 'settings',
-        uiEntry: 'code/settings.js'
+        uiEntry: 'code/settings/ui.js',
+        components: expect.arrayContaining(['Stack', 'Grid', 'Text', 'Input', 'Tabs', 'Button'])
       }
     ])
     expect(archive.files.has('manifest.json')).toBe(true)
     expect(archive.files.has('code/main.js')).toBe(true)
-    expect(archive.files.has('code/settings.js')).toBe(true)
+    expect(archive.files.has('code/settings/ui.js')).toBe(true)
   })
 })
