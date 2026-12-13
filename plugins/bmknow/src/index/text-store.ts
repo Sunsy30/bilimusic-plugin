@@ -28,7 +28,12 @@ export interface TextStore {
   put(span: Pick<ChunkSpan, 'text' | 'hash'>): Promise<BlobRef>
   /** Reads a full chunk and verifies its size and hash. */
   read(ref: BlobRef): Promise<Uint8Array>
-  /** Reads a byte window inside one chunk without hashing the slice. */
+  /**
+   * Reads a byte window inside one chunk without hashing the slice. The window
+   * is clamped to `ref.bytes`, so it may be shorter than `length` at the end of
+   * a chunk. Windows are not verified against the whole-chunk digest; callers
+   * that need integrity verification use {@link read}.
+   */
   readWindow(ref: BlobRef, offset: number, length: number): Promise<Uint8Array>
 }
 
@@ -96,8 +101,13 @@ export function createTextStore(options: TextStoreOptions): TextStore {
       try {
         await blob.put({key: ref.key, bytes, expected: null})
       } catch (error) {
-        // A concurrent writer storing the same content is not a conflict.
+        // A concurrent writer storing the same content is not a conflict, but
+        // only an object of the expected size proves that it stored this chunk.
         if (sdkCodeOf(error) !== 'blob_revision_conflict') storageError(error, 'chunk object')
+        const raced = await blob.stat({key: ref.key})
+        if (raced === null || raced.sizeBytes !== ref.bytes) {
+          throw bmknowError('parse_error', 'chunk object: concurrent object does not match the chunk')
+        }
       }
       return ref
     },
@@ -114,7 +124,17 @@ export function createTextStore(options: TextStoreOptions): TextStore {
     async readWindow(ref: BlobRef, offset: number, length: number): Promise<Uint8Array> {
       const key = expectRef(ref)
       const window = expectWindow(ref, offset, length)
-      const bytes = await blob.get({key, ...window})
+      let bytes: Uint8Array | null
+      try {
+        bytes = await blob.get({key, ...window})
+      } catch (error) {
+        // `ref.bytes` comes from the manifest; a stored object shorter than it
+        // makes the host reject the range instead of returning a short window.
+        if (sdkCodeOf(error) === 'invalid_argument') {
+          throw bmknowError('parse_error', 'chunk object: window is outside the stored object')
+        }
+        throw error
+      }
       if (bytes === null) throw bmknowError('parse_error', 'chunk object: missing')
       if (bytes.byteLength !== window.length) {
         throw bmknowError('parse_error', 'chunk object: window size does not match')
