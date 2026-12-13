@@ -1,15 +1,12 @@
-import {existsSync} from 'node:fs'
 import {mkdir, writeFile} from 'node:fs/promises'
 import {isBuiltin} from 'node:module'
-import {dirname, relative, resolve} from 'node:path'
+import {dirname, resolve} from 'node:path'
 import {build, type PluginOption} from 'vite'
 import {LIMITS, validateManifestObject} from '@bilimusic/plugin-tools/core'
 import type {PluginManifest} from './contract.js'
 import {fail} from './errors.js'
 import type {StandardPage} from './manifest/discover.js'
 import {expectUiEntry} from './validation.js'
-
-const STANDARD_SUFFIXES = ['.ts', '.js', '.mjs', '.tsx', '.jsx'] as const
 
 function pathKey(path: string): string {
   return path.replaceAll('\\', '/')
@@ -23,28 +20,6 @@ function moduleId(id: string): string {
 function targetLabel(target: string, ids: readonly string[]): string {
   const names = ids.map(id => JSON.stringify(id)).join(', ')
   return `${ids.length === 1 ? 'view' : 'views'} ${names} (${target})`
-}
-
-function displayPath(root: string, path: string): string {
-  return relative(root, path).replaceAll('\\', '/')
-}
-
-function standardEntry(root: string, target: string, ids: readonly string[]): string {
-  const stem = target.slice('code/'.length, -3)
-  const source = resolve(root, 'src/ui', stem)
-  const candidates = STANDARD_SUFFIXES.map(suffix => source + suffix).filter(path => existsSync(path))
-  const [entry, ...rest] = candidates
-  if (entry !== undefined && rest.length === 0) return entry
-  const expected = STANDARD_SUFFIXES.map(suffix => `src/ui/${stem}${suffix}`).join(', ')
-  if (candidates.length === 0)
-    fail(
-      `No standard view module for ${targetLabel(target, ids)}: expected one of ${expected}, or a discovered src/views/<id>/ui.* page whose uiEntry is ${target}`
-    )
-  fail(
-    `Multiple standard view modules for ${targetLabel(target, ids)}: ${candidates
-      .map(path => displayPath(root, path))
-      .join(', ')}; keep exactly one`
-  )
 }
 
 /** Inputs for the nested standard UI build. */
@@ -76,8 +51,12 @@ export async function buildStandardPages(
   const pagesByEntry = new Map(pages.map(page => [pathKey(page.uiEntry), page]))
   for (const [target, ids] of targets) {
     const page = pagesByEntry.get(pathKey(target))
-    const entry = page?.source ?? standardEntry(root, target, ids)
-    const runtime = page?.runtime
+    if (page === undefined)
+      fail(
+        `No discovered standard view page for ${targetLabel(target, ids)}; place the source at src/views/<id>/ui.* or src/views/<id>.tsx`
+      )
+    const entry = page.source
+    const runtime = page.runtime
     const runtimeId = pathKey(entry)
     const result = await build({
       root,
@@ -97,17 +76,13 @@ export async function buildStandardPages(
               fail('Standard views cannot load ' + id + '; use a backend action')
           }
         },
-        ...(runtime === undefined
-          ? []
-          : [
-              {
-                name: 'bilimusic:standard-runtime',
-                enforce: 'pre' as const,
-                load(id: string) {
-                  if (moduleId(id) === runtimeId) return runtime
-                }
-              }
-            ]),
+        {
+          name: 'bilimusic:standard-runtime',
+          enforce: 'pre' as const,
+          load(id: string) {
+            if (moduleId(id) === runtimeId) return runtime
+          }
+        },
         ...(plugins?.() ?? [])
       ],
       build: {
