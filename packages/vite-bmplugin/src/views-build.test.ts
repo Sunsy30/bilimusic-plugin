@@ -4,10 +4,11 @@ import {tmpdir} from 'node:os'
 import {dirname, join, posix} from 'node:path'
 import {readPluginArchive} from '@bilimusic/plugin-tools/core'
 import {createBuilder} from 'vite'
-import {afterEach, describe, expect, it} from 'vitest'
+import {afterAll, afterEach, describe, expect, it} from 'vitest'
 import {bilimusic} from './index.js'
 
 const roots: string[] = []
+let sharedRoot: string | undefined
 const sdkPath = createRequire(import.meta.url).resolve('@bilimusic/plugin-sdk')
 const sdkRoot = dirname(sdkPath)
 const SDK_MARKER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -18,13 +19,24 @@ async function write(root: string, relativePath: string, content: string): Promi
   await writeFile(file, content, 'utf8')
 }
 
+async function sharedBase(): Promise<string> {
+  if (sharedRoot === undefined) {
+    const directory = await mkdtemp(join(tmpdir(), 'vite-bmplugin-views-build-'))
+    const sdkPackage = join(directory, 'node_modules/@bilimusic/plugin-sdk')
+    await mkdir(dirname(sdkPackage), {recursive: true})
+    await cp(sdkRoot, sdkPackage, {recursive: true})
+    sharedRoot = directory
+  }
+  return sharedRoot
+}
+
 async function fixture(files: Record<string, string>): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'vite-bmplugin-views-build-'))
+  // Fixtures live under one temp directory with a single SDK copy so each test
+  // does not pay for a recursive copy; node resolution climbs to the shared
+  // node_modules from the project root.
+  const root = await mkdtemp(join(await sharedBase(), 'project-'))
   roots.push(root)
   for (const [path, content] of Object.entries(files)) await write(root, path, content)
-  const sdkPackage = join(root, 'node_modules/@bilimusic/plugin-sdk')
-  await mkdir(dirname(sdkPackage), {recursive: true})
-  await cp(sdkRoot, sdkPackage, {recursive: true})
   return root
 }
 
@@ -65,7 +77,12 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, {recursive: true, force: true})))
 })
 
-describe('bilimusic views build', () => {
+afterAll(async () => {
+  if (sharedRoot !== undefined) await rm(sharedRoot, {recursive: true, force: true})
+})
+
+// Every test runs several nested Vite builds; slow CI runners have exceeded the 20s default.
+describe('bilimusic views build', {timeout: 120_000}, () => {
   it('builds view HTML into the package layout and archives once', async () => {
     const root = await fixture(base)
     await runBuild(root)
