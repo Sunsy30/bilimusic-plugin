@@ -1,4 +1,3 @@
-import {existsSync} from 'node:fs'
 import {mkdir, writeFile} from 'node:fs/promises'
 import {isBuiltin} from 'node:module'
 import {dirname, resolve} from 'node:path'
@@ -6,28 +5,59 @@ import {build, type PluginOption} from 'vite'
 import {LIMITS, validateManifestObject} from '@bilimusic/plugin-tools/core'
 import type {PluginManifest} from './contract.js'
 import {fail} from './errors.js'
+import type {StandardPage} from './manifest/discover.js'
 import {expectUiEntry} from './validation.js'
+
+function pathKey(path: string): string {
+  return path.replaceAll('\\', '/')
+}
+
+function moduleId(id: string): string {
+  const query = id.indexOf('?')
+  return pathKey(query === -1 ? id : id.slice(0, query))
+}
+
+function targetLabel(target: string, ids: readonly string[]): string {
+  const names = ids.map(id => JSON.stringify(id)).join(', ')
+  return `${ids.length === 1 ? 'view' : 'views'} ${names} (${target})`
+}
+
+/** Inputs for the nested standard UI build. */
+export interface StandardBuildOptions {
+  /** Discovered merged `ui.*` pages, keyed by their manifest `uiEntry`. */
+  pages?: readonly StandardPage[]
+  /** Extra Vite plugins applied to each standard page build. */
+  plugins?: () => PluginOption[]
+  /** Minify the emitted page. Defaults to true. */
+  production?: boolean
+}
 
 /** Compile a single module with only the host Preact core left external per standard UI realm. */
 export async function buildStandardPages(
   root: string,
   outDir: string,
   manifest: PluginManifest,
-  plugins?: () => PluginOption[],
-  production = true
+  options: StandardBuildOptions = {}
 ) {
-  const targets = new Set<string>()
+  const {pages = [], plugins, production = true} = options
+  const targets = new Map<string, string[]>()
   for (const [index, view] of (manifest.contributes?.views ?? []).entries()) {
-    if (view.renderer === 'standard')
-      targets.add(expectUiEntry(view.uiEntry, `manifest.contributes.views[${index}].uiEntry`))
+    if (view.renderer !== 'standard') continue
+    const target = expectUiEntry(view.uiEntry, `manifest.contributes.views[${index}].uiEntry`)
+    targets.set(target, [...(targets.get(target) ?? []), view.id])
   }
   if (!targets.size) return
   validateManifestObject(manifest)
-  for (const target of targets) {
-    const source = resolve(root, 'src/ui', target.slice('code/'.length, -3))
-    const candidates = ['.ts', '.js', '.mjs', '.tsx', '.jsx'].map(ext => source + ext).filter(path => existsSync(path))
-    const entry = candidates[0]
-    if (!entry || candidates.length !== 1) fail('Expected one standard view module for ' + target + ' under src/ui')
+  const pagesByEntry = new Map(pages.map(page => [pathKey(page.uiEntry), page]))
+  for (const [target, ids] of targets) {
+    const page = pagesByEntry.get(pathKey(target))
+    if (page === undefined)
+      fail(
+        `No discovered standard view page for ${targetLabel(target, ids)}; place the source at src/views/<id>/ui.* or src/views/<id>.tsx`
+      )
+    const entry = page.source
+    const runtime = page.runtime
+    const runtimeId = pathKey(entry)
     const result = await build({
       root,
       configFile: false,
@@ -44,6 +74,13 @@ export async function buildStandardPages(
           resolveId(id) {
             if (isBuiltin(id) || id.startsWith('node:') || /^@bilimusic\/plugin-sdk(?:\/|$)/.test(id))
               fail('Standard views cannot load ' + id + '; use a backend action')
+          }
+        },
+        {
+          name: 'bilimusic:standard-runtime',
+          enforce: 'pre' as const,
+          load(id: string) {
+            if (moduleId(id) === runtimeId) return runtime
           }
         },
         ...(plugins?.() ?? [])

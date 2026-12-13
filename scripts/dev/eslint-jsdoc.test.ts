@@ -1,26 +1,16 @@
 import {fileURLToPath} from 'node:url'
 import {ESLint} from 'eslint'
 import {describe, expect, it} from 'vitest'
+import {publicEntryFiles, unresolvedPublicExports} from './public-entries.js'
 
 // Guards the public API documentation gate: an undocumented export or an
 // undocumented member of an exported type must fail lint for every published
-// entry, including the hand-written client declarations.
+// entry. The entry list is derived from each package's `exports` map so a new
+// public entry cannot silently skip the rule.
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const eslint = new ESLint({cwd: root})
-const publicEntries = [
-  'packages/vite-bmplugin/src/index.ts',
-  'packages/vite-bmplugin/src/config.ts',
-  'packages/vite-bmplugin/src/configuration.ts',
-  'packages/bmfts-minisearch/src/engine.ts',
-  'packages/bmfts-minisearch/src/index.ts',
-  'packages/bmfts-minisearch/src/tokenizers.ts',
-  'packages/bmfts-minisearch/src/store.ts',
-  'packages/bmfts-minisearch/src/node-store.ts',
-  'packages/create-bmplugin/src/index.ts',
-  'packages/fts/src/config.ts',
-  'packages/fts/src/types.ts'
-]
+const publicEntries = publicEntryFiles(root)
 
 async function jsdocErrors(filePath: string, text: string): Promise<number> {
   const results = await eslint.lintText(text, {filePath})
@@ -28,6 +18,18 @@ async function jsdocErrors(filePath: string, text: string): Promise<number> {
   if (result === undefined) throw new Error(`ESLint returned no result for ${filePath}`)
   return result.messages.filter(message => message.ruleId === 'jsdoc/require-jsdoc').length
 }
+
+describe('public entry discovery', () => {
+  it('derives source files from package exports', () => {
+    expect(publicEntries).toContain('packages/vite-bmplugin/src/view.ts')
+    expect(publicEntries).toContain('packages/vite-bmplugin/client.d.ts')
+    expect(publicEntries).toContain('packages/create-bmplugin/src/index.ts')
+  })
+
+  it('resolves every non-generated published export', () => {
+    expect(unresolvedPublicExports(root)).toEqual([])
+  })
+})
 
 describe('JSDoc gate', {timeout: 60_000}, () => {
   it.each(publicEntries)('requires docs on exports and exported type members in %s', async filePath => {

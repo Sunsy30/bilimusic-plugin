@@ -6,6 +6,7 @@ import {synthesizeManifest} from './synthesize.js'
 
 const baseContributions = (overrides: Partial<DiscoveredContributions> = {}): DiscoveredContributions => ({
   views: [],
+  standardPages: [],
   themes: [],
   iconThemes: [],
   commands: [],

@@ -1,11 +1,8 @@
-import {FRAMEWORK_PINS, TOOLCHAIN_PINS} from './pins.js'
+import {TOOLCHAIN_PINS} from './pins.js'
 import type {FileContent, TemplateContext} from './templates.js'
 
 export const standardTemplates = [
-  {name: 'standard-preact', description: 'Preact with host components (recommended)'},
-  {name: 'standard-js', description: 'Plain JavaScript with host components'},
-  {name: 'standard-vue', description: 'Vue single-file component with host components'},
-  {name: 'standard-svelte', description: 'Svelte 5 store with host components'}
+  {name: 'standard-preact', description: 'Preact with host components (recommended)'}
 ] as const
 
 export type StandardName = (typeof standardTemplates)[number]['name']
@@ -18,63 +15,19 @@ export const standardManifest = {
   minAppVersion: '0.6.0',
   permissions: [{name: 'views.open', scope: {renderers: ['standard']}}],
   contributes: {
-    commands: [{id: 'open', title: 'Open', placements: ['plugin.tools']}],
-    views: [
-      {
-        id: 'home',
-        title: 'Home',
-        presentation: 'page',
-        renderer: 'standard',
-        registration: 'home',
-        uiEntry: 'code/ui.js',
-        components: ['Button']
-      }
-    ]
+    commands: [{id: 'open', title: 'Open', placements: ['plugin.tools']}]
   }
 }
 
-const preact = `import {components, preactView} from '@bilimusic/plugin-ui/preact'
+const preact = `import {Button} from '@bilimusic/plugin-ui/preact'
+import {defineStandardView} from '@bilimusic/vite-bmplugin/view'
 
-const {Button} = components
-export default preactView<{title: string}>(({state}) =>
-  <Button label={state?.title ?? 'Refresh'} onPress={() => 'refresh'} />
-)
-`
+type HomeState = {title?: string}
 
-const plain = `import {defineView, element} from '@bilimusic/plugin-ui'
-
-export default defineView((root, state) => {
-  const update = value => root.replaceChildren(element('Button', {
-    label: value?.title ?? 'Refresh', onPress: () => 'refresh'
-  }))
-  update(state)
-  return {update}
-})
-`
-
-const vue = `<script lang="ts">
-import {effect, shallowRef, stop} from '@vue/reactivity'
-import {defineView, element} from '@bilimusic/plugin-ui'
-
-export default defineView<{title: string}>((root, state) => {
-  const current = shallowRef(state)
-  const render = effect(() => root.replaceChildren(element('Button', {
-    label: current.value?.title ?? 'Refresh', onPress: () => 'refresh'
-  })))
-  return {update(value) { current.value = value }, close: () => stop(render)}
-})
-</script>
-`
-
-const svelte = `import {writable} from 'svelte/store'
-import {defineView, element} from '@bilimusic/plugin-ui'
-
-export default defineView<{title: string}>((root, state) => {
-  const model = writable(state)
-  const close = model.subscribe(value => root.replaceChildren(element('Button', {
-    label: value?.title ?? 'Refresh', onPress: () => 'refresh'
-  })))
-  return {update: model.set, close}
+export default defineStandardView<HomeState>({
+  title: 'Home',
+  components: [Button],
+  ui: ({state}) => <Button label={state?.title ?? 'Refresh'} onPress={() => 'refresh'} />
 })
 `
 
@@ -88,39 +41,11 @@ export function activate(sdk: Sdk) {
 }
 `
 
-function frameworkFiles(
-  files: Map<string, FileContent>,
-  name: StandardName,
-  dependencies: Record<string, string>,
-  dev: Record<string, string>
-) {
-  switch (name) {
-    case 'standard-preact':
-      dependencies.preact = '11.3.0'
-      files.set('src/ui/ui.tsx', preact)
-      break
-    case 'standard-vue':
-      dependencies.vue = FRAMEWORK_PINS.vue
-      dependencies['@vue/reactivity'] = FRAMEWORK_PINS.vue
-      dev['@vitejs/plugin-vue'] = FRAMEWORK_PINS.vuePlugin
-      dev['vue-tsc'] = FRAMEWORK_PINS.vueTsc
-      files.set('src/ui/Home.vue', vue)
-      files.set('src/ui/ui.ts', "export {default} from './Home.vue'\n")
-      break
-    case 'standard-svelte':
-      dependencies.svelte = FRAMEWORK_PINS.svelte
-      files.set('src/ui/ui.ts', svelte)
-      break
-    case 'standard-js':
-      files.set('src/ui/ui.js', plain)
-      break
-  }
-}
-
-export function standardFiles(files: Map<string, FileContent>, name: StandardName, context: TemplateContext) {
+export function standardFiles(files: Map<string, FileContent>, _name: StandardName, context: TemplateContext) {
   const dependencies: Record<string, string> = {
     '@bilimusic/plugin-ui': TOOLCHAIN_PINS.ui,
-    '@bilimusic/plugin-sdk': TOOLCHAIN_PINS.sdk
+    '@bilimusic/plugin-sdk': TOOLCHAIN_PINS.sdk,
+    preact: TOOLCHAIN_PINS.preact
   }
   const devDependencies: Record<string, string> = {
     '@bilimusic/plugin-tools': TOOLCHAIN_PINS.tools,
@@ -130,8 +55,7 @@ export function standardFiles(files: Map<string, FileContent>, name: StandardNam
     vitest: TOOLCHAIN_PINS.vitest,
     typescript: TOOLCHAIN_PINS.typescript
   }
-  frameworkFiles(files, name, dependencies, devDependencies)
-  const usesVue = name === 'standard-vue'
+  files.set('src/views/home/ui.tsx', preact)
   const build = 'vite build --mode production'
   files.set(
     'package.json',
@@ -152,7 +76,7 @@ export function standardFiles(files: Map<string, FileContent>, name: StandardNam
           test: 'vitest run',
           'plugin:test': 'vitest run',
           'plugin:publish': 'vite-bmplugin publish',
-          typecheck: usesVue ? 'vue-tsc -b' : 'tsc -b'
+          typecheck: 'tsc -b'
         }
       },
       null,
@@ -172,7 +96,7 @@ export function standardFiles(files: Map<string, FileContent>, name: StandardNam
           allowJs: true,
           tsBuildInfoFile: './node_modules/.tmp/tsconfig.views.tsbuildinfo'
         },
-        include: ['src/ui/**/*']
+        include: ['src/views/**/*']
       },
       null,
       2
@@ -183,9 +107,9 @@ export function standardFiles(files: Map<string, FileContent>, name: StandardNam
     'vite.config.ts',
     `import {defineConfig} from 'vite'
 import {bilimusic} from '@bilimusic/vite-bmplugin'
-${usesVue ? "import vue from '@vitejs/plugin-vue'\n" : ''}
+
 export default defineConfig({
-  plugins: [bilimusic({entry: './src/main.ts'${usesVue ? ', uiPlugins: () => [vue()]' : ''}})]
+  plugins: [bilimusic({entry: './src/main.ts'})]
 })
 `
   )
@@ -211,8 +135,12 @@ Run \`${context.packageManager} run build\` to create the plugin archive in dist
 Run \`${context.packageManager} test\` to verify the archive.
 Open the plugin's Open command and press Refresh. The backend returns Refreshed.
 
-The module under src/ui produces a host component tree in its own QuickJS context.
-Use src/main.ts for SDK calls. No browser window is required.
+The module under src/views/<id>/ui.tsx holds both the view metadata and its Preact UI.
+The adapter reads defineStandardView() statically and compiles the UI for the host's
+QuickJS renderer. List every host component the page renders in components; imports from
+@bilimusic/plugin-ui/preact are the source of truth. Standard pages cannot use DOM globals,
+Node built-ins or @bilimusic/plugin-sdk; call the SDK from src/main.ts. No browser window
+is required.
 `
   )
   return files

@@ -41,7 +41,7 @@ export interface BmpluginOptions {
    * @default 'src/main.ts'
    */
   entry?: string | false
-  /** Additional compilers for isolated standard views, e.g. Vue single-file components. */
+  /** Additional Vite plugins applied to each standard page build. */
   uiPlugins?: () => import('vite').PluginOption[]
   /**
    * Root scanned for view directories. Defaults to `src/views`; every
@@ -319,7 +319,11 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
       roots: resourceRoots(root, options),
       manifestOnly
     })
-    await buildStandardPages(root, outDir, manifest, options.uiPlugins, production)
+    await buildStandardPages(root, outDir, manifest, {
+      pages: contributions.standardPages,
+      plugins: options.uiPlugins,
+      production
+    })
   }
 
   function codeRolldownOptions(
@@ -471,6 +475,11 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         return
       }
       if (this.environment.name === CLIENT_ENVIRONMENT) assertCodeBundle(bundle, entrySource !== undefined, production)
+    },
+    watchChange(): void {
+      // `vite build --watch` keeps the plugin instance; drop the cached
+      // manifest so the next rebuild re-discovers views and their runtimes.
+      manifestPromise = undefined
     },
     async buildStart(): Promise<void> {
       failed = false

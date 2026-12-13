@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@bilimusic/plugin-sdk": "1.2.0",
+    "@bilimusic/plugin-ui": "1.1.0",
     "@bilimusic/vite-bmplugin": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@types/node": "catalog:",
@@ -34,6 +35,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "@vitejs/plugin-vue": "6.1.1",
+    "preact": "11.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "svelte": "^5.60.2",

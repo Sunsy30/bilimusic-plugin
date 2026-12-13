@@ -5,13 +5,45 @@ BiliMusic 的 Vite 适配器：把插件的入口、视图、命令与资源构�
 
 ## 标准页与自定义页
 
-标准页的业务入口是 `src/main.ts`。在 `manifest.contributes.views` 中声明
-`renderer: 'standard'`、`registration` 和 `uiEntry: 'code/ui.js'`。
-适配器独立编译 `src/ui/ui.tsx`、`.ts` 或 `.js` 等入口。保留一个默认导出，
-把 SDK 调用放在业务入口。标准页仅将 `preact` 核心交给宿主提供，其他依赖随标准页打包。使用 Vue 单文件组件时将 `uiPlugins: () => [vue()]`
-传给 `bilimusic()`。标准页不需要空的 HTML 文件。
+标准页由宿主渲染，源码和配置写在同一个文件里，适配器按位置发现：
 
-自定义页沿用 `src/views`。混合包把两种页面写入同一份清单，声明两种渲染权限。
+- 目录视图：`src/views/<id>/ui.tsx|ts|jsx|js`
+- 扁平视图：`src/views/<id>.tsx|jsx`
+
+`src/views/<id>/index.html` 则是自定义页（WebView）。同一目录不能同时存在
+`index.html` 和 `ui.*`；两种视图可以混在 `src/views` 下，构建时写入同一份清单。
+
+标准页用 `defineStandardView()` 导出，元数据在构建期静态提取，UI 编译成
+`code/<id>/ui.js`（目录视图为相对 `src/views` 的 `code/<path>/ui.js`），
+不需要在 manifest 里手写 `renderer`、`registration` 或 `uiEntry`：
+
+```tsx
+import {Button} from '@bilimusic/plugin-ui/preact'
+import {defineStandardView} from '@bilimusic/vite-bmplugin/view'
+
+export default defineStandardView<{title?: string}>({
+  title: 'Home',
+  components: [Button],
+  ui: ({state}) => <Button label={state?.title ?? 'Refresh'} onPress={() => 'refresh'} />
+})
+```
+
+`components` 必填，列出页面用到的全部宿主组件；可以写 `@bilimusic/plugin-ui/preact`
+导出的组件对象，也可以写规范名（如 `'Button'`）。运行时动态取用的组件构建期无法推断，
+漏列会在宿主端失败。`view.config.ts` 可选，用来覆盖 id、标题、展示形式等字段；
+同一个字段以 `view.config.ts` 为准，`components` 取两边的并集。
+
+自定义页沿用 `src/views/<id>/index.html`。在 `view.config.ts` 中用 `defineWebView()`
+声明覆盖项；也可以在 `bmplugin.config.ts` 的 `contributes.views` 里写完整条目
+（`id`、`title`、`presentation`、`entry`），这里要求完整字段而不是增量覆盖，也不要写
+`kind`。`defineView()` 的默认 `renderer` 是 `'standard'`；已有 WebView 配置迁移时改用
+`defineWebView()`，或显式写 `renderer: 'webview'`。
+
+标准页运行在宿主的 QuickJS realm，不能访问 DOM、Node 内置模块或 `@bilimusic/plugin-sdk`，
+SDK 调用放在 `src/main.ts` 注册的处理函数里；后端同样没有 `URL` 等 Web 全局。
+适配器为每个标准页编译一个 ES 模块，`preact` 由宿主提供，其他依赖随页面打包，
+不支持动态导入、额外 asset 或第二个输出文件。
+
 图标文档放在 `src/icons`，通过 `contributes.icons` 声明局部名称。
 投稿前填写仓库和问题反馈地址，用 `vite-bmplugin publish --dry-run --registry-dir <path>` 检查合并结果。
 
@@ -38,6 +70,7 @@ BiliMusic 的 Vite 适配器：把插件的入口、视图、命令与资源构�
 ```
 
 然后执行 `pnpm install` 或 `npm install`。peer 依赖 `vite` 仍需按插件项目自己的版本安装。
+标准页还需要在项目里安装 `preact` 和 `@bilimusic/plugin-ui`；只有自定义页的项目不需要。
 示例中的版本与下载地址在发布时替换为当次 tag。
 
 ## 使用
@@ -76,7 +109,7 @@ import '@bilimusic/vite-bmplugin/client'
 - `.` — `bilimusic()` 插件与构建选项
 - `./config` — `defineBmpluginConfig`
 - `./client` — `virtual:bmplugin/commands` 的类型声明
-- `./view` — `defineView`
+- `./view` — `defineView`、`defineWebView`、`defineStandardView`
 - `./theme` — `defineTheme`
 - `./icon-theme` — `defineIconTheme`
 - `./command` — `defineCommand`

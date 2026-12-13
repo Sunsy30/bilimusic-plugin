@@ -94,7 +94,7 @@ describe('discoverContributions', () => {
       configuration: 'design/configuration.ts'
     })
 
-    expect(result.views[0]?.entry).toBe('views/player/index.html')
+    expect(result.views[0]).toMatchObject({entry: 'views/player/index.html'})
     expect(result.themes[0]?.id).toBe('ocean')
     expect(result.activationEvents).toBeUndefined()
     expect(result.configuration).toBeUndefined()
@@ -128,5 +128,131 @@ describe('discoverContributions', () => {
     await write('src/themes/ocean.ts', "export const theme = {kind: 'theme', title: 'Ocean'}\n")
 
     await expect(discoverContributions({projectDir})).rejects.toThrow(/must have a default export/)
+  })
+})
+
+const standardHeader =
+  "import {Button, Text} from '@bilimusic/plugin-ui/preact'\n" +
+  "import {defineStandardView} from '@bilimusic/vite-bmplugin/view'\n"
+
+function standardSource(fields: string): string {
+  return `${standardHeader}\nexport default defineStandardView({${fields}, ui: () => null})\n`
+}
+
+describe('standard view discovery', () => {
+  it('discovers a merged ui.* module and extracts its runtime module', async () => {
+    await write(
+      'src/views/settings/ui.tsx',
+      standardSource("title: '知识库设置', registration: 'settings', components: [Button, Text]")
+    )
+
+    const result = await discoverContributions({projectDir})
+
+    expect(result.views).toEqual([
+      {
+        id: 'settings',
+        title: '知识库设置',
+        presentation: 'page',
+        renderer: 'standard',
+        registration: 'settings',
+        uiEntry: 'code/settings/ui.js',
+        components: ['Button', 'Text']
+      }
+    ])
+    expect(result.standardPages).toHaveLength(1)
+    expect(result.standardPages[0]).toMatchObject({
+      id: 'settings',
+      uiEntry: 'code/settings/ui.js',
+      source: join(projectDir, 'src/views/settings/ui.tsx')
+    })
+    expect(result.standardPages[0]?.runtime).toContain('export default __bmplugin_preactView')
+  })
+
+  it('lets view.config.ts override metadata and unions components', async () => {
+    await write('src/views/settings/ui.tsx', standardSource('components: [Text]'))
+    await write(
+      'src/views/settings/view.config.ts',
+      "const Button = Object.assign(() => null, {displayName: 'Button'})\n" +
+        "export default {kind: 'view', id: 'prefs', title: 'Preferences', components: [Button]}\n"
+    )
+
+    const result = await discoverContributions({projectDir})
+
+    expect(result.views[0]).toMatchObject({
+      id: 'prefs',
+      title: 'Preferences',
+      renderer: 'standard',
+      registration: 'prefs',
+      uiEntry: 'code/settings/ui.js',
+      components: ['Button', 'Text']
+    })
+  })
+
+  it('discovers a flat standard view module', async () => {
+    await write('src/views/home.tsx', standardSource("title: 'Home', components: [Button]"))
+
+    const result = await discoverContributions({projectDir})
+
+    expect(result.views).toEqual([
+      {
+        id: 'home',
+        title: 'Home',
+        presentation: 'page',
+        renderer: 'standard',
+        registration: 'home',
+        uiEntry: 'code/home/ui.js',
+        components: ['Button']
+      }
+    ])
+    expect(result.standardPages[0]?.source).toBe(join(projectDir, 'src/views/home.tsx'))
+  })
+
+  it('rejects a directory with both renderers or multiple ui modules', async () => {
+    await write('src/views/home/index.html', '<title>Home</title>')
+    await write('src/views/home/ui.tsx', standardSource('components: [Button]'))
+    await expect(discoverContributions({projectDir})).rejects.toThrow(/both index.html and ui.tsx/)
+
+    await rm(join(projectDir, 'src/views/home/index.html'))
+    await write('src/views/home/ui.ts', standardSource('components: [Button]'))
+    await expect(discoverContributions({projectDir})).rejects.toThrow(/multiple standard UI modules/)
+  })
+
+  it('rejects renderer mismatches and missing standard modules', async () => {
+    await write('src/views/home/ui.tsx', standardSource('components: [Button]'))
+    await write('src/views/home/view.config.ts', "export default {kind: 'view', renderer: 'webview'}\n")
+    await expect(discoverContributions({projectDir})).rejects.toThrow(/declares renderer 'webview'/)
+
+    await rm(join(projectDir, 'src/views/home/ui.tsx'))
+    await write('src/views/home/view.config.ts', "export default {kind: 'view', renderer: 'standard'}\n")
+    await expect(discoverContributions({projectDir})).rejects.toThrow(/has no ui\.\* module/)
+
+    await rm(join(projectDir, 'src/views/home/view.config.ts'))
+    await write('src/views/home/index.html', '<title>Home</title>')
+    await write('src/views/home/view.config.ts', "export default {kind: 'view', renderer: 'standard'}\n")
+    await expect(discoverContributions({projectDir})).rejects.toThrow(
+      /declares renderer 'standard' but contains index\.html/
+    )
+  })
+
+  it('rejects unknown components in view.config.ts', async () => {
+    await write('src/views/home/ui.tsx', standardSource('components: [Button]'))
+    await write('src/views/home/view.config.ts', "export default {kind: 'view', components: ['Nope']}\n")
+    await expect(discoverContributions({projectDir})).rejects.toThrow(/not a host component: Nope/)
+  })
+
+  it('ignores colocated flat tests and underscore-prefixed files', async () => {
+    await write('src/views/home.tsx', standardSource("title: 'Home', components: [Button]"))
+    await write('src/views/home.test.tsx', 'not a view\n')
+    await write('src/views/home.spec.tsx', 'not a view\n')
+    await write('src/views/_draft.tsx', 'not a view\n')
+
+    const result = await discoverContributions({projectDir})
+
+    expect(result.views.map(view => view.id)).toEqual(['home'])
+  })
+
+  it('rejects ui.* at the views root', async () => {
+    await write('src/views/ui.tsx', standardSource('components: [Button]'))
+    await expect(discoverContributions({projectDir})).rejects.toThrow(/cannot contain ui\.tsx at the root/)
   })
 })

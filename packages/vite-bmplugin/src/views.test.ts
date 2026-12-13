@@ -3,7 +3,7 @@ import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it} from 'vitest'
 import type {ViewContribution} from './contract.js'
-import {loadViewHtml, planViewBuild, resolveViewImport, viewBuildTargets} from './views.js'
+import {hasViewEntries, loadViewHtml, planViewBuild, resolveViewImport, viewBuildTargets} from './views.js'
 
 let projectDir: string
 
@@ -38,6 +38,28 @@ describe('viewBuildTargets', () => {
   it('keeps the oldest target for each browser across platforms', () => {
     expect(viewBuildTargets(['windows', 'macos', 'android', 'ios'])).toEqual(['chrome91', 'ios15', 'safari15'])
     expect(viewBuildTargets(['windows', 'android', 'harmony', 'car'])).toEqual(['chrome66'])
+  })
+})
+
+describe('hasViewEntries', () => {
+  it('treats flat standard views as entries only at the views root', async () => {
+    await write('src/views/nested/home.tsx', 'export default 1\n')
+    expect(hasViewEntries(join(projectDir, 'src/views'))).toBe(false)
+
+    await write('src/views/home.tsx', 'export default 1\n')
+    expect(hasViewEntries(join(projectDir, 'src/views'))).toBe(true)
+  })
+
+  it('ignores colocated tests and underscore-prefixed files', async () => {
+    await write('src/views/home.test.tsx', 'export default 1\n')
+    await write('src/views/home.spec.tsx', 'export default 1\n')
+    await write('src/views/_draft.tsx', 'export default 1\n')
+    expect(hasViewEntries(join(projectDir, 'src/views'))).toBe(false)
+  })
+
+  it('finds directory views and config files at any depth', async () => {
+    await write('src/views/settings/advanced/ui.tsx', 'export default 1\n')
+    expect(hasViewEntries(join(projectDir, 'src/views'))).toBe(true)
   })
 })
 

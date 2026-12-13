@@ -593,10 +593,11 @@ import '@bilimusic/vite-bmplugin/client'
   files.set('src/main.ts', mainEntry(template, context))
   files.set(
     'src/views/home/view.config.ts',
-    `export default {
-  kind: 'view',
+    `import {defineWebView} from '@bilimusic/vite-bmplugin/view'
+
+export default defineWebView({
   title: 'Home'
-}
+})
 `
   )
   files.set(
@@ -968,10 +969,11 @@ import '@bilimusic/vite-bmplugin/client'
   files.set(`${example}/src/main.ts`, mainEntry('svelte', context))
   files.set(
     `${example}/src/views/home/view.config.ts`,
-    `export default {
-  kind: 'view',
+    `import {defineWebView} from '@bilimusic/vite-bmplugin/view'
+
+export default defineWebView({
   title: 'Home'
-}
+})
 `
   )
   files.set(

@@ -3,21 +3,75 @@ import {defineCommand} from './command.js'
 import {defineActivationEvents} from './event.js'
 import {defineIconTheme} from './icon-theme.js'
 import {defineTheme} from './theme.js'
-import {defineView} from './view.js'
+import {defineStandardView, defineView, defineWebView} from './view.js'
+
+const Button = Object.assign(() => null, {displayName: 'Button'})
 
 describe('defineView', () => {
-  it('returns a frozen view definition', () => {
+  it('returns a frozen standard view definition by default', () => {
     const view = defineView({id: 'player', title: 'Player', presentation: 'panel'})
-    expect(view).toEqual({kind: 'view', id: 'player', title: 'Player', presentation: 'panel'})
+    expect(view).toEqual({
+      kind: 'view',
+      renderer: 'standard',
+      id: 'player',
+      title: 'Player',
+      presentation: 'panel'
+    })
     expect(Object.isFrozen(view)).toBe(true)
-    expect(defineView({})).toEqual({kind: 'view'})
+    expect(defineView({})).toEqual({kind: 'view', renderer: 'standard'})
+  })
+
+  it('keeps an explicit webview renderer', () => {
+    const view = defineView({renderer: 'webview', title: 'Home'})
+    expect(view).toEqual({kind: 'view', renderer: 'webview', title: 'Home'})
   })
 
   it('rejects fixed or invalid fields', () => {
-    expect(() => defineView({entry: 'index.html'} as never)).toThrow(/view.entry is fixed/)
+    expect(() => defineView({entry: 'index.html'} as never)).toThrow(/unknown field\(s\): entry/)
     expect(() => defineView({id: 'Bad Id'} as never)).toThrow(/must match/)
     expect(() => defineView({presentation: 'tab'} as never)).toThrow(/presentation must be one of/)
     expect(() => defineView({unknown: true} as never)).toThrow(/unknown field\(s\): unknown/)
+    expect(() => defineView({components: ['Nope']} as never)).toThrow(/not a host component/)
+    expect(() => defineView({icon: {kind: 'host', id: 'Media/Play'}} as never)).toThrow(/icon\.id must match/)
+  })
+})
+
+describe('defineWebView', () => {
+  it('returns a frozen webview definition without an entry', () => {
+    const view = defineWebView({id: 'home', title: 'Home'})
+    expect(view).toEqual({kind: 'view', renderer: 'webview', id: 'home', title: 'Home'})
+    expect(Object.isFrozen(view)).toBe(true)
+    expect(() => defineWebView({entry: 'index.html'} as never)).toThrow(/unknown field\(s\): entry/)
+    expect(() => defineWebView({components: ['Button']} as never)).toThrow(/unknown field\(s\): components/)
+    expect(() => defineWebView({renderer: 'standard'} as never)).toThrow(/unknown field\(s\): renderer/)
+  })
+})
+
+describe('defineStandardView', () => {
+  it('returns a frozen standard definition with component names or objects', () => {
+    const ui = (): null => null
+    const view = defineStandardView({title: 'Songs', components: [Button, 'Text'], ui})
+    expect(view).toMatchObject({
+      kind: 'view',
+      renderer: 'standard',
+      title: 'Songs',
+      components: [Button, 'Text'],
+      ui
+    })
+    expect(Object.isFrozen(view)).toBe(true)
+  })
+
+  it('requires components and a Preact component', () => {
+    expect(() => defineStandardView({ui: () => null} as never)).toThrow(/components is required/)
+    expect(() => defineStandardView({components: ['Button'], ui: 'nope'} as never)).toThrow(
+      /ui must be a Preact component/
+    )
+    expect(() => defineStandardView({components: ['Button'], ui: () => null, renderer: 'webview'} as never)).toThrow(
+      /unknown field\(s\): renderer/
+    )
+    expect(() => defineStandardView({components: ['Button'], ui: () => null, metadata: {}} as never)).toThrow(
+      /unknown field\(s\): metadata/
+    )
   })
 })
 

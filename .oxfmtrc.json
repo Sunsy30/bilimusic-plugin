@@ -13,5 +13,6 @@
   "endOfLine": "lf",
   "insertFinalNewline": true,
   "sortImports": false,
-  "sortPackageJson": false
+  "sortPackageJson": false,
+  "ignorePatterns": ["**/.tmp-*/**"]
 }
