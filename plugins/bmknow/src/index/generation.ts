@@ -1,6 +1,7 @@
 import type {Json, Sdk} from '@bilimusic/plugin-sdk'
 import {bmknowError} from '../contracts/errors.ts'
 import {MAX_INDEX_BYTES} from '../contracts/types.ts'
+import {sdkCodeOf, storageError} from './storage.ts'
 
 /** Pointer schema stored in KV; bumped when the pointer shape changes. */
 export const GENERATION_SCHEMA = 1
@@ -125,23 +126,6 @@ export function generationKeys(generation: string): GenerationKeys {
   }
   const base = `${INDEX_PREFIX}${generation}`
   return {engineKey: `${base}/${ENGINE_NAME}`, manifestKey: `${base}/${MANIFEST_NAME}`}
-}
-
-function sdkCodeOf(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined
-  const code = (error as {code: unknown}).code
-  return typeof code === 'string' ? code : undefined
-}
-
-function storageError(error: unknown, field: string): never {
-  const code = sdkCodeOf(error)
-  if (code === 'blob_revision_conflict') {
-    throw bmknowError('duplicate_id', `${field}: object already exists`, {reason: 'object_exists'})
-  }
-  if (code === 'storage_full' || code === 'storage_too_large' || code === 'storage_insufficient_space') {
-    throw bmknowError('storage_quota', `${field}: storage quota or size limit reached`, {reason: code})
-  }
-  throw error
 }
 
 function expectBytes(bytes: Uint8Array, field: string): Uint8Array {
