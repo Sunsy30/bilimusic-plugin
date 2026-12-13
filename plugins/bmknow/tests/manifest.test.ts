@@ -26,10 +26,20 @@ describe('plugin package', () => {
     const archive = readPluginArchive(bytes)
     expect(archive.manifest.format).toBe('bmplugin/1')
     expect(archive.manifest.id).toBe('sunsy30.bmknow')
-    expect(archive.manifest.permissions).toEqual([{name: 'views.open'}])
+    expect(archive.manifest.permissions).toEqual([{name: 'views.open', scope: {renderers: ['standard']}}])
     expect(archive.manifest.contributes?.views).toMatchObject([
-      {id: 'settings', title: '知识库设置', entry: 'views/settings/index.html', presentation: 'page'}
+      {
+        id: 'settings',
+        title: '知识库设置',
+        presentation: 'page',
+        renderer: 'standard',
+        registration: 'settings',
+        uiEntry: 'code/settings/ui.js',
+        components: expect.arrayContaining(['Stack', 'Grid', 'Text', 'Input', 'Tabs', 'Button'])
+      }
     ])
     expect(archive.files.has('manifest.json')).toBe(true)
+    expect(archive.files.has('code/main.js')).toBe(true)
+    expect(archive.files.has('code/settings/ui.js')).toBe(true)
   })
 })

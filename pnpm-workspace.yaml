@@ -55,6 +55,7 @@ minimumReleaseAgeExclude:
   - '@bilimusic/plugin-ui@1.0.0 || 1.1.0'
   - '@bilimusic/plugin-sdk@1.2.0'
   - '@bilimusic/plugin-tools@1.2.0'
+  - '@bilimusic/plugin-ui@1.0.0'
 supportedArchitectures:
   os:
     - current

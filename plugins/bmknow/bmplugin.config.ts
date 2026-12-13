@@ -5,7 +5,8 @@ export default defineBmpluginConfig({
   manifest: {
     id: PLUGIN_ID,
     platforms: ['windows', 'macos', 'linux'],
-    permissions: ['views.open']
+    minAppVersion: '0.6.0',
+    permissions: [{name: 'views.open', scope: {renderers: ['standard']}}]
   },
   marketplace: {
     name: 'bmknow',
