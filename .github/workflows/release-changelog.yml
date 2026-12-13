@@ -1,0 +1,37 @@
+# Keeps release notes usable: every public package change must either add an
+# Unreleased changelog entry or bump the version with a matching section. The
+# release workflows run the same check for the exact version they publish, so a
+# tag cannot ship without notes either way.
+name: release changelog
+on:
+  pull_request:
+    paths:
+      - 'packages/**'
+      - 'scripts/release/changelog.ts'
+      - '.github/workflows/release-changelog.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the packages changed by this pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$BASE_REF"
+          node scripts/release/changelog.ts check-changed --base FETCH_HEAD
+      - name: Check every public changelog
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/release/changelog.ts check-all

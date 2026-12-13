@@ -58,6 +58,29 @@
 同一版本已经以相同字节发布时，workflow 会跳过 npm publish（用于首次发布后补建
 Release 或失败重跑）；字节不同则直接失败，不会覆盖已发布版本。
 
+## CHANGELOG 与 Release notes
+
+四个公开包各自维护 `CHANGELOG.md`，格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)：
+
+- `## [Unreleased]` 记录尚未发布的改动；发版时把条目移到 `## [<version>] - <YYYY-MM-DD>`。
+- 分类只使用 `### Added`、`Changed`、`Deprecated`、`Removed`、`Fixed`、`Security`。
+- 已发布版本必须有日期和至少一条以 `-` 开头的条目；`Unreleased` 不带日期。
+
+检查分三层，脚本都在 `scripts/release/changelog.ts`：
+
+1. `.github/workflows/release-changelog.yml` 在 PR 改到 `packages/**` 时运行
+   `check-changed --base FETCH_HEAD`：改了包源码却没有 `Unreleased` 条目，或版本号变了却没有
+   对应版本小节，都会失败。文档、测试和 README 改动不要求条目。
+2. `pnpm check:changelog`（也在 `ci:push` / `ci:full` 里）运行 `check-all`：每个公开包当前
+   `package.json` 版本都必须有非空小节。
+3. `release-package.yml` 的 `pack` job 对本次发布的精确版本再跑一次 `check`；`publish` job
+   用 `notes` 把该小节渲染成 GitHub Release 正文。
+
+Release 正文包含该版本的 changelog 条目、npm 安装命令、tarball 地址和 CHANGELOG 链接；已有
+Release 重跑时会更新正文并覆盖 tarball。包没有 `CHANGELOG.md` 时回退到 GitHub 自动生成的
+notes，但 `check-all` 会先把缺失文件拦下来。版本号变更时不要忘记：
+`CHANGELOG.md` → `package.json` →（如适用）`create-bmplugin/src/pins.ts` → `pnpm release:readme`。
+
 ## 聚合发布
 
 只推一个 `release-v<date>` tag，就能按顺序发布所有版本尚未进入 npm 的包：

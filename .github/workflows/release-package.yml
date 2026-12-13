@@ -82,6 +82,13 @@ jobs:
         run: >-
           node scripts/release/npm-package.ts verify --package '${{ inputs.package }}'
           --tag "${{ steps.release.outputs.tag }}" --repository "${{ github.repository }}"
+      - name: Verify the changelog entry
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          node scripts/release/changelog.ts check \
+            --package '${{ inputs.package }}' --version "${TAG##*-v}" --allow-missing
       - run: pnpm install --frozen-lockfile
       - run: pnpm ci:full
       - name: Pack the npm tarball
@@ -121,6 +128,19 @@ jobs:
         run: >-
           node scripts/release/npm-package.ts verify --package '${{ inputs.package }}'
           --tag "${{ needs.pack.outputs.tag }}" --repository "${{ github.repository }}"
+      - name: Render the release notes
+        id: notes
+        env:
+          TAG: ${{ needs.pack.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if node scripts/release/changelog.ts has --package '${{ inputs.package }}'; then
+            node scripts/release/changelog.ts notes --package '${{ inputs.package }}' \
+              --version "${TAG##*-v}" --out "$RUNNER_TEMP/release-notes.md"
+            echo "file=$RUNNER_TEMP/release-notes.md" >> "$GITHUB_OUTPUT"
+          else
+            echo "file=" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
         with:
           name: npm-tarball-${{ inputs.tag_prefix }}
@@ -138,13 +158,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.pack.outputs.tag }}
+          NOTES_FILE: ${{ steps.notes.outputs.file }}
         run: |
           set -euo pipefail
           tarball="${{ needs.pack.outputs.tarball }}"
+          notes=()
+          if [[ -n "$NOTES_FILE" ]]; then
+            notes=(--notes-file "$NOTES_FILE")
+          else
+            notes=(--generate-notes)
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$tarball" --clobber
+            if [[ -n "$NOTES_FILE" ]]; then
+              gh release edit "$TAG" --notes-file "$NOTES_FILE"
+            fi
           elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            gh release create "$TAG" "$tarball" --verify-tag --generate-notes
+            gh release create "$TAG" "$tarball" --verify-tag "${notes[@]}"
           elif git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
             # The tag already exists (for example from an earlier release-only run);
             # only release it if it names this exact commit.
@@ -154,9 +184,9 @@ jobs:
               echo "::error::tag $TAG points at $tagged, not $GITHUB_SHA"
               exit 1
             fi
-            gh release create "$TAG" "$tarball" --generate-notes
+            gh release create "$TAG" "$tarball" "${notes[@]}"
           else
-            gh release create "$TAG" "$tarball" --target "$GITHUB_SHA" --generate-notes
+            gh release create "$TAG" "$tarball" --target "$GITHUB_SHA" "${notes[@]}"
           fi
       - name: Sync the README install commands
         # A release dispatched from main may rewrite the branch; a tag release
