@@ -19,6 +19,10 @@
     "./node": {
       "types": "./dist/node-store.d.ts",
       "default": "./dist/node-store.js"
+    },
+    "./blob": {
+      "types": "./dist/blob-store.d.ts",
+      "default": "./dist/blob-store.js"
     }
   },
   "scripts": {

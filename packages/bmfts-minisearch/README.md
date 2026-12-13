@@ -87,6 +87,15 @@ FTS-04 / FTS-05 提供最小闭环：
   字节数与 `updatedAt`。两者共用同一套契约测试。key 上限为 UTF-8 180 字节：
   两个实现对超长 key 都抛 `TypeError`，避免内存接受而文件系统拒绝，也保证
   base64url 文件名不超过各平台的文件名上限。
+- 存储（FTS-09）：子路径 `bmfts-minisearch/blob` 的
+  `createBlobIndexStore(sdk.blob)` 在宿主插件私有 Blob 上实现同一契约，需要
+  清单声明 `storage.blob`。它把 key 转义后放进固定的 `fts/` 命名空间，避开
+  宿主禁止的空 key、`..`、`:`、`\` 与前导 `/`；1 MiB 以内的值走
+  `put`/`get`，更大的值走 `createUpload`/`write`/`finish` 与
+  `openRead`/`read`/`closeRead` 分块读写。`list()` 逐页读完再按原 key 排序，
+  因此不受转义后的字节序影响。宿主配额与错误码（如 `storage_full`、
+  `storage_too_large`、`blob_revision_conflict`）原样透传；key 在转义后超过
+  宿主 256 字节上限时抛 `TypeError`。
 
 尚未实现：
 
@@ -97,7 +106,7 @@ FTS-04 / FTS-05 提供最小闭环：
   返回空结果，需要原文回退的调用方（bmknow）应自行扫描原文。多批 `add` 的
   内部 id 顺序由 MiniSearch 决定，只有同一批文档按 id 排序后构建才能保证
   序列化字节稳定。
-- `sdk.blob` 适配器（FTS-09），以及按需的宿主存储适配器。
+- 按需的宿主 KV 存储适配器（`sdk.storage`）。
 
 ### 序列化与压缩
 
