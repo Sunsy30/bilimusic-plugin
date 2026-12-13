@@ -1,7 +1,9 @@
 import {describe, expect, it} from 'vitest'
+import {encodeBmknowEnvelope} from '../src/contracts/envelope.ts'
 import {chunkDocument, countLines} from '../src/index/chunk.ts'
 import {sha256Hex} from '../src/index/sha256.ts'
 import {utf8Encode, utf8Length} from '../src/index/utf8.ts'
+import {validPayload} from './contract-fixtures.ts'
 
 function assertTiling(text: string, maxChars: number): ReturnType<typeof chunkDocument> {
   const chunks = chunkDocument(text, {maxChars})
@@ -15,6 +17,13 @@ function assertTiling(text: string, maxChars: number): ReturnType<typeof chunkDo
     expect(chunk.hash).toBe(sha256Hex(utf8Encode(chunk.text)))
     expect(chunk.lineEnd).toBeGreaterThanOrEqual(chunk.lineStart)
     bytes = chunk.byteEnd
+  }
+  for (let index = 0; index < chunks.length - 1; index += 1) {
+    const current = chunks[index]?.text ?? ''
+    const next = chunks[index + 1]?.text ?? ''
+    const before = current.charCodeAt(current.length - 1)
+    const after = next.charCodeAt(0)
+    expect(before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff).toBe(false)
   }
   expect(chunks.map(chunk => chunk.text).join('')).toBe(text)
   expect(bytes).toBe(utf8Length(text))
@@ -159,6 +168,76 @@ describe('chunkDocument', () => {
         previousStart = chunk.lineStart
       }
     }
+  })
+
+  it('clamps heading paths to the manifest limit without splitting a pair', () => {
+    const long = chunkDocument(`# ${'x'.repeat(201)}\nbody`, {maxChars: 8000})
+    expect(long[0]?.headingPath).toEqual(['x'.repeat(200)])
+    const pair = chunkDocument(`# a${'😀'.repeat(100)}\nbody`, {maxChars: 8000})
+    expect(pair[0]?.headingPath?.[0]?.length).toBe(199)
+  })
+
+  it('tracks the fence character and run length', () => {
+    const mixed = '~~~\n```ts\n# fake\n~~~\n# Real\nbody'
+    const mixedChunks = chunkDocument(mixed, {maxChars: 1})
+    expect(mixedChunks.find(chunk => chunk.lineStart === 3)?.headingPath).toBeUndefined()
+    expect(mixedChunks.find(chunk => chunk.lineStart === 5)?.headingPath).toEqual(['Real'])
+
+    const nested = '````\n```\n# fake\n```\n````\n# Real'
+    const nestedChunks = chunkDocument(nested, {maxChars: 1})
+    expect(nestedChunks.find(chunk => chunk.lineStart === 3)?.headingPath).toBeUndefined()
+    expect(nestedChunks.find(chunk => chunk.lineStart === 6)?.headingPath).toEqual(['Real'])
+  })
+
+  it('recognizes indented headings and skips a leading BOM', () => {
+    expect(chunkDocument('   # Title\nbody', {maxChars: 100})[0]?.headingPath).toEqual(['Title'])
+    expect(chunkDocument('\uFEFF# Title\nbody', {maxChars: 100})[0]?.headingPath).toEqual(['Title'])
+  })
+
+  it('reports exact line ranges across hard cuts and CRLF', () => {
+    const chunks = chunkDocument('a\nbb\nccc', {maxChars: 2})
+    expect(chunks.map(chunk => [chunk.lineStart, chunk.lineEnd])).toEqual([
+      [1, 1],
+      [2, 2],
+      [2, 3],
+      [3, 3]
+    ])
+    expect(chunks.at(-1)?.lineEnd).toBe(countLines('a\nbb\nccc'))
+
+    const crlf = chunkDocument('ab\r\ncd', {maxChars: 3})
+    expect(crlf.map(chunk => chunk.text)).toEqual(['ab\r', '\ncd'])
+    expect(crlf.map(chunk => [chunk.lineStart, chunk.lineEnd])).toEqual([
+      [1, 1],
+      [1, 2]
+    ])
+  })
+
+  it('produces chunks accepted by the manifest encoder', () => {
+    const text = `# ${'x'.repeat(201)}\n${'body '.repeat(60)}`
+    const chunks = chunkDocument(text, {maxChars: 200})
+    const payload = validPayload()
+    payload.documents = [
+      {
+        id: 'doc-1',
+        sourceId: 'notes',
+        title: 'Doc',
+        hash: sha256Hex(utf8Encode(text)),
+        lineCount: countLines(text),
+        byteLength: utf8Length(text)
+      }
+    ]
+    payload.chunks = chunks.map((chunk, index) => ({
+      id: `doc-1:${index}`,
+      sourceId: 'notes',
+      docId: 'doc-1',
+      byteStart: chunk.byteStart,
+      byteEnd: chunk.byteEnd,
+      lineStart: chunk.lineStart,
+      lineEnd: chunk.lineEnd,
+      hash: chunk.hash,
+      ...(chunk.headingPath === undefined ? {} : {headingPath: chunk.headingPath})
+    }))
+    expect(() => encodeBmknowEnvelope(payload, {documents: 1, terms: 3, bytes: 512})).not.toThrow()
   })
 
   it('rejects invalid maxChars', () => {

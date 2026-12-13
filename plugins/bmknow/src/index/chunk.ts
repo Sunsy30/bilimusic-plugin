@@ -38,9 +38,11 @@ interface Heading {
   text: string
 }
 
-const HEADING = /^(#{1,6})[ \t]+/u
+const HEADING = /^ {0,3}(#{1,6})[ \t]+/u
 const CLOSING = /[ \t]#+[ \t]*$/u
-const FENCE = /^ {0,3}(```|~~~)/u
+
+/** Manifest limit for one `headingPath` entry, in UTF-16 units. */
+const MAX_HEADING_UNITS = 200
 
 function expectMaxChars(value: number): number {
   if (!Number.isSafeInteger(value) || value <= 0) {
@@ -68,27 +70,69 @@ export function countLines(text: string): number {
   return count
 }
 
+/** Clamps a heading title to the manifest limit without splitting a pair. */
+function clampTitle(title: string): string {
+  if (title.length <= MAX_HEADING_UNITS) return title
+  let end = MAX_HEADING_UNITS
+  const before = title.charCodeAt(end - 1)
+  if (before >= 0xd800 && before <= 0xdbff) end -= 1
+  return title.slice(0, end).trimEnd()
+}
+
 /** Reads an ATX heading, dropping an optional closing hash sequence. */
 function parseHeading(content: string): Heading | undefined {
   const match = HEADING.exec(content)
   if (match === null) return undefined
-  const title = content.slice(match[0].length).replace(CLOSING, '').trim()
+  const title = clampTitle(content.slice(match[0].length).replace(CLOSING, '').trim())
   if (title.length === 0) return undefined
   return {line: 0, level: (match[1] ?? '').length, text: title}
+}
+
+interface Fence {
+  char: '`' | '~'
+  size: number
+}
+
+function fenceOf(content: string): {fence: Fence; info: string} | undefined {
+  let offset = 0
+  while (offset < 3 && content[offset] === ' ') offset += 1
+  const char = content[offset]
+  if (char !== '`' && char !== '~') return undefined
+  let end = offset
+  while (content[end] === char) end += 1
+  const size = end - offset
+  if (size < 3) return undefined
+  return {fence: {char, size}, info: content.slice(end).trim()}
+}
+
+function closesFence(open: Fence | undefined, line: {fence: Fence; info: string} | undefined): boolean {
+  return (
+    open !== undefined &&
+    line !== undefined &&
+    line.fence.char === open.char &&
+    line.fence.size >= open.size &&
+    line.info.length === 0
+  )
 }
 
 /** Collects ATX headings outside fenced code blocks, in line order. */
 function collectHeadings(text: string): Heading[] {
   const headings: Heading[] = []
-  let fenced = false
+  let open: Fence | undefined
   for (const [offset, raw] of text.split('\n').entries()) {
-    const content = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    if (FENCE.test(content)) {
-      fenced = !fenced
-    } else if (!fenced) {
-      const heading = parseHeading(content)
-      if (heading !== undefined) headings.push({...heading, line: offset + 1})
+    let content = raw.endsWith('\r') ? raw.slice(0, -1) : raw
+    if (offset === 0 && content.startsWith('\uFEFF')) content = content.slice(1)
+    const line = fenceOf(content)
+    if (open !== undefined) {
+      if (closesFence(open, line)) open = undefined
+      continue
     }
+    if (line !== undefined) {
+      open = line.fence
+      continue
+    }
+    const heading = parseHeading(content)
+    if (heading !== undefined) headings.push({...heading, line: offset + 1})
   }
   return headings
 }
@@ -102,8 +146,10 @@ function chooseEnd(text: string, start: number, maxChars: number): number {
   const limit = Math.min(start + maxChars, text.length)
   if (limit >= text.length) return text.length
   const floor = start + Math.ceil(maxChars / 2)
-  const paragraph = text.lastIndexOf('\n\n', limit - 1)
-  if (paragraph >= floor) return Math.min(paragraph + 2, limit)
+  const lf = text.lastIndexOf('\n\n', limit - 1)
+  const crlf = text.lastIndexOf('\r\n\r\n', limit - 1)
+  const paragraph = Math.max(lf, crlf)
+  if (paragraph >= floor) return Math.min(paragraph + (crlf > lf ? 4 : 2), limit)
   const line = text.lastIndexOf('\n', limit - 1)
   if (line >= floor) return line + 1
   return limit
@@ -170,7 +216,7 @@ export function chunkDocument(text: string, options: ChunkDocumentOptions): Chun
       byteStart,
       byteEnd,
       lineStart,
-      lineEnd: Math.max(lineStart, lineEnd),
+      lineEnd,
       hash: sha256Hex(utf8Encode(slice))
     }
     const headingPath = headingPathAt(headings, cursor, lineStart)

@@ -23,6 +23,12 @@ describe('sha256Hex', () => {
     }
   })
 
+  it('hashes a subarray with a non-zero byte offset', () => {
+    const backing = Uint8Array.from({length: 40}, (_, index) => (index * 17 + 3) & 0xff)
+    const view = backing.subarray(5, 37)
+    expect(sha256Hex(view)).toBe(nodeHash(view))
+  })
+
   it('hashes UTF-8 text', () => {
     for (const text of ['知识库', 'héllo 世界 😀', 'a'.repeat(1000), '']) {
       expect(sha256Hex(utf8Encode(text))).toBe(createHash('sha256').update(text, 'utf8').digest('hex'))
@@ -36,6 +42,13 @@ describe('utf8', () => {
       const expected = new Uint8Array(Buffer.from(text, 'utf8'))
       expect(utf8Encode(text)).toEqual(expected)
       expect(utf8Length(text)).toBe(expected.length)
+    }
+  })
+
+  it('matches Buffer at every encoding threshold', () => {
+    for (const text of ['\u007f', '\u0080', '\u07ff', '\u0800', '\uffff', '\u{10000}', '\u{10ffff}']) {
+      expect(utf8Encode(text)).toEqual(new Uint8Array(Buffer.from(text, 'utf8')))
+      expect(utf8Length(text)).toBe(Buffer.byteLength(text, 'utf8'))
     }
   })
 
