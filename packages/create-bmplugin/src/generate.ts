@@ -12,15 +12,26 @@ import {hasExamples, projectFiles} from './templates.js'
 const DEFAULT_MIN_APP_VERSION = '0.5.2'
 const INITIAL_VERSION = '0.1.0'
 const ENTRY_FILE = 'code/main.js'
+const STANDARD_PREVIEW_VIEW = {
+  id: 'home',
+  title: 'Home',
+  presentation: 'page',
+  renderer: 'standard',
+  registration: 'home',
+  uiEntry: 'code/home/ui.js',
+  components: ['Button']
+} as const
 
 /**
  * The scaffold validates the identity it generates before writing any file.
  * The full manifest is synthesized and validated by vite-bmplugin; this preview
  * only covers the values the scaffold chooses (id, platforms, permissions).
+ * Standard views are discovered from src/views at build time, so the preview
+ * carries a placeholder view to validate the renderer permission scope.
  */
 export function manifestPreview(options: ResolvedOptions): unknown {
   const standard = options.template.startsWith('standard-')
-  return {
+  const base = {
     format: 'bmplugin/1',
     id: options.id,
     version: INITIAL_VERSION,
@@ -28,8 +39,13 @@ export function manifestPreview(options: ResolvedOptions): unknown {
     minAppVersion: DEFAULT_MIN_APP_VERSION,
     platforms: options.platforms,
     entry: ENTRY_FILE,
-    permissions: hasExamples(options.template, options.minimal) ? [{name: 'workspace.notify'}] : [],
-    ...(standard ? standardManifest : {})
+    permissions: hasExamples(options.template, options.minimal) ? [{name: 'workspace.notify'}] : []
+  }
+  if (!standard) return base
+  return {
+    ...base,
+    ...standardManifest,
+    contributes: {...standardManifest.contributes, views: [STANDARD_PREVIEW_VIEW]}
   }
 }
 

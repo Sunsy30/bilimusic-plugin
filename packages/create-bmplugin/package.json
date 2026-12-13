@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@bilimusic/plugin-sdk": "1.2.0",
-    "@bilimusic/plugin-ui": "1.0.0",
+    "@bilimusic/plugin-ui": "1.1.0",
     "@bilimusic/vite-bmplugin": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@types/node": "catalog:",

@@ -1,4 +1,4 @@
-import {isPackagePath, STANDARD_COMPONENTS} from '@bilimusic/plugin-sdk/contract'
+import {isPackagePath} from '@bilimusic/plugin-sdk/contract'
 import {normalizeIcon, normalizeIconReference} from './command.js'
 import type {PermissionName} from '@bilimusic/plugin-sdk/permissions'
 import type {
@@ -18,6 +18,7 @@ import {ACTIVATION_EVENTS, DEFAULT_MIN_APP_VERSION, LIMITS, PLACEMENTS} from './
 import {validateConfiguration} from './configuration.js'
 import {fail} from './errors.js'
 import {normalizePermissionRequests} from './permission.js'
+import {normalizeStandardComponents} from './standard/components.js'
 import {expectPlatformList} from './platform.js'
 import {
   assertKnownKeys,
@@ -300,8 +301,6 @@ function normalizeCommand(value: unknown, label: string): CommandContribution {
   return contribution
 }
 
-const componentNames = Object.keys(STANDARD_COMPONENTS) as (keyof typeof STANDARD_COMPONENTS)[]
-
 function normalizeView(value: unknown, label: string): ViewContribution {
   const view = expectRecord(value, label)
   const shared = ['id', 'title', 'presentation', 'renderer', 'skeleton', 'icon']
@@ -330,17 +329,16 @@ function normalizeView(value: unknown, label: string): ViewContribution {
   const result: Extract<ViewContribution, {renderer: 'standard'}> = {
     ...common,
     renderer,
-    registration: expectLocalId(view.registration, `${label}.registration`),
+    registration:
+      view.registration === undefined
+        ? expectLocalId(view.id, `${label}.id`)
+        : expectLocalId(view.registration, `${label}.registration`),
     uiEntry: expectUiEntry(view.uiEntry, `${label}.uiEntry`)
   }
   if (view.fallback !== undefined) result.fallback = expectLocalId(view.fallback, `${label}.fallback`)
   if (view.components !== undefined) {
     const path = `${label}.components`
-    const components = expectArray(view.components, path)
-    if (!components.length || components.length > componentNames.length)
-      fail(`${path} must contain 1 to ${componentNames.length} components`)
-    result.components = components.map((item, index) => expectEnum(item, componentNames, `${path}[${index}]`))
-    assertUnique(result.components, path)
+    result.components = normalizeStandardComponents(view.components, path) as NonNullable<typeof result.components>
   }
   return result
 }

@@ -1,15 +1,18 @@
 import {readdir, readFile, stat} from 'node:fs/promises'
-import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:path'
+import {basename, isAbsolute, join, relative, resolve, sep} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import type {ThemeDocument} from '@bilimusic/plugin-sdk/theme'
 import {validateThemeDocument} from '@bilimusic/plugin-sdk/theme'
-import type {ActivationEvent, CommandContribution, PluginConfiguration} from '../contract.js'
-import {validateCommandContribution} from '../command.js'
+import type {ActivationEvent, CommandContribution, PluginConfiguration, ViewContribution} from '../contract.js'
+import {normalizeIconReference, validateCommandContribution} from '../command.js'
 import {validateConfiguration} from '../configuration.js'
 import {fail} from '../errors.js'
 import {defineActivationEvents} from '../event.js'
 import type {IconThemeDocument} from '../icon-theme.js'
 import {validateIconThemeDocument} from '../icon-theme.js'
+import {normalizeStandardComponents} from '../standard/components.js'
+import {extractStandardView} from '../standard/extract.js'
+import {isFlatStandardModule, isStandardModule} from '../standard/paths.js'
 import {
   assertKnownKeys,
   assertUnique,
@@ -20,11 +23,14 @@ import {
   wrapError
 } from '../validation.js'
 
-export interface DiscoveredView {
+export interface StandardPage {
   id: string
-  title: string
-  entry: string
-  presentation: 'page' | 'panel' | 'dialog'
+  /** Package path of the compiled standard UI module, e.g. `code/views/home/ui.js`. */
+  uiEntry: string
+  /** Absolute path of the merged `ui.*` source module. */
+  source: string
+  /** Runtime module produced by the static extractor. */
+  runtime: string
 }
 
 export interface DiscoveredTheme {
@@ -47,7 +53,8 @@ export interface DiscoveredCommand {
 }
 
 export interface DiscoveredContributions {
-  views: DiscoveredView[]
+  views: ViewContribution[]
+  standardPages: StandardPage[]
   themes: DiscoveredTheme[]
   iconThemes: DiscoveredIconTheme[]
   commands: DiscoveredCommand[]
@@ -75,6 +82,30 @@ const defaults = {
 }
 
 const ignoredConventionFile = /\.(?:test|spec|test-d|d)\.ts$/
+const viewConfigKeys = [
+  'kind',
+  'id',
+  'title',
+  'presentation',
+  'renderer',
+  'skeleton',
+  'icon',
+  'registration',
+  'components',
+  'fallback'
+] as const
+
+interface ViewConfig {
+  id?: string
+  title?: string
+  presentation?: 'page' | 'panel' | 'dialog'
+  renderer?: 'standard' | 'webview'
+  skeleton?: 'list' | 'detail' | 'grid'
+  icon?: ReturnType<typeof normalizeIconReference>
+  registration?: string
+  components?: string[]
+  fallback?: string
+}
 
 function projectPath(projectDir: string, path: string): string {
   return isAbsolute(path) ? path : resolve(projectDir, path)
@@ -153,59 +184,232 @@ async function readHtmlTitle(file: string): Promise<string | undefined> {
   return title.length > 0 ? title : undefined
 }
 
-async function collectViewConfigs(directory: string, found: string[]): Promise<void> {
-  const entries = (await readdirOrEmpty(directory)).sort((left, right) => left.name.localeCompare(right.name))
-  if (entries.some(entry => entry.isFile() && entry.name === 'view.config.ts'))
-    found.push(join(directory, 'view.config.ts'))
-  for (const entry of entries) {
-    if (
-      !entry.isDirectory() ||
-      entry.name.startsWith('.') ||
-      entry.name.startsWith('_') ||
-      entry.name === 'node_modules'
+async function loadViewConfig(file: string, label: string): Promise<ViewConfig> {
+  const value = await loadDefault(file, label)
+  const definition = expectRecord(value, label)
+  assertKnownKeys(definition, viewConfigKeys, label)
+  expectEnum(definition.kind, ['view'] as const, `${label}.kind`)
+  const config: ViewConfig = {}
+  if (definition.id !== undefined) config.id = expectLocalId(definition.id, `${label}.id`)
+  if (definition.title !== undefined) config.title = expectString(definition.title, `${label}.title`, 160)
+  if (definition.presentation !== undefined)
+    config.presentation = expectEnum(
+      definition.presentation,
+      ['page', 'panel', 'dialog'] as const,
+      `${label}.presentation`
     )
-      continue
-    await collectViewConfigs(join(directory, entry.name), found)
+  if (definition.renderer !== undefined)
+    config.renderer = expectEnum(definition.renderer, ['standard', 'webview'] as const, `${label}.renderer`)
+  if (definition.skeleton !== undefined)
+    config.skeleton = expectEnum(definition.skeleton, ['list', 'detail', 'grid'] as const, `${label}.skeleton`)
+  if (definition.icon !== undefined) config.icon = normalizeIconReference(definition.icon, `${label}.icon`)
+  if (definition.registration !== undefined)
+    config.registration = expectLocalId(definition.registration, `${label}.registration`)
+  if (definition.components !== undefined)
+    config.components = normalizeStandardComponents(definition.components, `${label}.components`)
+  if (definition.fallback !== undefined) config.fallback = expectLocalId(definition.fallback, `${label}.fallback`)
+  return config
+}
+
+function assertNoStandardFields(config: ViewConfig, label: string): void {
+  if (config.registration !== undefined || config.components !== undefined || config.fallback !== undefined)
+    fail(`${label} sets standard-only fields but the view is a webview; move them to the standard view`)
+}
+
+interface StandardCandidate {
+  file: string
+  idFallback: string
+  uiEntry: (id: string) => string
+  config?: ViewConfig
+}
+
+async function addStandardView(
+  candidate: StandardCandidate,
+  views: ViewContribution[],
+  pages: StandardPage[]
+): Promise<void> {
+  const {file, config} = candidate
+  const source = await readFile(file, 'utf8')
+  const {metadata, runtime} = extractStandardView(file, source)
+  const id = config?.id ?? metadata.id ?? candidate.idFallback
+  const title = config?.title ?? metadata.title ?? id
+  const presentation = config?.presentation ?? metadata.presentation ?? 'page'
+  const registration = config?.registration ?? metadata.registration ?? id
+  const components =
+    config?.components === undefined
+      ? metadata.components
+      : [...new Set([...config.components, ...metadata.components])]
+  const uiEntry = candidate.uiEntry(id)
+  const view: Extract<ViewContribution, {renderer: 'standard'}> = {
+    id,
+    title,
+    presentation,
+    renderer: 'standard',
+    registration,
+    uiEntry,
+    components: components as NonNullable<Extract<ViewContribution, {renderer: 'standard'}>['components']>
+  }
+  const skeleton = config?.skeleton ?? metadata.skeleton
+  if (skeleton !== undefined) view.skeleton = skeleton
+  const icon = config?.icon ?? metadata.icon
+  if (icon !== undefined) view.icon = icon
+  const fallback = config?.fallback ?? metadata.fallback
+  if (fallback !== undefined) view.fallback = fallback
+  views.push(view)
+  pages.push({id, uiEntry, source: file, runtime})
+}
+
+async function addWebView(
+  directory: string,
+  relativeDirectory: string,
+  config: ViewConfig | undefined,
+  displayLabel: string,
+  views: ViewContribution[]
+): Promise<void> {
+  if (relativeDirectory.length === 0) fail('index.html must live inside its own view directory')
+  if (config?.renderer === 'standard')
+    fail(`${displayLabel} declares renderer 'standard' but contains index.html; use defineWebView`)
+  assertNoStandardFields(config ?? {}, displayLabel)
+  const id = config?.id ?? basename(directory)
+  const htmlTitle = await readHtmlTitle(join(directory, 'index.html'))
+  // `renderer: 'webview'` is the manifest default; omitting it keeps the
+  // entry compatible with hosts that predate the explicit renderer field.
+  const view: ViewContribution = {
+    id,
+    title: config?.title ?? htmlTitle ?? id,
+    presentation: config?.presentation ?? 'page',
+    entry: `views/${relativeDirectory.split(sep).join('/')}/index.html`
+  }
+  if (config?.skeleton !== undefined) view.skeleton = config.skeleton
+  if (config?.icon !== undefined) view.icon = config.icon
+  views.push(view)
+}
+
+async function addDirectoryStandardView(
+  directory: string,
+  relativeDirectory: string,
+  config: ViewConfig | undefined,
+  uiFiles: readonly string[],
+  displayLabel: string,
+  views: ViewContribution[],
+  pages: StandardPage[]
+): Promise<void> {
+  if (uiFiles.length > 1)
+    fail(`${displayLabel} has multiple standard UI modules (${uiFiles.join(', ')}); keep exactly one`)
+  if (relativeDirectory.length === 0)
+    fail(
+      `${displayLabel} cannot contain ${uiFiles[0]} at the root; use src/views/<id>/ui.* or a flat src/views/<id>.tsx`
+    )
+  if (config?.renderer === 'webview')
+    fail(`${displayLabel} declares renderer 'webview' but contains ${uiFiles[0]}; use defineStandardView`)
+  const uiEntry = `code/${relativeDirectory.split(sep).join('/')}/ui.js`
+  await addStandardView(
+    {
+      file: join(directory, uiFiles[0] as string),
+      idFallback: basename(directory),
+      uiEntry: () => uiEntry,
+      ...(config === undefined ? {} : {config})
+    },
+    views,
+    pages
+  )
+}
+
+async function addFlatStandardViews(
+  directory: string,
+  files: readonly string[],
+  views: ViewContribution[],
+  pages: StandardPage[]
+): Promise<void> {
+  for (const name of files) {
+    if (name === 'view.config.ts' || isStandardModule(name) || !isFlatStandardModule(name)) continue
+    const idFallback = name.slice(0, name.lastIndexOf('.'))
+    await addStandardView(
+      {
+        file: join(directory, name),
+        idFallback,
+        uiEntry: id => `code/${id}/ui.js`
+      },
+      views,
+      pages
+    )
   }
 }
 
-async function discoverViews(projectDir: string, viewsRoot: string): Promise<DiscoveredView[]> {
-  const configs: string[] = []
-  await collectViewConfigs(viewsRoot, configs)
-  const views: DiscoveredView[] = []
-  for (const file of configs) {
-    const label = labelFor(projectDir, file)
-    const value = await loadDefault(file, label)
-    const definition = expectRecord(value, label)
-    assertKnownKeys(definition, ['kind', 'id', 'title', 'presentation'], label)
-    expectEnum(definition.kind, ['view'] as const, `${label}.kind`)
-    if (definition.id !== undefined) expectLocalId(definition.id, `${label}.id`)
-    if (definition.title !== undefined) expectString(definition.title, `${label}.title`, 160)
-    if (definition.presentation !== undefined) {
-      expectEnum(definition.presentation, ['page', 'panel', 'dialog'] as const, `${label}.presentation`)
-    }
-    const directory = dirname(file)
-    const relativeDirectory = relative(viewsRoot, directory)
-    if (relativeDirectory.length === 0) fail(`${label} must live inside its own view directory`)
-    const id = definition.id === undefined ? basename(directory) : expectLocalId(definition.id, `${label}.id`)
-    const html = await readHtmlTitle(join(directory, 'index.html'))
-    const title = definition.title === undefined ? (html ?? id) : expectString(definition.title, `${label}.title`, 160)
-    const presentation =
-      definition.presentation === undefined
-        ? 'page'
-        : expectEnum(definition.presentation, ['page', 'panel', 'dialog'] as const, `${label}.presentation`)
-    views.push({
-      id,
-      title,
-      entry: `views/${relativeDirectory.split(sep).join('/')}/index.html`,
-      presentation
-    })
+function isViewDirectory(entry: {name: string; isDirectory(): boolean}): boolean {
+  return (
+    entry.isDirectory() && !entry.name.startsWith('.') && !entry.name.startsWith('_') && entry.name !== 'node_modules'
+  )
+}
+
+function failMissingViewEntry(config: ViewConfig, directory: string, displayLabel: string): never {
+  if (config.renderer === 'standard') fail(`${displayLabel} declares renderer 'standard' but has no ui.* module`)
+  fail(`Missing view entry: ${join(directory, 'index.html')}`)
+}
+
+async function scanViewDirectory(
+  projectDir: string,
+  directory: string,
+  relativeDirectory: string,
+  views: ViewContribution[],
+  pages: StandardPage[]
+): Promise<void> {
+  const entries = await readdirOrEmpty(directory)
+  const files = entries
+    .filter(entry => entry.isFile())
+    .map(entry => entry.name)
+    .sort((left, right) => left.localeCompare(right))
+  const label = labelFor(projectDir, directory)
+  const configFile = files.includes('view.config.ts') ? join(directory, 'view.config.ts') : undefined
+  const config =
+    configFile === undefined ? undefined : await loadViewConfig(configFile, labelFor(projectDir, configFile))
+  const html = files.includes('index.html')
+  const uiFiles = files.filter(name => isStandardModule(name))
+  const displayLabel = label.length === 0 ? 'views root' : label
+
+  if (html && uiFiles.length > 0)
+    fail(`${displayLabel} contains both index.html and ${uiFiles.join(', ')}; keep exactly one renderer`)
+
+  if (html) {
+    await addWebView(directory, relativeDirectory, config, displayLabel, views)
+  } else if (uiFiles.length > 0) {
+    await addDirectoryStandardView(directory, relativeDirectory, config, uiFiles, displayLabel, views, pages)
+  } else if (config !== undefined) {
+    failMissingViewEntry(config, directory, displayLabel)
   }
+
+  if (relativeDirectory.length === 0) await addFlatStandardViews(directory, files, views, pages)
+
+  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+    if (!isViewDirectory(entry)) continue
+    await scanViewDirectory(
+      projectDir,
+      join(directory, entry.name),
+      relativeDirectory.length === 0 ? entry.name : `${relativeDirectory}/${entry.name}`,
+      views,
+      pages
+    )
+  }
+}
+
+async function discoverViews(
+  projectDir: string,
+  viewsRoot: string
+): Promise<{views: ViewContribution[]; pages: StandardPage[]}> {
+  const views: ViewContribution[] = []
+  const pages: StandardPage[] = []
+  await scanViewDirectory(projectDir, viewsRoot, '', views, pages)
   assertUnique(
     views.map(view => view.id),
     'views'
   )
-  return views.sort((left, right) => left.entry.localeCompare(right.entry))
+  assertUnique(
+    pages.map(page => page.uiEntry),
+    'standard view uiEntry'
+  )
+  const sortKey = (view: ViewContribution): string => (view.renderer === 'standard' ? view.uiEntry : view.entry)
+  views.sort((left, right) => sortKey(left).localeCompare(sortKey(right)))
+  return {views, pages}
 }
 
 async function conventionFiles(directory: string): Promise<string[]> {
@@ -310,7 +514,7 @@ export async function discoverContributions(options: DiscoveryOptions): Promise<
     activation: projectPath(projectDir, options.activation ?? defaults.activation),
     configuration: projectPath(projectDir, options.configuration ?? defaults.configuration)
   }
-  const [views, themes, iconThemes, commands, activationEvents, configuration] = await Promise.all([
+  const [viewContributions, themes, iconThemes, commands, activationEvents, configuration] = await Promise.all([
     discoverViews(projectDir, roots.views),
     discoverThemes(projectDir, roots.themes),
     discoverIconThemes(projectDir, roots.icons),
@@ -318,7 +522,13 @@ export async function discoverContributions(options: DiscoveryOptions): Promise<
     discoverActivationEvents(projectDir, roots.activation),
     discoverConfiguration(projectDir, roots.configuration)
   ])
-  const contributions: DiscoveredContributions = {views, themes, iconThemes, commands}
+  const contributions: DiscoveredContributions = {
+    views: viewContributions.views,
+    standardPages: viewContributions.pages,
+    themes,
+    iconThemes,
+    commands
+  }
   if (activationEvents !== undefined) contributions.activationEvents = activationEvents
   if (configuration !== undefined) contributions.configuration = configuration
   return contributions

@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import {fileURLToPath} from 'node:url'
 import js from '@eslint/js'
 import jsdoc from 'eslint-plugin-jsdoc'
 import promise, {configs as promiseConfig} from 'eslint-plugin-promise'
@@ -8,6 +9,7 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 import type {ESLint, Linter} from 'eslint'
 import {defineConfig} from 'eslint/config'
+import {publicEntryFiles} from './scripts/dev/public-entries.js'
 
 // Formatting is owned by oxfmt (`.oxfmtrc.json`), so no stylistic rules are
 // enabled here. Everything else follows the plugins' recommended presets;
@@ -34,6 +36,8 @@ const promiseRecommended = promiseConfig['flat/recommended']
 const securityRecommended = securityConfigs.recommended
 const sonarjsRecommended = sonarjsConfigs.recommended
 const typed = ['packages/*/src/**/*.{ts,mts}', 'packages/*/test/**/*.{ts,mts}', 'e2e/**/*.{ts,mts}']
+// Every published `exports` target, so a new public entry cannot skip JSDoc.
+const publicApiFiles = publicEntryFiles(fileURLToPath(new URL('.', import.meta.url)))
 
 export default defineConfig(
   {
@@ -46,6 +50,7 @@ export default defineConfig(
       '**/.claude/**',
       '**/.agents/**',
       '**/.local/**',
+      '**/.tmp-*/**',
       '**/*.d.ts',
       // The adapter's client declarations are a hand-written public entry.
       '!packages/vite-bmplugin/client.d.ts',
@@ -122,31 +127,19 @@ export default defineConfig(
     }
   },
   {
+    // The standard-view extractor is a recursive AST interpreter: one branch
+    // per node kind is the algorithm, not accidental nesting. Splitting the
+    // switch tables into more functions would not make the node handling
+    // easier to follow, so the complexity metric does not apply here.
+    files: ['packages/vite-bmplugin/src/standard/extract.ts'],
+    rules: {
+      'sonarjs/cognitive-complexity': 'off'
+    }
+  },
+  {
     // Every export from a published entry and every member of an exported type
     // must carry JSDoc; see section 1.1 of the adapter design.
-    files: [
-      'packages/vite-bmplugin/src/index.ts',
-      'packages/vite-bmplugin/src/config.ts',
-      'packages/vite-bmplugin/src/view.ts',
-      'packages/vite-bmplugin/src/theme.ts',
-      'packages/vite-bmplugin/src/icon-theme.ts',
-      'packages/vite-bmplugin/src/command.ts',
-      'packages/vite-bmplugin/src/event.ts',
-      'packages/vite-bmplugin/src/contract.ts',
-      'packages/vite-bmplugin/src/configuration.ts',
-      'packages/vite-bmplugin/client.d.ts',
-      'packages/bmfts-minisearch/src/engine.ts',
-      'packages/bmfts-minisearch/src/index.ts',
-      'packages/bmfts-minisearch/src/tokenizers.ts',
-      'packages/bmfts-minisearch/src/store.ts',
-      'packages/bmfts-minisearch/src/node-store.ts',
-      'packages/create-bmplugin/src/index.ts',
-      'packages/create-bmplugin/src/prompts.ts',
-      'packages/fts/src/config.ts',
-      'packages/fts/src/index.ts',
-      'packages/fts/src/types.ts',
-      'packages/fts/src/errors.ts'
-    ],
+    files: publicApiFiles,
     plugins: {jsdoc: flatPlugin(jsdoc)},
     rules: {
       'jsdoc/require-jsdoc': [

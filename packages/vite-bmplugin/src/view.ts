@@ -1,63 +1,181 @@
+import {normalizeStandardComponents} from './standard/components.js'
 import {assertKnownKeys, expectEnum, expectLocalId, expectRecord, expectString, fail} from './validation.js'
 
 /**
- * A view as returned by {@link defineView} from a `view.config.ts` module.
- * The adapter discovers these modules under the views root and merges them
- * into `manifest.contributes.views`.
+ * A host component imported from `@bilimusic/plugin-ui/preact`, or its canonical
+ * name. The type is structural so this entry point does not require `preact`
+ * types to be installed for webview-only plugins.
  */
-export interface ViewDefinition {
-  /** Discriminator added by {@link defineView}. */
-  kind: 'view'
-  /**
-   * View id. Defaults to the directory name that contains `view.config.ts`;
-   * it must match `^[a-z][a-z0-9_-]{0,63}$`. Set it explicitly for nested
-   * directories to avoid duplicate ids across groups.
-   * @default the directory name that contains `view.config.ts`
-   */
-  id?: string
-  /**
-   * Display title. Defaults to the `<title>` of the sibling `index.html`,
-   * then to the id.
-   * @default the `<title>` of the sibling `index.html`, then the id
-   */
-  title?: string
-  /**
-   * How the host presents the view.
-   * @default 'page'
-   */
-  presentation?: 'page' | 'panel' | 'dialog'
-  /** Not configurable: the entry is always `index.html` next to `view.config.ts`. */
-  entry?: never
+export type StandardComponent = string | ((props: never) => unknown) | (new (props: never) => unknown)
+
+/** A host icon reference accepted by a view declaration. */
+export interface ViewIconReference {
+  /** Whether the icon comes from the host or this plugin. */
+  kind: 'host' | 'plugin'
+  /** Icon id within the chosen source. */
+  id: string
 }
 
-/** Author input accepted by {@link defineView}; `kind` is added by the helper. */
-export type ViewInput = Omit<ViewDefinition, 'kind'>
+/** Props passed to a standard view component. */
+export interface ViewProps<T> {
+  /** State passed by the host. */
+  state: T
+}
+
+/** A Preact component that receives the view state. */
+export type ViewComponent<T> = ((props: ViewProps<T>) => unknown) | (new (props: ViewProps<T>) => unknown)
+
+/** Fields shared by webview and standard view declarations. */
+interface ViewCommon {
+  /** View id. Defaults to the directory or flat file name. */
+  id?: string
+  /** Display title. Defaults to the id, or the sibling `index.html` title for webviews. */
+  title?: string
+  /** How the host presents the view. */
+  presentation?: 'page' | 'panel' | 'dialog'
+  /** Placeholder shown while the view loads. */
+  skeleton?: 'list' | 'detail' | 'grid'
+  /** View icon. */
+  icon?: ViewIconReference
+}
+
+/** Author input accepted by {@link defineView} from `view.config.ts`. */
+export interface ViewConfigInput extends ViewCommon {
+  /** Renderer. Defaults to `'standard'`. */
+  renderer?: 'standard' | 'webview'
+  /** Host registration slot for standard views. Defaults to the id. */
+  registration?: string
+  /** Host components used by a standard view when the `ui.*` module does not declare them. */
+  components?: readonly StandardComponent[]
+  /** Webview shown when the host cannot render a standard page. */
+  fallback?: string
+}
+
+/** Author input accepted by {@link defineWebView} from `view.config.ts`. */
+export type WebViewInput = ViewCommon
+
+/** Author input accepted by {@link defineStandardView} in a merged `ui.*` file. */
+export interface StandardViewInput<T> extends ViewCommon {
+  /** Host registration slot. Defaults to the id. */
+  registration?: string
+  /** Host components used by the view. Required in P0. */
+  components: readonly StandardComponent[]
+  /** Webview shown when the host cannot render a standard page. */
+  fallback?: string
+  /** Preact component rendered by the host. */
+  ui: ViewComponent<T>
+}
+
+/** A view definition returned by the build-time helpers. */
+export interface ViewDefinition extends ViewCommon {
+  /** Discriminator shared with other contributions. */
+  kind: 'view'
+  /** Renderer selected by the helper. */
+  renderer: 'standard' | 'webview'
+  /** Host registration slot for standard views. */
+  registration?: string
+  /** Host components used by a standard view. */
+  components?: readonly StandardComponent[]
+  /** Webview shown when the host cannot render a standard page. */
+  fallback?: string
+}
+
+/** A merged standard view definition returned by {@link defineStandardView}. */
+export interface StandardViewDefinition<T> extends ViewDefinition {
+  /** Standard views always use the host renderer. */
+  renderer: 'standard'
+  /** Host components used by the view. */
+  components: readonly StandardComponent[]
+  /** Preact component rendered by the host. */
+  ui: ViewComponent<T>
+}
+
+const commonKeys = ['id', 'title', 'presentation', 'skeleton', 'icon'] as const
+const standardKeys = [...commonKeys, 'renderer', 'registration', 'components', 'fallback'] as const
+const webviewKeys = [...commonKeys, 'renderer'] as const
+const webviewDefinitionKeys = commonKeys
+const mergedKeys = [...commonKeys, 'registration', 'components', 'fallback', 'ui'] as const
+
+function validateCommon(view: Record<string, unknown>, label: string): void {
+  if (view.id !== undefined) expectLocalId(view.id, `${label}.id`)
+  if (view.title !== undefined) expectString(view.title, `${label}.title`, 160)
+  if (view.presentation !== undefined)
+    expectEnum(view.presentation, ['page', 'panel', 'dialog'] as const, `${label}.presentation`)
+  if (view.skeleton !== undefined) expectEnum(view.skeleton, ['list', 'detail', 'grid'] as const, `${label}.skeleton`)
+  if (view.icon !== undefined) {
+    const icon = expectRecord(view.icon, `${label}.icon`)
+    assertKnownKeys(icon, ['kind', 'id'], `${label}.icon`)
+    expectEnum(icon.kind, ['host', 'plugin'] as const, `${label}.icon.kind`)
+    expectLocalId(icon.id, `${label}.icon.id`)
+  }
+}
+
+function validateComponents(value: unknown, label: string): void {
+  normalizeStandardComponents(value, label)
+}
+
+function validateStandard(view: Record<string, unknown>, label: string): void {
+  if (view.registration !== undefined) expectLocalId(view.registration, `${label}.registration`)
+  if (view.fallback !== undefined) expectLocalId(view.fallback, `${label}.fallback`)
+  if (view.components !== undefined) validateComponents(view.components, `${label}.components`)
+}
 
 /**
- * Defines a view for a `view.config.ts` default export. The adapter scans the
- * views root (default `src/views`) for these files and emits one
- * `manifest.contributes.views` entry per view, with the HTML entry fixed to
- * `views/<directory>/index.html`.
+ * Defines a view for a `view.config.ts` default export. The renderer defaults
+ * to `'standard'`; use {@link defineWebView} for a webview view. The UI module
+ * for a standard view lives next to the config as `ui.*`.
  *
  * @example
  * ```ts
  * import {defineView} from '@bilimusic/vite-bmplugin/view'
  *
- * export default defineView({id: 'now-playing', title: 'Now Playing', presentation: 'panel'})
+ * export default defineView({title: 'Settings', components: ['Button']})
  * ```
- *
- * @throws BmpluginError when the definition contains unknown keys, an invalid
- * id or title, an unsupported presentation, or an explicit `entry`.
  */
-export function defineView<const Definition extends ViewInput>(
+export function defineView<const Definition extends ViewConfigInput>(
   definition: Definition
-): Readonly<Definition & {kind: 'view'}> {
+): Readonly<Definition & {kind: 'view'; renderer: Definition['renderer'] extends 'webview' ? 'webview' : 'standard'}> {
   const view = expectRecord(definition, 'view')
-  assertKnownKeys(view, ['id', 'title', 'presentation', 'entry'], 'view')
-  if ('entry' in view) fail('view.entry is fixed to index.html next to view.config.ts')
-  if (view.id !== undefined) expectLocalId(view.id, 'view.id')
-  if (view.title !== undefined) expectString(view.title, 'view.title', 160)
-  if (view.presentation !== undefined)
-    expectEnum(view.presentation, ['page', 'panel', 'dialog'] as const, 'view.presentation')
-  return Object.freeze({kind: 'view', ...definition})
+  assertKnownKeys(view, standardKeys, 'view')
+  validateCommon(view, 'view')
+  const renderer =
+    view.renderer === undefined
+      ? 'standard'
+      : expectEnum(view.renderer, ['standard', 'webview'] as const, 'view.renderer')
+  if (renderer === 'standard') validateStandard(view, 'view')
+  else assertKnownKeys(view, webviewKeys, 'view')
+  return Object.freeze({kind: 'view', renderer, ...definition}) as Readonly<
+    Definition & {kind: 'view'; renderer: Definition['renderer'] extends 'webview' ? 'webview' : 'standard'}
+  >
+}
+
+/**
+ * Defines a webview view for a `view.config.ts` default export. The entry is
+ * always the sibling `index.html`; `entry` is not configurable.
+ */
+export function defineWebView<const Definition extends WebViewInput>(
+  definition: Definition
+): Readonly<Definition & {kind: 'view'; renderer: 'webview'}> {
+  const view = expectRecord(definition, 'view')
+  assertKnownKeys(view, webviewDefinitionKeys, 'view')
+  validateCommon(view, 'view')
+  return Object.freeze({...definition, kind: 'view', renderer: 'webview'})
+}
+
+/**
+ * Defines a standard view whose configuration and UI share one module. The
+ * build adapter extracts the metadata statically and replaces this call with a
+ * `preactView(ui)` runtime module; the function itself is never executed by the
+ * adapter for a merged `ui.*` file.
+ */
+export function defineStandardView<T>(
+  definition: StandardViewInput<T>
+): Readonly<StandardViewInput<T> & {kind: 'view'; renderer: 'standard'}> {
+  const view = expectRecord(definition, 'view')
+  assertKnownKeys(view, mergedKeys, 'view')
+  validateCommon(view, 'view')
+  if (view.components === undefined) fail('view.components is required')
+  validateStandard(view, 'view')
+  if (typeof view.ui !== 'function') fail('view.ui must be a Preact component')
+  return Object.freeze({...definition, kind: 'view', renderer: 'standard'})
 }
