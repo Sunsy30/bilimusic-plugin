@@ -11,6 +11,9 @@ import {
   POINTER_KEY,
   type GenerationStore
 } from '../src/index/generation.ts'
+import {sha256Hex} from '../src/index/sha256.ts'
+import {createTextStore} from '../src/index/text-store.ts'
+import {utf8Encode} from '../src/index/utf8.ts'
 
 const MANIFEST = Uint8Array.from([1, 2, 3])
 const ENGINE = Uint8Array.from([4, 5])
@@ -286,6 +289,17 @@ describe('createGenerationStore', () => {
     await store.commit({generation: 'g2', manifest: MANIFEST, engine: ENGINE})
     await store.cleanup({keepOld: 0})
     expect(await blob.stat({key: textKey})).toBeNull()
+  })
+
+  it('reclaims text objects written through the text store', async () => {
+    const {blob, store} = setup()
+    const textStore = createTextStore({blob, generation: 'g1'})
+    const text = 'chunk body'
+    const ref = await textStore.put({text, hash: sha256Hex(utf8Encode(text))})
+    await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})
+    await store.commit({generation: 'g2', manifest: MANIFEST, engine: ENGINE})
+    await store.cleanup({keepOld: 0})
+    expect(await blob.stat({key: ref.key})).toBeNull()
   })
 
   it('refuses to reclaim while the current generation is broken', async () => {
