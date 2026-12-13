@@ -40,12 +40,12 @@ async function fixture(files: Record<string, string>): Promise<string> {
   return root
 }
 
-async function runBuild(root: string): Promise<void> {
+async function runBuild(root: string, options: Parameters<typeof bilimusic>[0] = {}): Promise<void> {
   const builder = await createBuilder({
     root,
     configFile: false,
     logLevel: 'silent',
-    plugins: [bilimusic()]
+    plugins: [bilimusic(options)]
   })
   await builder.buildApp()
 }
@@ -166,6 +166,32 @@ describe('bilimusic views build', {timeout: 120_000}, () => {
     expect(nested).toMatch(/src="\.\.\/\.\.\/\.\.\/assets\/[^"]+\.js"/u)
     const assets = [...archive.files.keys()].filter(file => file.startsWith('assets/') && file.endsWith('.js'))
     expect(assets.some(file => text(archive.files, file).includes(SDK_MARKER))).toBe(true)
+  })
+
+  it('writes package-relative maps for custom views when sourcemaps are enabled', async () => {
+    const root = await fixture(base)
+    await runBuild(root, {sourcemap: true})
+
+    const archive = await archiveFor(root)
+    const maps = [...archive.files.keys()].filter(file => file.endsWith('.map'))
+    expect(maps).toContain('code/main.js.map')
+    const viewMaps = maps.filter(file => file.startsWith('assets/'))
+    expect(viewMaps).toHaveLength(1)
+    const mapFile = viewMaps[0] as string
+    expect(mapFile).toMatch(/^assets\/[^/]+\.js\.map$/u)
+    const map = JSON.parse(text(archive.files, mapFile)) as {
+      file: string
+      sources: string[]
+      sourcesContent?: string[]
+    }
+    expect(map.file).toBe(mapFile.replace(/\.map$/u, ''))
+    expect(map.sources).toContain('src/views/home/main.ts')
+    for (const source of map.sources) {
+      expect(source.startsWith('..')).toBe(false)
+      expect(source.startsWith('/')).toBe(false)
+      expect(source.includes(':')).toBe(false)
+    }
+    expect(map.sourcesContent?.length).toBe(map.sources.length)
   })
 
   it('rejects dynamic imports inside a view', async () => {
