@@ -58,10 +58,12 @@ callable. `close()` deactivates and permanently rejects every later call.
 - `mcp`: tool registration with D-31 descriptor validation, `<pluginId>.<tool>`
   names, required-permission checks and disposal on deactivate.
 - `blob`: SDK 1.5.0-shaped `sdk.blob` with 256-byte keys, 1 MiB call caps,
-  revision checks, pinned read leases, continuous-offset uploads, paged
-  listing, quota accounting and `storage.changed` notifications. `kit.blobApi`
-  is the same instance; the older positional `kit.blob` helper is independent
-  and kept for existing tests.
+  revision checks, pinned read leases (one 1 MiB block per `read`), continuous-
+  offset uploads, paged listing, quota accounting and `storage.changed`
+  notifications. Operations require `storage.blob`; deactivation and revoking
+  it release leases, unfinished uploads and subscriptions while objects
+  persist. `kit.blobApi` is the same instance; the older positional `kit.blob`
+  helper is independent and kept for existing tests.
 
 ## Standard pages and content
 

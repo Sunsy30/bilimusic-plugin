@@ -135,7 +135,7 @@ export function createMockState(options: MockStateOptions): MockState {
     settings: {version: options.settings?.version ?? 1, revision: 0, fields, values},
     storage: createMockStorage(),
     blob: createMockBlob(now),
-    blobApi: createMockBlobApi({now, disposers}),
+    blobApi: createMockBlobApi({now, disposers, granted: () => permissions.has('storage.blob')}),
     events,
     settingsListeners: new Set(),
     mcp,

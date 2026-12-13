@@ -22,8 +22,12 @@ export interface MockBlobApiOptions {
   now?: () => number
   /** Logical quota in bytes; defaults to the host's 20 MiB. */
   limitBytes?: number
+  /** Object-count ceiling; defaults to the host's 10,000. */
+  maxObjects?: number
   /** Sink for `onChanged` cleanups; the testkit passes its disposer list. */
   disposers?: Array<() => void | Promise<void>>
+  /** Permission check; defaults to granted so standalone mocks need no manifest. */
+  granted?: () => boolean
 }
 
 /** Reads a byte range; `null` when the key does not exist. */
@@ -122,6 +126,8 @@ export interface MockBlobDeleteInput extends MockBlobKeyInput {
 export type MockBlobApi = Sdk['blob'] & {
   /** Drops every object, lease and unfinished upload. */
   clear(): void
+  /** Drops leases, unfinished uploads and subscriptions; objects survive. */
+  releaseTransient(): void
 }
 
 interface MockStoredObject {
@@ -190,11 +196,17 @@ function compareKeys(left: string, right: string): number {
 export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi {
   const now = options.now ?? Date.now
   const limitBytes = options.limitBytes ?? DEFAULT_LIMIT_BYTES
+  const maxObjects = options.maxObjects ?? MAX_OBJECTS
+  const granted = options.granted ?? (() => true)
   const objects = new Map<string, MockStoredObject>()
   const uploads = new Map<string, MockUpload>()
   const leases = new Map<string, Uint8Array>()
   const listeners = new Set<(event: StorageChangedEvent) => void | Promise<void>>()
   let sequence = 0
+
+  const assertGranted = (): void => {
+    if (!granted()) throw new PluginError('permission_denied', 'the plugin does not hold storage.blob')
+  }
 
   const usage = (): BlobUsage => {
     let usedBytes = 0
@@ -205,8 +217,12 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
   const emit = (kind: StorageChangedEvent['kind']): void => {
     const event: StorageChangedEvent = {kind, ...usage()}
     for (const listener of listeners) {
-      const result = listener(event)
-      if (result instanceof Promise) result.catch(() => undefined)
+      try {
+        const result = listener(event)
+        if (result instanceof Promise) result.catch(() => undefined)
+      } catch {
+        // Notifications must not turn a committed write into a failed one.
+      }
     }
   }
 
@@ -239,8 +255,8 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
     const previous = objects.get(key)
     const nextUsed = usage().usedBytes - (previous?.bytes.byteLength ?? 0) + bytes.byteLength
     if (nextUsed > limitBytes) throw new PluginError('storage_full', 'plugin blob quota would be exceeded')
-    if (previous === undefined && objects.size >= MAX_OBJECTS) {
-      throw new PluginError('storage_too_large', `plugin blob object count is limited to ${MAX_OBJECTS}`)
+    if (previous === undefined && objects.size >= maxObjects) {
+      throw new PluginError('storage_too_large', `plugin blob object count is limited to ${String(maxObjects)}`)
     }
     sequence += 1
     const object: MockStoredObject = {
@@ -256,6 +272,7 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
 
   return {
     put(input: MockBlobPutInput): Promise<BlobMeta> {
+      assertGranted()
       const key = expectKey(input.key)
       const bytes = expectBytes(input.bytes)
       checkExpected(key, input.expected)
@@ -265,6 +282,7 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
     },
 
     get(input: MockBlobGetInput): Promise<Uint8Array | null> {
+      assertGranted()
       const key = expectKey(input.key)
       const object = objects.get(key)
       if (object === undefined) return Promise.resolve(null)
@@ -274,18 +292,19 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
       }
       const length = input.length ?? object.bytes.byteLength - offset
       if (!Number.isInteger(length) || length < 0) throw invalid('length must be a non-negative integer', 'length')
-      if (length > MAX_CHUNK_BYTES) throw new PluginError('storage_too_large', 'one get returns at most 1 MiB')
       const end = Math.min(offset + length, object.bytes.byteLength)
+      if (end - offset > MAX_CHUNK_BYTES) throw new PluginError('storage_too_large', 'one get returns at most 1 MiB')
       return Promise.resolve(new Uint8Array(object.bytes.subarray(offset, end)))
     },
 
     openRead(input: MockBlobKeyInput): Promise<BlobLease | null> {
+      assertGranted()
       const key = expectKey(input.key)
       const object = objects.get(key)
       if (object === undefined) return Promise.resolve(null)
       sequence += 1
       const id = `lease-${String(sequence)}`
-      // Evict the oldest lease once the host ceiling is reached.
+      // Evict the least recently used lease once the host ceiling is reached.
       if (leases.size >= MAX_LEASES) {
         const oldest = leases.keys().next().value
         if (oldest !== undefined) leases.delete(oldest)
@@ -299,34 +318,45 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
     },
 
     read(input: MockBlobLeaseReadInput): Promise<Uint8Array> {
-      if (input.length !== undefined && input.length > MAX_CHUNK_BYTES) {
-        throw new PluginError('storage_too_large', 'one read returns at most 1 MiB')
-      }
+      assertGranted()
       const bytes = leases.get(input.readId)
       if (bytes === undefined) throw new PluginError('not_found', `unknown blob lease ${input.readId}`)
       if (!Number.isInteger(input.offset) || input.offset < 0 || input.offset > bytes.byteLength) {
         throw invalid('offset is outside the lease', 'offset')
       }
-      const end =
-        input.length === undefined ? bytes.byteLength : Math.min(input.offset + input.length, bytes.byteLength)
+      const block = Math.min(MAX_CHUNK_BYTES, bytes.byteLength - input.offset)
+      const length = input.length ?? block
+      if (!Number.isInteger(length) || length < 0) throw invalid('length must be a non-negative integer', 'length')
+      const end = Math.min(input.offset + length, bytes.byteLength)
+      if (end - input.offset > MAX_CHUNK_BYTES)
+        throw new PluginError('storage_too_large', 'one read returns at most 1 MiB')
+      // Refresh recency so eviction drops the least recently used lease.
+      leases.delete(input.readId)
+      leases.set(input.readId, bytes)
       return Promise.resolve(new Uint8Array(bytes.subarray(input.offset, end)))
     },
 
     closeRead(input: MockBlobReadIdInput): Promise<void> {
+      assertGranted()
       if (!leases.delete(input.readId)) throw new PluginError('not_found', `unknown blob lease ${input.readId}`)
       return Promise.resolve()
     },
 
     stat(input: MockBlobKeyInput): Promise<BlobMeta | null> {
+      assertGranted()
       const key = expectKey(input.key)
       const object = objects.get(key)
       return Promise.resolve(object === undefined ? null : metaFor(key, object))
     },
 
     list(input: MockBlobListInput = {}): Promise<{items: BlobMeta[]; next?: string}> {
+      assertGranted()
       const prefix = input.prefix === undefined || input.prefix.length === 0 ? '' : expectPrefix(input.prefix)
       if (input.cursor !== undefined) expectKey(input.cursor)
-      const limit = Math.min(Math.max(1, input.limit ?? DEFAULT_LIST_LIMIT), MAX_LIST_LIMIT)
+      if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit < 1)) {
+        throw invalid('limit must be a positive integer', 'limit')
+      }
+      const limit = Math.min(input.limit ?? DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT)
       const keys = [...objects.keys()].filter(key => key.startsWith(prefix)).sort(compareKeys)
       const remaining = input.cursor === undefined ? keys : keys.filter(key => compareKeys(key, input.cursor ?? '') > 0)
       const page = remaining.slice(0, limit)
@@ -340,6 +370,7 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
     },
 
     delete(input: MockBlobDeleteInput): Promise<void> {
+      assertGranted()
       const key = expectKey(input.key)
       checkExpected(key, input.expected)
       if (objects.delete(key)) emit('delete')
@@ -347,10 +378,12 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
     },
 
     usage(): Promise<BlobUsage> {
+      assertGranted()
       return Promise.resolve(usage())
     },
 
     onChanged(handler: (event: StorageChangedEvent) => void | Promise<void>): () => void {
+      assertGranted()
       listeners.add(handler)
       const cleanup = (): void => {
         listeners.delete(handler)
@@ -360,7 +393,11 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
     },
 
     createUpload(input: MockBlobUploadInput): Promise<BlobUpload> {
+      assertGranted()
       const key = expectKey(input.key)
+      if (input.sizeHint !== undefined && (!Number.isInteger(input.sizeHint) || input.sizeHint < 0)) {
+        throw invalid('sizeHint must be a non-negative integer', 'sizeHint')
+      }
       if (input.sizeHint !== undefined && input.sizeHint > limitBytes) {
         throw new PluginError('storage_full', 'the size hint exceeds the plugin blob quota')
       }
@@ -379,6 +416,7 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
     },
 
     write(input: MockBlobUploadWriteInput): Promise<{offset: number}> {
+      assertGranted()
       const upload = uploads.get(input.uploadId)
       if (upload === undefined) throw new PluginError('not_found', `unknown blob upload ${input.uploadId}`)
       if (input.offset !== upload.offset) throw invalid('offset must equal the bytes already received', 'offset')
@@ -389,6 +427,7 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
     },
 
     finish(input: MockBlobUploadIdInput): Promise<BlobMeta> {
+      assertGranted()
       const upload = uploads.get(input.uploadId)
       if (upload === undefined) throw new PluginError('not_found', `unknown blob upload ${input.uploadId}`)
       uploads.delete(input.uploadId)
@@ -406,8 +445,13 @@ export function createMockBlobApi(options: MockBlobApiOptions = {}): MockBlobApi
 
     clear(): void {
       objects.clear()
+      this.releaseTransient()
+    },
+
+    releaseTransient(): void {
       uploads.clear()
       leases.clear()
+      listeners.clear()
     }
   }
 }

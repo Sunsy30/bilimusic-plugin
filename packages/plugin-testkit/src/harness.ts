@@ -60,6 +60,7 @@ export function createTestkit(options: TestkitOptions): Testkit {
     const pending = state.disposers.splice(0)
     for (const dispose of pending.reverse()) await dispose()
     sdk.content.clear()
+    sdk.blob.releaseTransient()
     state.settingsListeners.clear()
   }
 
@@ -131,6 +132,7 @@ export function createTestkit(options: TestkitOptions): Testkit {
     revoke(name: PermissionName): void {
       assertActive(state)
       if (state.permissions.delete(name)) sdk.content.clear()
+      if (name === 'storage.blob') sdk.blob.releaseTransient()
       refreshCapabilities(state)
       state.events.emit('permissionChanged', {name, granted: false, available: true})
     }

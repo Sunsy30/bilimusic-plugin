@@ -1,7 +1,7 @@
 import {PluginError} from '@bilimusic/plugin-sdk'
 import type {Sdk, StorageChangedEvent} from '@bilimusic/plugin-sdk'
 import {describe, expect, it, vi} from 'vitest'
-import {createMockBlobApi, createMockSdk, createMockState} from './index.js'
+import {createMockBlobApi, createMockSdk, createMockState, createTestkit} from './index.js'
 
 const MiB = 1024 * 1024
 
@@ -63,29 +63,39 @@ describe('createMockBlobApi', () => {
 
   it('rejects keys and prefixes the host rejects', async () => {
     const blob = createMockBlobApi()
-    const invalidKeys = ['', 'a\u0000b', 'a/../b', 'a:b', 'a\\b', '/a', '音'.repeat(86)]
+    const invalidKeys = ['', 'a\u0000b', 'a/../b', 'a:b', 'a\\b', '/a', '音'.repeat(86), 'a'.repeat(257)]
     for (const key of invalidKeys) {
       expect((await rejection(() => blob.put({key, bytes: bytesOf(1)}))).code).toBe('invalid_argument')
       expect((await rejection(() => blob.get({key}))).code).toBe('invalid_argument')
     }
     expect((await rejection(() => blob.list({prefix: 'a\u0000'}))).code).toBe('invalid_argument')
+    expect((await rejection(() => blob.list({prefix: 'a'.repeat(257)}))).code).toBe('invalid_argument')
     expect((await rejection(() => blob.list({cursor: ''}))).code).toBe('invalid_argument')
     expect(await blob.put({key: '音'.repeat(85), bytes: bytesOf(1)})).toMatchObject({sizeBytes: 1})
+    expect(await blob.put({key: 'a'.repeat(256), bytes: bytesOf(1)})).toMatchObject({sizeBytes: 1})
   })
 
   it('caps one call at 1 MiB and slices get results', async () => {
     const blob = createMockBlobApi()
     expect((await rejection(() => blob.put({key: 'big', bytes: bytesOf(MiB + 1)}))).code).toBe('storage_too_large')
-    await blob.put({key: 'chunk', bytes: bytesOf(MiB)})
-    expect((await blob.get({key: 'chunk'}))?.byteLength).toBe(MiB)
-    expect(await blob.get({key: 'chunk', offset: 10, length: 5})).toEqual(bytesOf(5))
-    expect((await rejection(() => blob.get({key: 'chunk', length: MiB + 1}))).code).toBe('storage_too_large')
-    expect((await rejection(() => blob.get({key: 'chunk', offset: MiB + 1}))).code).toBe('invalid_argument')
+    await blob.put({key: 'chunk', bytes: Uint8Array.from([0, 1, 2, 3, 4, 5])})
+    expect(await blob.get({key: 'chunk', offset: 1, length: 3})).toEqual(Uint8Array.from([1, 2, 3]))
+    expect((await rejection(() => blob.get({key: 'chunk', offset: 7}))).code).toBe('invalid_argument')
+
+    const upload = await blob.createUpload({key: 'large', sizeHint: 2 * MiB})
+    await blob.write({uploadId: upload.id, offset: 0, bytes: bytesOf(MiB, 1)})
+    await blob.write({uploadId: upload.id, offset: MiB, bytes: bytesOf(MiB, 2)})
+    await blob.finish({uploadId: upload.id})
+    expect((await rejection(() => blob.get({key: 'large'}))).code).toBe('storage_too_large')
+    expect(await blob.get({key: 'large', offset: MiB, length: MiB})).toEqual(bytesOf(MiB, 2))
   })
 
   it('lists by prefix in UTF-8 byte order with an exclusive last-key cursor', async () => {
     const blob = createMockBlobApi()
-    for (const key of ['b', 'a', 'é', 'z', 'a/1', 'a/2']) await blob.put({key, bytes: bytesOf(1)})
+    const keys = ['b', 'a', 'é', 'z', 'a/1', 'a/2', '�', '\u{1F600}']
+    for (const key of keys) await blob.put({key, bytes: bytesOf(1)})
+    const all = await blob.list({limit: 1000})
+    expect(all.items.map(item => item.key)).toEqual(['a', 'a/1', 'a/2', 'b', 'z', 'é', '�', '\u{1F600}'])
     const first = await blob.list({limit: 2})
     expect(first.items.map(item => item.key)).toEqual(['a', 'a/1'])
     expect(first.next).toBe('a/1')
@@ -108,24 +118,42 @@ describe('createMockBlobApi', () => {
 
   it('pins read leases to the revision that existed at openRead', async () => {
     const blob = createMockBlobApi()
-    await blob.put({key: 'a', bytes: bytesOf(4, 1), contentType: 'text/plain'})
+    await blob.put({key: 'a', bytes: Uint8Array.from([1, 2, 3, 4]), contentType: 'text/plain'})
     const lease = await blob.openRead({key: 'a'})
     expect(lease).toMatchObject({sizeBytes: 4, contentType: 'text/plain'})
-    await blob.put({key: 'a', bytes: bytesOf(2, 2)})
-    expect(await blob.read({readId: lease?.id ?? '', offset: 0})).toEqual(bytesOf(4, 1))
-    expect(await blob.read({readId: lease?.id ?? '', offset: 1, length: 2})).toEqual(bytesOf(2, 1))
+    await blob.put({key: 'a', bytes: Uint8Array.from([9, 9])})
+    expect(await blob.read({readId: lease?.id ?? '', offset: 0})).toEqual(Uint8Array.from([1, 2, 3, 4]))
+    expect(await blob.read({readId: lease?.id ?? '', offset: 1, length: 2})).toEqual(Uint8Array.from([2, 3]))
     await blob.closeRead({readId: lease?.id ?? ''})
     expect((await rejection(() => blob.closeRead({readId: lease?.id ?? ''}))).code).toBe('not_found')
   })
 
-  it('caps lease reads at 1 MiB and rejects unknown leases', async () => {
+  it('reads one block at a time and validates lease reads', async () => {
     const blob = createMockBlobApi()
-    await blob.put({key: 'a', bytes: bytesOf(4)})
+    const upload = await blob.createUpload({key: 'a', sizeHint: 2 * MiB})
+    await blob.write({uploadId: upload.id, offset: 0, bytes: bytesOf(MiB, 1)})
+    await blob.write({uploadId: upload.id, offset: MiB, bytes: bytesOf(MiB, 2)})
+    await blob.finish({uploadId: upload.id})
     const lease = await blob.openRead({key: 'a'})
-    expect((await rejection(() => blob.read({readId: lease?.id ?? '', offset: 0, length: MiB + 1}))).code).toBe(
-      'storage_too_large'
-    )
-    expect((await rejection(() => blob.read({readId: 'nope', offset: 0}))).code).toBe('not_found')
+    const readId = lease?.id ?? ''
+    expect(await blob.read({readId, offset: 0})).toEqual(bytesOf(MiB, 1))
+    expect(await blob.read({readId, offset: MiB})).toEqual(bytesOf(MiB, 2))
+    expect((await rejection(() => blob.read({readId, offset: 0, length: MiB + 1}))).code).toBe('storage_too_large')
+    expect((await rejection(() => blob.read({readId, offset: 0, length: -1}))).code).toBe('invalid_argument')
+    expect((await rejection(() => blob.read({readId, offset: 0, length: 1.5}))).code).toBe('invalid_argument')
+    expect((await rejection(() => blob.read({readId: 'nope', offset: 0, length: MiB + 1}))).code).toBe('not_found')
+  })
+
+  it('evicts the least recently used lease after eight opens', async () => {
+    const blob = createMockBlobApi()
+    await blob.put({key: 'a', bytes: bytesOf(1)})
+    const leases: string[] = []
+    for (let index = 0; index < 8; index += 1) leases.push((await blob.openRead({key: 'a'}))?.id ?? '')
+    await blob.read({readId: leases[0] ?? '', offset: 0})
+    const ninth = await blob.openRead({key: 'a'})
+    expect(await blob.read({readId: leases[0] ?? '', offset: 0})).toHaveLength(1)
+    expect((await rejection(() => blob.read({readId: leases[1] ?? '', offset: 0}))).code).toBe('not_found')
+    expect(ninth).not.toBeNull()
   })
 
   it('assembles uploads from continuous offsets and commits them atomically', async () => {
@@ -157,11 +185,31 @@ describe('createMockBlobApi', () => {
     const blob = createMockBlobApi({limitBytes: 10})
     await blob.put({key: 'a', bytes: bytesOf(6)})
     await blob.put({key: 'a', bytes: bytesOf(10, 2)})
-    expect(await blob.usage()).toEqual({limitBytes: 10, usedBytes: 10, objectCount: 1, physicalBytes: 10})
+    const usage = await blob.usage()
+    expect(usage).toMatchObject({limitBytes: 10, usedBytes: 10, objectCount: 1})
+    expect(usage.physicalBytes).toBeGreaterThanOrEqual(usage.usedBytes)
     expect((await rejection(() => blob.put({key: 'b', bytes: bytesOf(1)}))).code).toBe('storage_full')
     expect((await rejection(() => blob.createUpload({key: 'b', sizeHint: 11}))).code).toBe('storage_full')
     await blob.delete({key: 'a'})
-    expect(await blob.usage()).toEqual({limitBytes: 10, usedBytes: 0, objectCount: 0, physicalBytes: 0})
+    expect(await blob.usage()).toMatchObject({limitBytes: 10, usedBytes: 0, objectCount: 0})
+  })
+
+  it('keeps the previous object when an upload exceeds the quota at finish', async () => {
+    const blob = createMockBlobApi({limitBytes: 10})
+    await blob.put({key: 'a', bytes: bytesOf(6, 1)})
+    const upload = await blob.createUpload({key: 'a'})
+    await blob.write({uploadId: upload.id, offset: 0, bytes: bytesOf(11, 2)})
+    expect((await rejection(() => blob.finish({uploadId: upload.id}))).code).toBe('storage_full')
+    expect(await blob.get({key: 'a'})).toEqual(bytesOf(6, 1))
+    expect(await blob.usage()).toMatchObject({usedBytes: 6, objectCount: 1})
+  })
+
+  it('enforces the object-count ceiling and allows replacements', async () => {
+    const blob = createMockBlobApi({maxObjects: 2})
+    await blob.put({key: 'a', bytes: bytesOf(1)})
+    await blob.put({key: 'b', bytes: bytesOf(1)})
+    expect((await rejection(() => blob.put({key: 'c', bytes: bytesOf(1)}))).code).toBe('storage_too_large')
+    await expect(blob.put({key: 'a', bytes: bytesOf(2)})).resolves.toMatchObject({sizeBytes: 2})
   })
 
   it('honours revision-pinned deletes and skips events for missing keys', async () => {
@@ -195,7 +243,63 @@ describe('createMockBlobApi', () => {
   it('keeps listener failures from failing a write', async () => {
     const blob = createMockBlobApi()
     blob.onChanged(() => Promise.reject(new Error('listener exploded')))
+    blob.onChanged(() => {
+      throw new Error('sync listener exploded')
+    })
     await expect(blob.put({key: 'a', bytes: bytesOf(1)})).resolves.toMatchObject({sizeBytes: 1})
+  })
+
+  it('denies blob operations without storage.blob', async () => {
+    const state = createMockState({pluginId: 'author.music-tools', permissions: [{name: 'storage.blob'}]})
+    state.permissions.delete('storage.blob')
+    expect((await rejection(() => state.blobApi.put({key: 'a', bytes: bytesOf(1)}))).code).toBe('permission_denied')
+    expect((await rejection(() => state.blobApi.usage())).code).toBe('permission_denied')
+    expect(() => state.blobApi.onChanged(() => undefined)).toThrow(PluginError)
+    state.permissions.add('storage.blob')
+    await expect(state.blobApi.put({key: 'a', bytes: bytesOf(1)})).resolves.toMatchObject({sizeBytes: 1})
+  })
+
+  it('releases handles and subscriptions but keeps objects', async () => {
+    const blob = createMockBlobApi()
+    await blob.put({key: 'a', bytes: bytesOf(1)})
+    const lease = await blob.openRead({key: 'a'})
+    const upload = await blob.createUpload({key: 'b'})
+    const changed = vi.fn()
+    blob.onChanged(changed)
+    blob.releaseTransient()
+    expect(await blob.stat({key: 'a'})).toMatchObject({sizeBytes: 1})
+    expect((await rejection(() => blob.read({readId: lease?.id ?? '', offset: 0}))).code).toBe('not_found')
+    expect((await rejection(() => blob.write({uploadId: upload.id, offset: 0, bytes: bytesOf(1)}))).code).toBe(
+      'not_found'
+    )
+    await blob.put({key: 'b', bytes: bytesOf(1)})
+    expect(changed).not.toHaveBeenCalled()
+  })
+
+  it('drops leases and uploads on deactivate but keeps objects', async () => {
+    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'storage.blob'}]})
+    await kit.activate(async sdk => {
+      await sdk.blob.put({key: 'a', bytes: bytesOf(1)})
+    })
+    const lease = await kit.sdk.blob.openRead({key: 'a'})
+    const upload = await kit.sdk.blob.createUpload({key: 'b'})
+    await kit.deactivate()
+    expect(await kit.sdk.blob.stat({key: 'a'})).toMatchObject({sizeBytes: 1})
+    expect((await rejection(() => kit.sdk.blob.read({readId: lease?.id ?? '', offset: 0}))).code).toBe('not_found')
+    expect((await rejection(() => kit.sdk.blob.write({uploadId: upload.id, offset: 0, bytes: bytesOf(1)}))).code).toBe(
+      'not_found'
+    )
+  })
+
+  it('revoking storage.blob releases handles and denies later calls', async () => {
+    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'storage.blob'}]})
+    await kit.activate(async sdk => {
+      await sdk.blob.put({key: 'a', bytes: bytesOf(1)})
+    })
+    kit.revoke('storage.blob')
+    expect((await rejection(() => kit.sdk.blob.get({key: 'a'}))).code).toBe('permission_denied')
+    kit.grant('storage.blob')
+    expect(await kit.sdk.blob.get({key: 'a'})).toEqual(bytesOf(1))
   })
 
   it('hands cleanups to the testkit disposer list', async () => {
