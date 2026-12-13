@@ -35,6 +35,7 @@
     "check:proto-drift": "node scripts/check-proto-drift.ts",
     "release:readme": "node scripts/release/readme.ts sync",
     "check:readme": "node scripts/release/readme.ts check",
+    "check:changelog": "node scripts/release/changelog.ts check-all",
     "e2e": "vitest run --project e2e",
     "cpd": "jscpd .",
     "lint": "node scripts/dev/eslint-warning-budget.ts",

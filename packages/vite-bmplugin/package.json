@@ -1,6 +1,6 @@
 {
   "name": "@bilimusic/vite-bmplugin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Vite adapter for BiliMusic executable plugins",
   "license": "MIT",
   "type": "module",
@@ -10,7 +10,8 @@
   },
   "files": [
     "dist",
-    "client.d.ts"
+    "client.d.ts",
+    "CHANGELOG.md"
   ],
   "bin": {
     "vite-bmplugin": "./dist/cli.js"

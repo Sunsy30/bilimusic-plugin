@@ -22,6 +22,7 @@ const push: Check[] = [
   run('host-sdk', 'check:host-snapshot'),
   run('proto-drift', 'check:proto-drift'),
   run('readme', 'check:readme'),
+  run('changelog', 'check:changelog'),
   run('test', 'test'),
   run('package', 'check:package')
 ]

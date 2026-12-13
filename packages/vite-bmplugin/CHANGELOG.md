@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to `@bilimusic/vite-bmplugin` are documented here. The format
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and entries are
+written for plugin authors rather than for the monorepo.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- `defineStandardView()` declares a standard view from a single
+  `src/views/<id>/ui.tsx` (or flat `src/views/<id>.tsx`) module. The build extracts
+  its metadata statically with oxc-parser and compiles only the declarations the UI
+  references; source modules are never executed.
+- `defineWebView()` marks an existing WebView entry without repeating
+  `renderer: 'webview'`.
+- `view.config.ts` can override individual fields of a discovered view; `components`
+  is the union of both declarations, and components may be host component objects
+  from `@bilimusic/plugin-ui/preact` or canonical names.
+- `./view` types are structural, so WebView-only plugins no longer need `preact`
+  installed. Standard view projects need `preact` and `@bilimusic/plugin-ui`.
+
+### Changed
+
+- **Breaking:** `defineView()` now defaults to `renderer: 'standard'`. Existing
+  WebView configs must use `defineWebView()` or set `renderer: 'webview'`
+  explicitly.
+- Standard view UI entries follow the source layout: `src/views/settings/ui.tsx`
+  builds to `code/settings/ui.js`, and a flat `src/views/home.tsx` builds to
+  `code/home/ui.js`.
+- The nested page build requires a discovered page for every standard manifest
+  view instead of guessing a `src/ui` path from `uiEntry`.
+
+### Fixed
+
+- Report the expected `src/views` layout when a standard view has no discovered
+  module, instead of failing on an unrelated missing file.

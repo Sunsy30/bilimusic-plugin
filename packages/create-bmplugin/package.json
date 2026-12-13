@@ -1,6 +1,6 @@
 {
   "name": "create-bmplugin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Scaffold a BiliMusic plugin project",
   "license": "MIT",
   "type": "module",
@@ -8,7 +8,8 @@
     "node": ">=22.18"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "bin": {
     "create-bmplugin": "./dist/cli.js"
