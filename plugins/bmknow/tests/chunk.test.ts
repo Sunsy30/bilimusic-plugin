@@ -87,6 +87,13 @@ describe('chunkDocument', () => {
     expect(second?.lineStart).toBe(3)
   })
 
+  it('prefers a CRLF paragraph break', () => {
+    const text = `${'a'.repeat(60)}\r\n\r\n${'b'.repeat(60)}`
+    const [first, second] = chunkDocument(text, {maxChars: 100})
+    expect(first?.text).toBe(`${'a'.repeat(60)}\r\n\r\n`)
+    expect(second?.text).toBe('b'.repeat(60))
+  })
+
   it('falls back to a line break', () => {
     const text = `${'a'.repeat(60)}\n${'b'.repeat(60)}`
     const [first, second] = chunkDocument(text, {maxChars: 100})
@@ -187,6 +194,14 @@ describe('chunkDocument', () => {
     const nestedChunks = chunkDocument(nested, {maxChars: 1})
     expect(nestedChunks.find(chunk => chunk.lineStart === 3)?.headingPath).toBeUndefined()
     expect(nestedChunks.find(chunk => chunk.lineStart === 6)?.headingPath).toEqual(['Real'])
+  })
+
+  it('does not close a fence with trailing info', () => {
+    const text = '```\n# fake\n``` x\n# still fake\n```\n# Real'
+    const chunks = chunkDocument(text, {maxChars: 1})
+    expect(chunks.find(chunk => chunk.lineStart === 2)?.headingPath).toBeUndefined()
+    expect(chunks.find(chunk => chunk.lineStart === 4)?.headingPath).toBeUndefined()
+    expect(chunks.find(chunk => chunk.lineStart === 6)?.headingPath).toEqual(['Real'])
   })
 
   it('recognizes indented headings and skips a leading BOM', () => {
