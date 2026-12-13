@@ -10,6 +10,8 @@ export const POINTER_KEY = 'index/current'
 export const INDEX_PREFIX = 'bmknow/index/'
 /** Default age after which a complete orphan may be reclaimed without a pointer. */
 export const DEFAULT_GRACE_MS = 60 * 60 * 1000
+/** Bounded committed history carried by the pointer for rollback retention. */
+export const MAX_HISTORY = 16
 
 const MANIFEST_NAME = 'manifest.bin'
 const ENGINE_NAME = 'engine.bin'
@@ -33,6 +35,8 @@ export interface GenerationPointer {
   engineBytes: number
   /** Commit time as Unix milliseconds; also the barrier for cleanup. */
   createdAt: number
+  /** Committed predecessors, newest first; only these may roll back. */
+  previous: string[]
 }
 
 /** One generation read through the current pointer. */
@@ -150,6 +154,26 @@ function expectEnvelopeBytes(value: unknown, field: string): number {
   return value as number
 }
 
+function expectHistory(value: unknown, current: string): string[] {
+  if (!Array.isArray(value) || value.length > MAX_HISTORY) {
+    throw bmknowError('parse_error', 'generation pointer: bad history')
+  }
+  const seen = new Set<string>()
+  return value.map(item => {
+    if (typeof item !== 'string') throw bmknowError('parse_error', 'generation pointer: bad history entry')
+    try {
+      generationKeys(item)
+    } catch {
+      throw bmknowError('parse_error', 'generation pointer: bad history entry')
+    }
+    if (seen.has(item) || item === current) {
+      throw bmknowError('parse_error', 'generation pointer: duplicate history entry')
+    }
+    seen.add(item)
+    return item
+  })
+}
+
 function expectPointer(value: unknown): GenerationPointer {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw bmknowError('parse_error', 'generation pointer: expected an object')
@@ -180,7 +204,8 @@ function expectPointer(value: unknown): GenerationPointer {
     engineKey: keys.engineKey,
     manifestBytes: expectEnvelopeBytes(record.manifestBytes, 'manifestBytes'),
     engineBytes: expectEnvelopeBytes(record.engineBytes, 'engineBytes'),
-    createdAt: createdAt as number
+    createdAt: createdAt as number,
+    previous: record.previous === undefined ? [] : expectHistory(record.previous, generation)
   }
 }
 
@@ -236,27 +261,24 @@ async function listGroups(blob: GenerationStoreOptions['blob']): Promise<Map<str
 }
 
 /**
- * Picks the old generations kept for rollback. Only complete generations
- * committed before the current pointer are candidates: a group newer than the
- * pointer is a build in flight, and a group missing an envelope was never
- * committed. Both are left for a later cleanup instead of displacing the real
- * rollback generation.
+ * Picks the old generations kept for rollback. Candidates come from the
+ * pointer history, so a complete build that lost a CAS race never displaces a
+ * committed predecessor; a history entry whose objects are gone is skipped.
  */
 function keptGenerations(
   groups: Map<string, GenerationGroup>,
   current: GenerationPointer | undefined,
-  keepOld: number,
-  barrier: number
+  keepOld: number
 ): Set<string> {
   const keep = new Set<string>(current === undefined ? [] : [current.generation])
-  const candidates = [...groups.entries()]
-    .filter(([generation, group]) => {
-      if (generation === current?.generation) return false
-      if (!group.hasManifest || !group.hasEngine) return false
-      return group.latest < barrier
-    })
-    .sort((left, right) => right[1].latest - left[1].latest || left[0].localeCompare(right[0]))
-  for (const [generation] of candidates.slice(0, keepOld)) keep.add(generation)
+  let preserved = 0
+  for (const generation of current?.previous ?? []) {
+    if (preserved >= keepOld) break
+    const group = groups.get(generation)
+    if (group === undefined || !group.hasManifest || !group.hasEngine) continue
+    keep.add(generation)
+    preserved += 1
+  }
   return keep
 }
 
@@ -280,9 +302,11 @@ export function createGenerationStore(options: GenerationStoreOptions): Generati
   }
 
   const readPair = async (pointer: GenerationPointer): Promise<LoadedGeneration | null> => {
+    // Read one byte past the declared size so an oversized object fails the
+    // size check instead of the host's per-call cap.
     const [manifest, engine] = await Promise.all([
-      blob.get({key: pointer.manifestKey}),
-      blob.get({key: pointer.engineKey})
+      blob.get({key: pointer.manifestKey, length: pointer.manifestBytes + 1}),
+      blob.get({key: pointer.engineKey, length: pointer.engineBytes + 1})
     ])
     if (manifest === null || engine === null) return null
     if (manifest.byteLength !== pointer.manifestBytes || engine.byteLength !== pointer.engineBytes) {
@@ -303,9 +327,10 @@ export function createGenerationStore(options: GenerationStoreOptions): Generati
     try {
       await blobApi.delete({key, expected})
     } catch (error) {
-      // The object was rewritten after it was listed: it belongs to a newer
-      // build now, so leave it for the next cleanup pass.
-      if (sdkCodeOf(error) === 'blob_revision_conflict') return
+      // The object was rewritten or removed after it was listed: it belongs
+      // to a newer build or another cleanup pass, so leave it.
+      const code = sdkCodeOf(error)
+      if (code === 'blob_revision_conflict' || code === 'not_found') return
       throw error
     }
   }
@@ -335,8 +360,11 @@ export function createGenerationStore(options: GenerationStoreOptions): Generati
       const keys = generationKeys(input.generation)
       const manifest = expectBytes(input.manifest, 'manifest')
       const engine = expectBytes(input.engine, 'engine')
+      const observed = await readPointer()
       const expectedRevision =
-        input.expectedRevision !== undefined ? input.expectedRevision : ((await readPointer())?.revision ?? null)
+        input.expectedRevision !== undefined ? input.expectedRevision : (observed?.revision ?? null)
+      const previous =
+        observed === null ? [] : [observed.pointer.generation, ...observed.pointer.previous].slice(0, MAX_HISTORY)
       // Create-only writes: reusing an id must not mix two builds.
       try {
         await blob.put({key: keys.engineKey, bytes: engine, expected: null})
@@ -355,7 +383,8 @@ export function createGenerationStore(options: GenerationStoreOptions): Generati
         engineKey: keys.engineKey,
         manifestBytes: manifest.byteLength,
         engineBytes: engine.byteLength,
-        createdAt: now()
+        createdAt: now(),
+        previous
       }
       try {
         await storage.commit({
@@ -389,11 +418,13 @@ export function createGenerationStore(options: GenerationStoreOptions): Generati
         // leave nothing loadable; report the damage instead.
         throw bmknowError('parse_error', 'cleanup: current generation is not intact')
       }
-      const barrier = current === null ? now() - graceMs : current.pointer.createdAt
-      const keep = keptGenerations(groups, current?.pointer, keepOld, barrier)
+      // Groups newer than the pointer may be a build in flight; the grace
+      // window bounds how long such an abandoned build can hold quota.
+      const cutoff = Math.max(current?.pointer.createdAt ?? 0, now() - graceMs)
+      const keep = keptGenerations(groups, current?.pointer, keepOld)
       for (const [generation, group] of groups) {
         if (keep.has(generation)) continue
-        if (group.latest >= barrier) continue
+        if (group.latest >= cutoff) continue
         for (const [key, entry] of group.entries) await deleteStale(blob, key, entry.revision)
       }
     }

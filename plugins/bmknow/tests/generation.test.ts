@@ -5,6 +5,7 @@ import type {FtsError, FtsErrorCode} from '@sunsy30-repo/bmfts'
 import {MAX_INDEX_BYTES} from '../src/contracts/types.ts'
 import {
   createGenerationStore,
+  DEFAULT_GRACE_MS,
   generationKeys,
   INDEX_PREFIX,
   POINTER_KEY,
@@ -27,12 +28,16 @@ function setup(): {
   blob: ReturnType<typeof createMockBlobApi>
   storage: ReturnType<typeof createMockStorage>
   store: GenerationStore
+  advance: (ms: number) => void
 } {
   let clock = 1000
   const now = (): number => (clock += 1)
+  const advance = (ms: number): void => {
+    clock += ms
+  }
   const blob = createMockBlobApi({now})
   const storage = createMockStorage()
-  return {blob, storage, store: createGenerationStore({blob, storage, now})}
+  return {blob, storage, store: createGenerationStore({blob, storage, now}), advance}
 }
 
 function pointerValue(items: StorageItem[]): unknown {
@@ -316,5 +321,141 @@ describe('createGenerationStore', () => {
     const {store} = setup()
     expect(await codeOf(() => store.cleanup({keepOld: -1}))).toBe('invalid_config')
     expect(await codeOf(() => store.cleanup({graceMs: -1}))).toBe('invalid_config')
+  })
+
+  it('reclaims an abandoned newer build once the grace window passes', async () => {
+    const {blob, store, advance} = setup()
+    const current = await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})
+    await putGeneration(blob, 'g2')
+    await store.cleanup({keepOld: 0})
+    expect(await blob.stat({key: generationKeys('g2').manifestKey})).not.toBeNull()
+    advance(DEFAULT_GRACE_MS + 1)
+    await store.cleanup({keepOld: 0})
+    expect(await blob.stat({key: generationKeys('g2').manifestKey})).toBeNull()
+    expect(await blob.stat({key: current.manifestKey})).not.toBeNull()
+  })
+
+  it('reclaims the envelopes of a build that lost the pointer race', async () => {
+    const {blob, store, advance} = setup()
+    await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})
+    const startedAt = await store.currentRevision()
+    await store.commit({generation: 'g2', manifest: MANIFEST, engine: ENGINE})
+    await expect(
+      store.commit({
+        generation: 'g3',
+        manifest: Uint8Array.from([6]),
+        engine: Uint8Array.from([7]),
+        expectedRevision: startedAt
+      })
+    ).rejects.toMatchObject({code: 'duplicate_id'})
+    advance(DEFAULT_GRACE_MS + 1)
+    await store.cleanup({keepOld: 0})
+    expect(await blob.stat({key: generationKeys('g3').manifestKey})).toBeNull()
+    expect(await blob.stat({key: generationKeys('g3').engineKey})).toBeNull()
+    expect((await store.loadCurrent())?.pointer.generation).toBe('g2')
+  })
+
+  it('does not let an uncommitted complete build displace the rollback generation', async () => {
+    const {blob, store} = setup()
+    const first = await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})
+    await putGeneration(blob, 'g2')
+    const current = await store.commit({generation: 'g3', manifest: MANIFEST, engine: ENGINE})
+    await store.cleanup()
+    expect(await blob.stat({key: first.manifestKey})).not.toBeNull()
+    expect(await blob.stat({key: generationKeys('g2').manifestKey})).toBeNull()
+    expect(await blob.stat({key: current.manifestKey})).not.toBeNull()
+  })
+
+  it('reclaims an incomplete generation older than the pointer', async () => {
+    const {blob, store} = setup()
+    const first = await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})
+    await blob.put({key: generationKeys('g2').engineKey, bytes: ENGINE})
+    await store.commit({generation: 'g3', manifest: MANIFEST, engine: ENGINE})
+    await store.cleanup()
+    expect(await blob.stat({key: generationKeys('g2').engineKey})).toBeNull()
+    expect(await blob.stat({key: first.manifestKey})).not.toBeNull()
+  })
+
+  it('reports an oversized stored envelope as parse_error', async () => {
+    const {blob, store} = setup()
+    const pointer = await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})
+    const upload = await blob.createUpload({key: pointer.manifestKey})
+    await blob.write({uploadId: upload.id, offset: 0, bytes: new Uint8Array(1_000_000)})
+    await blob.write({uploadId: upload.id, offset: 1_000_000, bytes: Uint8Array.from([1])})
+    await blob.finish({uploadId: upload.id})
+    expect(await codeOf(() => store.loadCurrent())).toBe('parse_error')
+  })
+
+  it('skips a key rewritten between listing and deletion', async () => {
+    const {blob, storage, store} = setup()
+    const stale = await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})
+    await store.commit({generation: 'g2', manifest: MANIFEST, engine: ENGINE})
+    const racing = {
+      ...blob,
+      delete: async (input: Parameters<typeof blob.delete>[0]) => {
+        if (input.key === stale.manifestKey) {
+          throw Object.assign(new Error('rewritten'), {code: 'blob_revision_conflict'})
+        }
+        return blob.delete(input)
+      }
+    }
+    const cleanupStore = createGenerationStore({blob: racing, storage})
+    await expect(cleanupStore.cleanup({keepOld: 0})).resolves.toBeUndefined()
+    expect(await blob.stat({key: stale.engineKey})).toBeNull()
+  })
+
+  it('reports repeated pointer churn as timeout', async () => {
+    const {blob, storage, store} = setup()
+    await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})
+    const fresh = createGenerationStore({blob, storage})
+    let swaps = 0
+    const racing = {
+      ...blob,
+      get: async (input: Parameters<typeof blob.get>[0]) => {
+        if (input.key.endsWith('manifest.bin') && swaps < 2) {
+          swaps += 1
+          const generation = `g${swaps + 1}`
+          await fresh.commit({
+            generation,
+            manifest: Uint8Array.from([swaps]),
+            engine: Uint8Array.from([swaps])
+          })
+          const previous = generationKeys(`g${swaps}`)
+          await blob.delete({key: previous.manifestKey})
+          await blob.delete({key: previous.engineKey})
+          return null
+        }
+        return blob.get(input)
+      }
+    }
+    const reader = createGenerationStore({blob: racing, storage})
+    expect(await codeOf(() => reader.loadCurrent())).toBe('timeout')
+  })
+
+  it('maps object-count limits to storage_quota', async () => {
+    let clock = 1000
+    const blob = createMockBlobApi({now: () => (clock += 1), maxObjects: 2})
+    const store = createGenerationStore({blob, storage: createMockStorage(), now: () => (clock += 1)})
+    await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})
+    expect(await codeOf(() => store.commit({generation: 'g2', manifest: MANIFEST, engine: ENGINE}))).toBe(
+      'storage_quota'
+    )
+  })
+
+  it('rejects an empty engine envelope', async () => {
+    const {store} = setup()
+    expect(await codeOf(() => store.commit({generation: 'g1', manifest: MANIFEST, engine: new Uint8Array(0)}))).toBe(
+      'invalid_config'
+    )
+  })
+
+  it('rejects invalid pointer history', async () => {
+    const {storage, store} = setup()
+    const pointer = await store.commit({generation: 'g1', manifest: MANIFEST, engine: ENGINE})
+    const base = pointer as unknown as Record<string, unknown>
+    for (const previous of [['g1'], ['../g1'], ['g2', 'g2'], Array.from({length: 17}, (_, index) => `g${index}`)]) {
+      await storage.commit({set: {[POINTER_KEY]: {...base, previous}}})
+      expect(await codeOf(() => store.loadCurrent())).toBe('parse_error')
+    }
   })
 })
