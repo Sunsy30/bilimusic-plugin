@@ -53,9 +53,8 @@ minimumReleaseAgeExclude:
   - '@oxfmt/binding-linux-x64-gnu@0.82.0'
   - '@oxfmt/binding-win32-arm64-msvc@0.82.0'
   - '@bilimusic/plugin-ui@1.0.0 || 1.1.0'
-  - '@bilimusic/plugin-sdk@1.2.0'
-  - '@bilimusic/plugin-tools@1.2.0'
-  - '@bilimusic/plugin-ui@1.0.0'
+  - '@bilimusic/plugin-sdk@1.2.0 || 1.5.0'
+  - '@bilimusic/plugin-tools@1.2.0 || 1.3.0'
 supportedArchitectures:
   os:
     - current

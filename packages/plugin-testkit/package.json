@@ -22,7 +22,7 @@
     "build": "node ../../node_modules/tsgo/bin/tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@bilimusic/plugin-sdk": "1.2.0"
+    "@bilimusic/plugin-sdk": "1.5.0"
   },
   "repository": {
     "type": "git",
