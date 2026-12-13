@@ -9,7 +9,8 @@
     "skipLibCheck": true,
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
-    "types": ["vite/client", "svelte"]
+    "types": ["vite/client"]
   },
-  "include": ["src", "tests", "vite.config.ts", "vitest.config.ts", "e2e.config.ts", "bmplugin.config.ts"]
+  "include": ["src", "tests", "vite.config.ts", "vitest.config.ts", "e2e.config.ts", "bmplugin.config.ts"],
+  "exclude": ["src/views"]
 }

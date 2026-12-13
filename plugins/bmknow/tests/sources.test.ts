@@ -1,4 +1,4 @@
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {SourceConfigError, validateChunkConfig, validateSourceConfig, validateSourceList} from '../src/sources/model.ts'
 
 const SOURCE = {
@@ -72,6 +72,41 @@ describe('validateSourceConfig', () => {
     expect(fieldOf(() => validateSourceConfig({...SOURCE, kind: 'http', location: 'not a url'}))).toBe(
       'source.location'
     )
+  })
+
+  it('accepts hosts, ports and IP literals without a URL global', () => {
+    vi.stubGlobal('URL', undefined)
+    try {
+      for (const location of [
+        'https://example.com/knowledge.md',
+        'https://example.com:8443/knowledge.md',
+        'https://example.com:/knowledge.md',
+        'HTTPS://example.com/knowledge.md',
+        'https://例え.jp/knowledge.md',
+        'https://my_host.example.com/knowledge.md',
+        'https://[2001:db8::1]/knowledge.md',
+        'https://[::1]:8443/knowledge.md',
+        'https://[::ffff:192.168.1.1]/knowledge.md'
+      ]) {
+        expect(validateSourceConfig({...SOURCE, kind: 'http', location})).toMatchObject({location})
+      }
+      for (const location of [
+        'https://',
+        'https://example.com:abc',
+        'https://example.com:65536/knowledge.md',
+        'https://example.com:99999/knowledge.md',
+        'https://exa mple.com',
+        'https://[2001:db8::1',
+        'https://[abc]/knowledge.md',
+        'https://[feed]/knowledge.md',
+        'https://[1:2:3]/knowledge.md',
+        'https://:443/knowledge.md'
+      ]) {
+        expect(fieldOf(() => validateSourceConfig({...SOURCE, kind: 'http', location}))).toBe('source.location')
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('rejects non-object input', () => {
