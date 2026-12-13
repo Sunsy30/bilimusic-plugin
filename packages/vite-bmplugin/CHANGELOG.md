@@ -16,6 +16,8 @@ written for plugin authors rather than for the monorepo.
 
 ### Changed
 
+- Plugin sources are resolved and type-checked against `@bilimusic/plugin-sdk`
+  1.5.0 and `@bilimusic/plugin-tools` 1.3.0.
 - Standard view `components` are validated against the host component list when the
   manifest is built, and the generated types name the standard view entry
   (`StandardViewContribution`) and the host component union (`HostComponentName`)

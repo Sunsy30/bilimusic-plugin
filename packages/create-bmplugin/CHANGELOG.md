@@ -5,6 +5,13 @@ All notable changes to `create-bmplugin` are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Generated projects pin `@bilimusic/plugin-sdk` 1.5.0 and `@bilimusic/plugin-tools`
+  1.3.0. The newer SDK adds plugin-private blob storage (`sdk.blob`) and the
+  `storage.blob` / `mcp.serve` permissions, so templates type-check against the
+  APIs published with BiliMusic 0.6.0.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

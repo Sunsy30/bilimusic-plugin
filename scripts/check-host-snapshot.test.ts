@@ -95,9 +95,9 @@ describe('host SDK snapshot', () => {
 
   it('fails when a notYetInSdk symbol appears in the package files', () => {
     const changed = copy(installed)
-    changed.packageText += '\nexport const blobWrite = () => {}'
+    changed.packageText += '\nexport const registertool = () => {}'
     const problems = report(validateSnapshot(snapshot(), changed, TOOLCHAIN_PINS))
-    expect(problems).toContain('blob write/read/quota')
+    expect(problems).toContain('mcp.registerTool')
     expect(problems).toContain('delete this entry and raise the snapshot version')
   })
 

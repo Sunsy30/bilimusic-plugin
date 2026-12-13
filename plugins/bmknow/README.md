@@ -1,6 +1,6 @@
 # bmknow
 
-BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、标准页设置界面、来源与分块配置的校验模型，以及以纯函数实现的工具面。索引、blob 持久化和 MCP 注册等 SDK 发布后再接线。
+BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、标准页设置界面、来源与分块配置的校验模型，以及以纯函数实现的工具面。索引与 MCP 注册等宿主 SDK 发布后再接线；blob 持久化随 SDK 1.5.0 可用，接线在后续 PR。
 
 ## 范围
 
@@ -10,7 +10,7 @@ BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、标�
 - `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝；不依赖 `URL`，可在 QuickJS 与浏览器两种环境运行。
 - `src/tools/sources.ts`：D-31 形状的工具描述符，以及不依赖 SDK 的 `listSources` / `describeSource` 纯函数。
 - `src/contracts/`：`bmknow/1` manifest 的类型、MessagePack 编解码、引擎 descriptor 校验与共享信封读写；不依赖 SDK 或 Blob。
-- 不调用 `sdk.mcp.registerTool`（SDK 1.2.0 尚无此 API）；contracts 只依赖 `bmfts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。
+- 不调用 `sdk.mcp.registerTool`（SDK 1.5.0 尚无此 API）；contracts 只依赖 `bmfts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。
 
 ## 校验规则
 

@@ -3,12 +3,12 @@
   "packages": {
     "sdk": {
       "name": "@bilimusic/plugin-sdk",
-      "version": "1.2.0",
+      "version": "1.5.0",
       "source": "packages/create-bmplugin/src/pins.ts TOOLCHAIN_PINS.sdk; resolved from packages/vite-bmplugin"
     },
     "tools": {
       "name": "@bilimusic/plugin-tools",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "source": "packages/create-bmplugin/src/pins.ts TOOLCHAIN_PINS.tools; resolved from packages/vite-bmplugin"
     }
   },
@@ -16,148 +16,152 @@
     {
       "subpath": ".",
       "types": "./sdk.d.mts",
-      "source": "@bilimusic/plugin-sdk@1.2.0 package.json exports['.'].types"
+      "source": "@bilimusic/plugin-sdk@1.5.0 package.json exports['.'].types"
     },
     {
       "subpath": "./view",
       "types": "./view.d.mts",
-      "source": "@bilimusic/plugin-sdk@1.2.0 package.json exports['./view'].types"
+      "source": "@bilimusic/plugin-sdk@1.5.0 package.json exports['./view'].types"
     },
     {
       "subpath": "./contract",
       "types": "./contract.d.mts",
-      "source": "@bilimusic/plugin-sdk@1.2.0 package.json exports['./contract'].types"
+      "source": "@bilimusic/plugin-sdk@1.5.0 package.json exports['./contract'].types"
     },
     {
       "subpath": "./theme",
       "types": "./theme.d.mts",
-      "source": "@bilimusic/plugin-sdk@1.2.0 package.json exports['./theme'].types"
+      "source": "@bilimusic/plugin-sdk@1.5.0 package.json exports['./theme'].types"
     },
     {
       "subpath": "./permissions",
       "types": "./permissions.d.mts",
-      "source": "@bilimusic/plugin-sdk@1.2.0 package.json exports['./permissions'].types"
+      "source": "@bilimusic/plugin-sdk@1.5.0 package.json exports['./permissions'].types"
     },
     {
       "subpath": "./limits",
       "types": "./limits.d.mts",
-      "source": "@bilimusic/plugin-sdk@1.2.0 package.json exports['./limits'].types"
+      "source": "@bilimusic/plugin-sdk@1.5.0 package.json exports['./limits'].types"
     }
   ],
   "sdkNamespaces": [
     {
       "name": "accounts",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "audio",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
+    },
+    {
+      "name": "blob",
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "catalog",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "chapters",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "clipboard",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "commands",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "diagnostics",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "downloads",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "extensions",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "files",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "host",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "http",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "library",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "lyrics",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "metadata",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "notifications",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "player",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "settings",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "statistics",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "storage",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "tasks",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "views",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     },
     {
       "name": "workspace",
-      "source": "@bilimusic/plugin-sdk@1.2.0 dist/sdk.d.mts interface Sdk"
+      "source": "@bilimusic/plugin-sdk@1.5.0 dist/sdk.d.mts interface Sdk"
     }
   ],
   "contract": {
     "HOST_API_VERSION": {
       "value": 2,
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs HOST_API_VERSION"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs HOST_API_VERSION"
     },
     "FILE_CHUNK_BYTES": {
       "value": 524288,
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs FILE_CHUNK_BYTES"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs FILE_CHUNK_BYTES"
     },
     "PACKAGE_FORMAT": {
       "value": "bmplugin/1",
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs PACKAGE_FORMAT"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs PACKAGE_FORMAT"
     },
     "DESKTOP_PLATFORMS": {
       "value": ["macos", "windows", "linux"],
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs DESKTOP_PLATFORMS"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs DESKTOP_PLATFORMS"
     },
     "PLUGIN_PLATFORMS": {
       "value": ["macos", "windows", "linux", "ios", "android", "car", "harmony"],
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs PLUGIN_PLATFORMS"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs PLUGIN_PLATFORMS"
     },
     "PLUGIN_VIEW_TARGETS": {
       "value": {
@@ -169,7 +173,7 @@
         "car": "chrome66",
         "harmony": "chrome114"
       },
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs PLUGIN_VIEW_TARGETS"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs PLUGIN_VIEW_TARGETS"
     },
     "HOST_CONTRACTS": {
       "value": [
@@ -179,7 +183,7 @@
         "bilimusic.content.browse",
         "bilimusic.content.resolve"
       ],
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs HOST_CONTRACTS (keys)"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs HOST_CONTRACTS (keys)"
     },
     "ERROR_CODES": {
       "value": [
@@ -199,10 +203,15 @@
         "rate_limited",
         "busy",
         "limit_exceeded",
+        "storage_full",
+        "storage_too_large",
+        "blob_revision_conflict",
+        "storage_migrating",
+        "storage_insufficient_space",
         "timeout",
         "internal"
       ],
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs ERROR_CODES"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs ERROR_CODES"
     },
     "EVENTS": {
       "value": [
@@ -210,6 +219,7 @@
         "workspace.appearanceChanged",
         "workspace.visibilityChanged",
         "settings.changed",
+        "storage.changed",
         "views.opened",
         "views.closed",
         "views.slotVisibilityChanged",
@@ -225,7 +235,7 @@
         "tasks.changed",
         "extensions.providersChanged"
       ],
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs EVENTS (keys)"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs EVENTS (keys)"
     },
     "METHODS": {
       "value": [
@@ -291,6 +301,18 @@
         "storage.get",
         "storage.scan",
         "storage.commit",
+        "blob.put",
+        "blob.createUpload",
+        "blob.write",
+        "blob.finish",
+        "blob.get",
+        "blob.openRead",
+        "blob.read",
+        "blob.closeRead",
+        "blob.stat",
+        "blob.list",
+        "blob.delete",
+        "blob.usage",
         "tasks.schedule",
         "tasks.list",
         "tasks.cancel",
@@ -298,7 +320,7 @@
         "extensions.list",
         "extensions.call"
       ],
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs METHODS (keys)"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs METHODS (keys)"
     },
     "PERMISSIONS": {
       "value": [
@@ -331,13 +353,14 @@
         "player.queue.write",
         "player.read",
         "statistics.read",
+        "storage.blob",
         "tasks.background",
         "views.contribute",
         "views.open",
         "workspace.external",
         "workspace.notify"
       ],
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs PERMISSIONS"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs PERMISSIONS"
     },
     "MUSIC_LIMITS": {
       "value": {
@@ -346,7 +369,7 @@
         "reorder": 10000,
         "downloads": 200
       },
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs MUSIC_LIMITS"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs MUSIC_LIMITS"
     },
     "PARAMETER_LEVEL_PERMISSIONS": {
       "value": {
@@ -459,7 +482,7 @@
           }
         ]
       },
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs PARAMETER_LEVEL_PERMISSIONS"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs PARAMETER_LEVEL_PERMISSIONS"
     },
     "PROTOCOL_LIMITS": {
       "value": {
@@ -470,11 +493,11 @@
         "depth": 32,
         "icons": 64
       },
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs PROTOCOL_LIMITS"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs PROTOCOL_LIMITS"
     },
     "PROTOCOL_MIN_APP": {
       "value": "0.6.0",
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs PROTOCOL_MIN_APP"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs PROTOCOL_MIN_APP"
     },
     "PROTOCOL_VERSIONS": {
       "value": {
@@ -483,7 +506,7 @@
         "standard-ui": 1,
         "player.queue-entries": 1
       },
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs PROTOCOL_VERSIONS"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs PROTOCOL_VERSIONS"
     },
     "STANDARD_COMPONENTS": {
       "value": {
@@ -543,14 +566,14 @@
           "children": false
         }
       },
-      "source": "@bilimusic/plugin-sdk@1.2.0 contract.mjs STANDARD_COMPONENTS"
+      "source": "@bilimusic/plugin-sdk@1.5.0 contract.mjs STANDARD_COMPONENTS"
     }
   },
   "notYetInSdk": [
     {
       "id": "MCP-03",
       "api": "mcp.registerTool",
-      "reason": "Not in @bilimusic/plugin-sdk@1.2.0: no mcp namespace and no registerTool export.",
+      "reason": "Not in @bilimusic/plugin-sdk@1.5.0: no mcp namespace and no registerTool export.",
       "probes": [
         {
           "kind": "sdkNamespace",
@@ -559,17 +582,6 @@
         {
           "kind": "packageText",
           "value": "registerTool"
-        }
-      ]
-    },
-    {
-      "id": "BLOB-02/03/06/08/09",
-      "api": "blob write/read/quota",
-      "reason": "Not in @bilimusic/plugin-sdk@1.2.0: storage is KV-only (StorageApi get/scan/commit) and no blob API exists.",
-      "probes": [
-        {
-          "kind": "packageText",
-          "value": "blob"
         }
       ]
     }
