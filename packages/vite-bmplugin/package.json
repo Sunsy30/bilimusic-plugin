@@ -54,7 +54,8 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "bench": "node bench/build.ts"
   },
   "dependencies": {
     "@bilimusic/plugin-sdk": "1.2.0",

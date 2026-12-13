@@ -24,6 +24,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node scripts/dev/ci-local.ts push
+      # Build-time ratio guard; one runner keeps the extra cost off the matrix.
+      - if: matrix.os == 'ubuntu-latest'
+        run: pnpm --filter @bilimusic/vite-bmplugin run bench -- --gate
   node22:
     # The apps support Node 22.18+ (`engines`), so test that exact floor.
     runs-on: ubuntu-latest
