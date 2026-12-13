@@ -1,3 +1,4 @@
+import {decode} from '@jridgewell/sourcemap-codec'
 import {describe, expect, it} from 'vitest'
 import {extractStandardView} from './extract.js'
 
@@ -35,6 +36,31 @@ export default defineStandardView({
     expect(extracted.runtime).toContain('export default __bmplugin_preactView(App)')
     expect(extracted.runtime).not.toContain('defineStandardView')
     expect(extracted.runtime).not.toContain('initial')
+  })
+
+  it('maps every kept runtime line back to the merged module', () => {
+    const source = `${header}
+const initial = {title: 'Settings'}
+
+function App() {
+  return <Text>{initial.title}</Text>
+}
+
+export default defineStandardView({title: initial.title, components: [Text], ui: App})
+`
+    const extracted = extractStandardView('src/views/settings/ui.tsx', source)
+    expect(extracted.runtimeMap.sources).toEqual(['src/views/settings/ui.tsx'])
+    expect(extracted.runtimeMap.sourcesContent).toEqual([source])
+    expect(extracted.runtimeMap.mappings).not.toBe('')
+    const decoded = decode(extracted.runtimeMap.mappings)
+    const lines = extracted.runtime.split('\n')
+    const sourceLines = source.split('\n')
+    const originalLine = sourceLines.findIndex(line => line.includes('function App'))
+    const runtimeLine = lines.findIndex(line => line.includes('function App'))
+    expect(originalLine).toBeGreaterThanOrEqual(0)
+    const segment = decoded[runtimeLine]?.[0]
+    expect(segment?.[2]).toBe(originalLine)
+    expect(segment?.[3]).toBe(0)
   })
 
   it('resolves component objects, aliases and destructuring', () => {

@@ -403,6 +403,12 @@ importers:
       '@bilimusic/plugin-tools':
         specifier: 1.2.0
         version: 1.2.0
+      '@jridgewell/gen-mapping':
+        specifier: ^0.3.13
+        version: 0.3.13
+      '@jridgewell/trace-mapping':
+        specifier: ^0.3.31
+        version: 0.3.31
       oxc-parser:
         specifier: 0.127.0
         version: 0.127.0
@@ -410,6 +416,9 @@ importers:
       '@bilimusic/plugin-ui':
         specifier: 1.1.0
         version: 1.1.0(preact@11.3.0)
+      '@jridgewell/sourcemap-codec':
+        specifier: ^1.6.0
+        version: 1.6.0
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4

@@ -1,4 +1,5 @@
 import {readdir, readFile, stat} from 'node:fs/promises'
+import type {EncodedSourceMap} from '@jridgewell/gen-mapping'
 import {basename, isAbsolute, join, relative, resolve, sep} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import type {ThemeDocument} from '@bilimusic/plugin-sdk/theme'
@@ -37,6 +38,8 @@ export interface StandardPage {
   source: string
   /** Runtime module produced by the static extractor. */
   runtime: string
+  /** Maps the runtime module back to its merged source module. */
+  runtimeMap: EncodedSourceMap
 }
 
 export interface DiscoveredTheme {
@@ -237,7 +240,7 @@ async function addStandardView(
 ): Promise<void> {
   const {file, label, config} = candidate
   const source = await readFile(file, 'utf8')
-  const {metadata, runtime} = extractStandardView(file, source)
+  const {metadata, runtime, runtimeMap} = extractStandardView(file, source, label)
   const id = config?.id ?? metadata.id ?? candidate.idFallback
   const title = config?.title ?? metadata.title ?? id
   const presentation = config?.presentation ?? metadata.presentation ?? 'page'
@@ -264,7 +267,7 @@ async function addStandardView(
   const fallback = config?.fallback ?? metadata.fallback
   if (fallback !== undefined) view.fallback = fallback
   views.push(view)
-  pages.push({id, uiEntry, source: file, runtime})
+  pages.push({id, uiEntry, source: file, runtime, runtimeMap})
 }
 
 async function addWebView(
@@ -294,6 +297,7 @@ async function addWebView(
 }
 
 async function addDirectoryStandardView(
+  projectDir: string,
   directory: string,
   relativeDirectory: string,
   config: ViewConfig | undefined,
@@ -314,7 +318,7 @@ async function addDirectoryStandardView(
   await addStandardView(
     {
       file: join(directory, uiFiles[0] as string),
-      label: displayLabel,
+      label: labelFor(projectDir, join(directory, uiFiles[0] as string)),
       idFallback: basename(directory),
       uiEntry: () => uiEntry,
       ...(config === undefined ? {} : {config})
@@ -384,7 +388,16 @@ async function scanViewDirectory(
   if (html) {
     await addWebView(directory, relativeDirectory, config, displayLabel, views)
   } else if (uiFiles.length > 0) {
-    await addDirectoryStandardView(directory, relativeDirectory, config, uiFiles, displayLabel, views, pages)
+    await addDirectoryStandardView(
+      projectDir,
+      directory,
+      relativeDirectory,
+      config,
+      uiFiles,
+      displayLabel,
+      views,
+      pages
+    )
   } else if (config !== undefined) {
     failMissingViewEntry(config, directory, displayLabel)
   }

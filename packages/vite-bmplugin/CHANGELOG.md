@@ -6,6 +6,14 @@ written for plugin authors rather than for the monorepo.
 
 ## [Unreleased]
 
+### Added
+
+- Source maps for the backend entry, WebView views and standard pages. Development
+  builds emit `.map` files next to each module so stack frames resolve to `src/`;
+  production builds omit them unless `sourcemap: true` is passed, in which case the
+  maps are packaged and counted in the upload size. `sources` are package-relative
+  and carry the original text in `sourcesContent`.
+
 ### Changed
 
 - Standard view `components` are validated against the host component list when the

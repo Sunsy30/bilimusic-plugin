@@ -110,6 +110,13 @@ describe('bilimusic config hook', () => {
     })
   })
 
+  it('honors explicit sourcemap options and the author build.sourcemap', () => {
+    expect(configHook(bilimusic({sourcemap: true}))({}, productionEnv).build).toMatchObject({sourcemap: true})
+    expect(configHook(bilimusic({sourcemap: false}))({}, developmentEnv).build).toMatchObject({sourcemap: false})
+    expect(configHook(bilimusic())({build: {sourcemap: true}}, developmentEnv).build).toMatchObject({sourcemap: true})
+    expect(configHook(bilimusic())({build: {sourcemap: false}}, productionEnv).build).toMatchObject({sourcemap: false})
+  })
+
   it('accepts an already-normalized output path', () => {
     expect(() =>
       configHook(bilimusic())({build: {outDir: 'dist/plugin/production/build/'}}, productionEnv)

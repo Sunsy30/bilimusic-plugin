@@ -1,6 +1,8 @@
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import type {EncodedSourceMap} from '@jridgewell/gen-mapping'
+import {decode, encode} from '@jridgewell/sourcemap-codec'
 import {LIMITS} from '@bilimusic/plugin-tools/core'
 import {afterEach, beforeEach, describe, expect, it} from 'vitest'
 import type {PluginManifest, ViewContribution} from './contract.js'
@@ -41,13 +43,26 @@ describe('standard page build', () => {
     await rm(root, {recursive: true, force: true})
   })
 
-  function pages(runtime: string) {
-    return [{id: standard.id, uiEntry: standard.uiEntry, source, runtime}]
+  const emptyMap: EncodedSourceMap = {
+    version: 3,
+    file: 'ui.tsx',
+    names: [],
+    sources: ['src/views/songs/ui.tsx'],
+    sourcesContent: [''],
+    mappings: ''
   }
 
-  async function buildPage(runtime: string, options: StandardBuildOptions = {}) {
+  function pages(runtime: string, runtimeMap: EncodedSourceMap = emptyMap) {
+    return [{id: standard.id, uiEntry: standard.uiEntry, source, runtime, runtimeMap}]
+  }
+
+  async function buildPage(
+    runtime: string,
+    options: StandardBuildOptions = {},
+    runtimeMap: EncodedSourceMap = emptyMap
+  ) {
     await writeFile(source, 'placeholder replaced by the extractor runtime')
-    return buildStandardPages(root, 'out', manifest, {...options, pages: pages(runtime)})
+    return buildStandardPages(root, 'out', manifest, {...options, pages: pages(runtime, runtimeMap)})
   }
 
   it('leaves standard pages out of the HTML plan and packages the compiled uiEntry', async () => {
@@ -70,6 +85,40 @@ describe('standard page build', () => {
     await buildStandardPages(root, 'out', manifest, {pages: pages('export default 1'), production: false})
     const code = await readFile(join(root, 'out', standard.uiEntry), 'utf8')
     expect(code).toContain('as default')
+  })
+
+  it('writes a map from the emitted page back to its source module', async () => {
+    const original = '// header\nconst page = 1\nexport default page\n'
+    const runtime = 'const page = 1\nexport default page\n'
+    const runtimeMap: EncodedSourceMap = {
+      version: 3,
+      file: 'ui.tsx',
+      names: [],
+      sources: ['src/views/songs/ui.tsx'],
+      sourcesContent: [original],
+      mappings: encode([[[0, 0, 1, 0]], [[0, 0, 2, 0]]])
+    }
+    await buildPage(runtime, {production: false, sourcemap: true}, runtimeMap)
+    const dest = join(root, 'out', standard.uiEntry)
+    const code = await readFile(dest, 'utf8')
+    expect(code.trimEnd()).toMatch(/\/\/# sourceMappingURL=songs\.js\.map$/u)
+    const map = JSON.parse(await readFile(`${dest}.map`, 'utf8')) as {
+      file: string
+      sources: string[]
+      sourcesContent: string[]
+      mappings: string
+    }
+    expect(map.file).toBe('code/pages/songs.js')
+    expect(map.sources).toEqual(['src/views/songs/ui.tsx'])
+    expect(map.sourcesContent).toEqual([original])
+    const segments = decode(map.mappings).flat()
+    expect(segments.some(segment => segment.length >= 4 && segment[2] === 1)).toBe(true)
+    expect(map.sources.every(source => !source.startsWith('..') && !source.startsWith('/'))).toBe(true)
+  })
+
+  it('omits maps unless sourcemaps are enabled', async () => {
+    await buildPage('export default 1', {production: false})
+    await expect(readFile(join(root, 'out', `${standard.uiEntry}.map`))).rejects.toThrow()
   })
 
   it('reports malformed uiEntry before looking for its source file', async () => {

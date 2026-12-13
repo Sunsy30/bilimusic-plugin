@@ -13,6 +13,7 @@ import {MANIFEST_FILE, serializeManifest} from './manifest/write.js'
 import {readPackageJson} from './package-json.js'
 import {writePluginArchive} from './package-archive.js'
 import {materializePackage, resourceRoots} from './resources.js'
+import {normalizeSourceMap} from './sourcemap.js'
 import type {PluginRolldownOptions} from './rolldown-options.js'
 import {assertNoAuthorRolldownOptions, pluginRolldownOptions} from './rolldown-options.js'
 import type {Bundle, BundleEntry, ViewBuildPlan} from './views.js'
@@ -43,6 +44,12 @@ export interface BmpluginOptions {
   entry?: string | false
   /** Additional Vite plugins applied to each standard page build. */
   uiPlugins?: () => import('vite').PluginOption[]
+  /**
+   * Emit source maps. Development builds default to on; set `true` to also ship
+   * maps in production packages (they count toward the package size), or `false`
+   * to disable them everywhere. When unset, Vite's `build.sourcemap` is honored.
+   */
+  sourcemap?: boolean
   /**
    * Root scanned for view directories. Defaults to `src/views`; every
    * `view.config.ts` below it contributes a `views` entry.
@@ -183,27 +190,44 @@ function stripAuthorRolldownOptions(build: NonNullable<UserConfig['build']> | un
   delete record.rollupOptions
 }
 
-function assertCodeBundleEntry(file: string, output: BundleEntry, production: boolean): number {
+function assertCodeBundleEntry(file: string, output: BundleEntry, sourcemap: boolean): number {
   if (output.type === 'chunk') {
     if (file !== ENTRY_FILE) fail(`Unexpected plugin chunk: ${file}`)
     return 1
   }
   if (file === MANIFEST_FILE) return 0
-  if (!file.startsWith('assets/') && (production || !file.endsWith('.map'))) {
+  if (!file.startsWith('assets/') && !(sourcemap && file.endsWith('.map'))) {
     fail(`Unexpected plugin asset: ${file}`)
   }
   return 0
 }
 
 /** Client bundles must match manifest.entry and the allowed package layout. */
-function assertCodeBundle(bundle: Bundle, hasEntry: boolean, production: boolean): void {
+function assertCodeBundle(bundle: Bundle, hasEntry: boolean, sourcemap: boolean): void {
   let entryChunks = 0
   for (const [file, output] of Object.entries(bundle)) {
-    entryChunks += assertCodeBundleEntry(file, output, production)
+    entryChunks += assertCodeBundleEntry(file, output, sourcemap)
   }
   if (entryChunks > 1) fail(`Plugin code must stay in a single ${ENTRY_FILE} chunk`)
   if (hasEntry && entryChunks === 0) fail(`Plugin entry did not produce ${ENTRY_FILE}`)
   if (!hasEntry && entryChunks > 0) fail(`Plugin entry is disabled but ${ENTRY_FILE} was generated`)
+}
+
+interface MapBundleAsset {
+  type: string
+  source?: string | Uint8Array
+}
+
+/** Makes Vite-written maps loadable from the package root. */
+function normalizeBundleMaps(bundle: Record<string, MapBundleAsset>, root: string, outDir: string): void {
+  for (const [file, output] of Object.entries(bundle)) {
+    if (output.type !== 'asset' || !file.endsWith('.map')) continue
+    const source = output.source
+    if (source === undefined) continue
+    const text = typeof source === 'string' ? source : Buffer.from(source).toString()
+    const map = JSON.parse(text) as Parameters<typeof normalizeSourceMap>[0]
+    output.source = JSON.stringify(normalizeSourceMap(map, {root, outDir, mapFile: file}))
+  }
 }
 
 function environmentRank(name: string): number {
@@ -289,6 +313,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
   let codeOptions: PluginRolldownOptions | undefined
   let viewPlan: ViewBuildPlan | undefined
   let manifestOnly = false
+  let sourcemap = false
   let commandsImported = false
   let orchestrating = false
   let failed = false
@@ -322,7 +347,8 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
     await buildStandardPages(root, outDir, manifest, {
       pages: contributions.standardPages,
       plugins: options.uiPlugins,
-      production
+      production,
+      sourcemap
     })
   }
 
@@ -350,6 +376,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         build: {
           outDir,
           emptyOutDir: false,
+          sourcemap,
           target: viewBuildTargets(built.manifest.platforms),
           rolldownOptions: viewRolldownOptions(plan)
         }
@@ -370,6 +397,8 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
       if (environment.command !== 'build') return {}
       manifestOnly = false
       production = environment.mode !== 'development'
+      const requestedSourcemap = options.sourcemap ?? userConfig.build?.sourcemap
+      sourcemap = requestedSourcemap === undefined ? !production : requestedSourcemap !== false
       outDir = outputDirectory(environment.mode)
       entrySource = resolveEntry(root, options.entry)
       if (userConfig.base !== undefined && userConfig.base !== './') {
@@ -386,7 +415,7 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         emptyOutDir: true,
         assetsDir: 'assets',
         target: 'es2022',
-        sourcemap: !production,
+        sourcemap,
         minify: production
       }
       const environments: NonNullable<UserConfig['environments']> = {}
@@ -461,7 +490,8 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
         fail(`Dynamic import() is not allowed in a BiliMusic plugin: ${info.id}`)
       }
     },
-    generateBundle(): void {
+    generateBundle(_options, bundle): void {
+      if (sourcemap) normalizeBundleMaps(bundle, root, outDir)
       if (this.environment.name !== CLIENT_ENVIRONMENT) return
       if (manifest === undefined) fail('Cannot emit manifest.json before buildStart')
       this.emitFile({type: 'asset', fileName: MANIFEST_FILE, source: serializeManifest(manifest)})
@@ -471,10 +501,10 @@ export function bilimusic(options: BmpluginOptions = {}): Plugin {
       if (manifestOnly) return
       if (this.environment.name === VIEWS_ENVIRONMENT) {
         if (viewPlan === undefined) fail('Cannot validate views without a view build plan')
-        assertViewBundle(bundle, viewPlan, production)
+        assertViewBundle(bundle, viewPlan, sourcemap)
         return
       }
-      if (this.environment.name === CLIENT_ENVIRONMENT) assertCodeBundle(bundle, entrySource !== undefined, production)
+      if (this.environment.name === CLIENT_ENVIRONMENT) assertCodeBundle(bundle, entrySource !== undefined, sourcemap)
     },
     watchChange(): void {
       // `vite build --watch` keeps the plugin instance; drop the cached
