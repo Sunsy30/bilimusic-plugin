@@ -12,7 +12,7 @@ const VALUE_TYPE_ERROR = 'index store value must be a Uint8Array'
  * @param text - String to measure.
  * @returns Byte length when encoded as UTF-8.
  */
-function utf8Length(text: string): number {
+export function utf8Length(text: string): number {
   let bytes = 0
   for (const character of text) {
     const code = character.codePointAt(0) ?? 0
