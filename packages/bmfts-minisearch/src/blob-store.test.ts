@@ -10,14 +10,14 @@ describe('blob index store host mapping', () => {
   it('escapes host-reserved characters under an isolated namespace', async () => {
     const blob = createFakeBlob()
     const store = createBlobIndexStore(blob)
-    const keys = ['', '100%', 'a..b', 'a/b', 'c\\d', 'e:f', '音乐/索引']
+    const keys = ['', '100%', 'a..b', 'a/b', 'c\\d', 'e:f', 'a\u0000b', '音乐/索引']
     for (const key of keys) await store.write(key, new Uint8Array([key.length]))
     blob.seed('other/a', new Uint8Array([9]))
 
     expect(blob.keys().every(key => key.startsWith('fts/') || key === 'other/a')).toBe(true)
     for (const key of keys) await expect(store.read(key)).resolves.toEqual(new Uint8Array([key.length]))
     expect((await store.list('')).map(entry => entry.key)).toEqual([...keys].sort(compareKeys))
-    expect((await store.list('a')).map(entry => entry.key)).toEqual(['a..b', 'a/b'])
+    expect((await store.list('a')).map(entry => entry.key)).toEqual(['a\u0000b', 'a..b', 'a/b'])
   })
 
   it('streams values above one MiB through upload and chunked reads', async () => {

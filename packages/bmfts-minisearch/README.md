@@ -95,7 +95,8 @@ FTS-04 / FTS-05 提供最小闭环：
   `openRead`/`read`/`closeRead` 分块读写。`list()` 逐页读完再按原 key 排序，
   因此不受转义后的字节序影响。宿主配额与错误码（如 `storage_full`、
   `storage_too_large`、`blob_revision_conflict`）原样透传；key 在转义后超过
-  宿主 256 字节上限时抛 `TypeError`。
+  宿主 256 字节上限时抛 `TypeError`。适配器不声明 `append`、`mutable` 或
+  `readRange` 能力：宿主的分块上传是“组装一个新对象”，不是对已有对象的追加。
 
 尚未实现：
 

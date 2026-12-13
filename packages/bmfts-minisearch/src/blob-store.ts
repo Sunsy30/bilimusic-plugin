@@ -18,6 +18,7 @@ const LIST_PAGE_SIZE = 1000
 const KEY_ESCAPES: Record<string, string> = {
   '%': '%25',
   '.': '%2E',
+  '\u0000': '%00',
   '/': '%2F',
   '\\': '%5C',
   ':': '%3A'
@@ -25,6 +26,7 @@ const KEY_ESCAPES: Record<string, string> = {
 const KEY_UNESCAPES = new Map([
   ['25', '%'],
   ['2E', '.'],
+  ['00', '\u0000'],
   ['2F', '/'],
   ['5C', '\\'],
   ['3A', ':']
@@ -221,8 +223,8 @@ function blobKeyFor(key: string): string {
 /**
  * Creates an {@link IndexStore} on top of the host's plugin-private blob
  * storage (`sdk.blob`, permission `storage.blob`). Keys are escaped into a
- * fixed `fts/` namespace, so path-like, unicode and empty keys work even
- * though the host forbids `..`, `:`, `\` and a leading `/`.
+ * fixed `fts/` namespace, so path-like, unicode, NUL-containing and empty keys
+ * work even though the host forbids `..`, `:`, `\`, NUL and a leading `/`.
  *
  * Values of one MiB or less use `put`/`get`; larger values stream through
  * `createUpload`/`write`/`finish` and `openRead`/`read`/`closeRead`, matching

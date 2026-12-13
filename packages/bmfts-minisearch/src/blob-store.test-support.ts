@@ -85,7 +85,14 @@ function compareHostKeys(left: string, right: string): number {
 
 function expectHostKey(key: string): void {
   if (key.length === 0) throw new BlobError('invalid_argument', 'blob key must not be empty')
-  if (key.startsWith('/') || key.includes('..') || key.includes('\\') || key.includes(':')) {
+  if (
+    key.startsWith('/') ||
+    key.startsWith('\\') ||
+    key.includes('..') ||
+    key.includes('\\') ||
+    key.includes(':') ||
+    key.includes('\u0000')
+  ) {
     throw new BlobError('invalid_argument', `blob key "${key}" uses a reserved character`)
   }
   if (utf8Length(key) > MAX_BLOB_KEY_BYTES) {
@@ -99,7 +106,8 @@ function copy(bytes: Uint8Array): Uint8Array {
 
 /**
  * Creates an in-memory stand-in for `sdk.blob` that follows the host
- * documentation: reserved characters and key byte limits, the 1 MiB call cap,
+ * documentation: reserved characters (including NUL) and key byte limits, the
+ * 1 MiB call cap,
  * streamed uploads with continuous offsets, revision-pinned read leases, quota
  * errors, and prefix listing in UTF-8 byte order with a last-key cursor.
  *
