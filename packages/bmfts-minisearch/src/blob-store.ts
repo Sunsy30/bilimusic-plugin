@@ -226,10 +226,12 @@ function blobKeyFor(key: string): string {
  * fixed `fts/` namespace, so path-like, unicode, NUL-containing and empty keys
  * work even though the host forbids `..`, `:`, `\`, NUL and a leading `/`.
  *
- * Values of one MiB or less use `put`/`get`; larger values stream through
- * `createUpload`/`write`/`finish` and `openRead`/`read`/`closeRead`, matching
- * the host's per-call payload cap. `list()` walks every host page and sorts
- * the decoded keys, so the result is independent of the escaped byte order.
+ * Values of one MiB or less are written with `put`; larger values stream
+ * through `createUpload`/`write`/`finish`. Reads always use a lease
+ * (`openRead`/`read`/`closeRead`), which pins one revision and keeps every
+ * call within the host's 1 MiB payload cap. `list()` walks every host page and
+ * sorts the decoded keys, so the result is independent of the escaped byte
+ * order.
  *
  * Node and memory stores accept any key up to 180 UTF-8 bytes; this adapter
  * additionally rejects keys whose escaped form exceeds the host's 256-byte
@@ -241,14 +243,7 @@ function blobKeyFor(key: string): string {
 export function createBlobIndexStore(blob: BlobIndexClient): IndexStore {
   return {
     async read(key: string): Promise<Uint8Array | null> {
-      const target = blobKeyFor(key)
-      const meta = await blob.stat({key: target})
-      if (meta === null) return null
-      if (meta.sizeBytes <= MAX_CHUNK_BYTES) {
-        const value = await blob.get({key: target})
-        return value === null ? null : new Uint8Array(value)
-      }
-      const lease = await blob.openRead({key: target})
+      const lease = await blob.openRead({key: blobKeyFor(key)})
       if (lease === null) return null
       try {
         const result = new Uint8Array(lease.sizeBytes)
@@ -262,7 +257,10 @@ export function createBlobIndexStore(blob: BlobIndexClient): IndexStore {
         }
         return result
       } finally {
-        await blob.closeRead({readId: lease.id})
+        // An evicted or already-released lease reports not_found, and the host
+        // expires leftover leases on its own. Cleanup must never replace the
+        // read result or a read error.
+        await blob.closeRead({readId: lease.id}).catch(() => undefined)
       }
     },
 
@@ -293,6 +291,7 @@ export function createBlobIndexStore(blob: BlobIndexClient): IndexStore {
       // No stored key can be that long, so nothing can match this prefix.
       if (utf8Length(encodedPrefix) > MAX_BLOB_KEY_BYTES) return []
       const entries: IndexEntry[] = []
+      const seen = new Set<string>()
       let cursor: string | undefined
       do {
         const page = await blob.list({prefix: encodedPrefix, cursor, limit: LIST_PAGE_SIZE})
@@ -303,10 +302,12 @@ export function createBlobIndexStore(blob: BlobIndexClient): IndexStore {
           if (!key.startsWith(normalized)) continue
           entries.push({key, bytes: item.sizeBytes, updatedAt: item.updatedAt})
         }
-        if (page.next !== undefined && page.next === cursor) {
+        const next = page.next
+        if (next !== undefined && (next === cursor || seen.has(next))) {
           throw new Error('blob list returned a non-advancing cursor')
         }
-        cursor = page.next
+        if (next !== undefined) seen.add(next)
+        cursor = next
       } while (cursor !== undefined)
       return entries.sort((left, right) => compareKeys(left.key, right.key))
     }

@@ -190,6 +190,9 @@ export function createFakeBlob(options: FakeBlobOptions = {}): FakeBlobClient {
 
     read({readId, offset, length}) {
       calls.push(`read ${readId}`)
+      if (length !== undefined && length > MAX_CHUNK_BYTES) {
+        throw new BlobError('storage_too_large', 'read length exceeds 1 MiB')
+      }
       const lease = leases.get(readId)
       if (lease === undefined) throw new BlobError('not_found', `unknown read ${readId}`)
       if (!Number.isInteger(offset) || offset < 0 || offset > lease.bytes.byteLength) {
@@ -202,7 +205,7 @@ export function createFakeBlob(options: FakeBlobOptions = {}): FakeBlobClient {
 
     closeRead({readId}) {
       calls.push(`closeRead ${readId}`)
-      leases.delete(readId)
+      if (!leases.delete(readId)) throw new BlobError('not_found', `unknown read ${readId}`)
       return Promise.resolve()
     },
 
@@ -216,6 +219,7 @@ export function createFakeBlob(options: FakeBlobOptions = {}): FakeBlobClient {
     list({prefix = '', cursor, limit = DEFAULT_LIST_LIMIT} = {}) {
       calls.push('list')
       if (prefix.length > 0) expectHostKey(prefix)
+      if (cursor !== undefined) expectHostKey(cursor)
       const size = Math.max(1, Math.min(limit, pageCap, MAX_LIST_LIMIT))
       const keys = [...objects.keys()].filter(key => key.startsWith(prefix)).sort(compareHostKeys)
       const remaining = cursor === undefined ? keys : keys.filter(key => compareHostKeys(key, cursor) > 0)
@@ -238,9 +242,12 @@ export function createFakeBlob(options: FakeBlobOptions = {}): FakeBlobClient {
       return Promise.resolve()
     },
 
-    createUpload({key}) {
+    createUpload({key, sizeHint}) {
       calls.push(`createUpload ${key}`)
       expectHostKey(key)
+      if (sizeHint !== undefined && sizeHint > quota) {
+        throw new BlobError('storage_full', 'size hint exceeds the plugin blob quota')
+      }
       sequence += 1
       const id = `upload-${sequence}`
       uploads.set(id, {key, received: 0, chunks: []})
