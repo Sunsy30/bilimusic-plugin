@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.26.0
       - uses: actions/setup-node@v5
@@ -96,7 +96,7 @@ jobs:
         run: >-
           node scripts/release/npm-package.ts pack --package '${{ inputs.package }}'
           --out-dir .release --repository "${{ github.repository }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: npm-tarball-${{ inputs.tag_prefix }}
           path: .release/*.tgz
@@ -141,7 +141,7 @@ jobs:
           else
             echo "file=" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: npm-tarball-${{ inputs.tag_prefix }}
           path: .release
