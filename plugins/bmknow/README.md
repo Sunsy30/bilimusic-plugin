@@ -10,6 +10,7 @@ BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、标�
 - `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝；不依赖 `URL`，可在 QuickJS 与浏览器两种环境运行。
 - `src/tools/sources.ts`：D-31 形状的工具描述符，以及不依赖 SDK 的 `listSources` / `describeSource` 纯函数。
 - `src/contracts/`：`bmknow/1` manifest 的类型、MessagePack 编解码、引擎 descriptor 校验与共享信封读写；不依赖 SDK 或 Blob。
+- `src/index/generation.ts`：索引代际仓库。引擎信封与 manifest 写入 `bmknow/index/<generation>/{engine,manifest}.bin`，最后用 KV 指针 `index/current` 原子切换；提交失败保留旧代，`cleanup` 回收旧代。它只依赖 `sdk.blob`/`sdk.storage`，不解析信封。
 - 不调用 `sdk.mcp.registerTool`（SDK 1.5.0 尚无此 API）；contracts 只依赖 `bmfts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。
 
 ## 校验规则

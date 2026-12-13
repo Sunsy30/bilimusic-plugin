@@ -34,6 +34,7 @@
     "preact": "11.3.0"
   },
   "devDependencies": {
+    "@bilimusic/plugin-testkit": "workspace:^",
     "@bilimusic/plugin-tools": "1.3.0",
     "@bilimusic/vite-bmplugin": "workspace:^",
     "typescript": "catalog:",
