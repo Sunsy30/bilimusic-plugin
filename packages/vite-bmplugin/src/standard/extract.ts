@@ -1,4 +1,6 @@
 import {STANDARD_COMPONENTS} from '@bilimusic/plugin-sdk/contract'
+import {GenMapping, addSegment, setSourceContent, toEncodedMap} from '@jridgewell/gen-mapping'
+import type {EncodedSourceMap} from '@jridgewell/gen-mapping'
 import {parseSync} from 'oxc-parser'
 import {fail} from '../errors.js'
 import {assertKnownKeys, expectEnum, expectLocalId, expectRecord, expectString} from '../validation.js'
@@ -21,6 +23,8 @@ export interface StandardViewMetadata {
 export interface ExtractedStandardView {
   metadata: StandardViewMetadata
   runtime: string
+  /** Maps the assembled runtime back to the merged module, line by line. */
+  runtimeMap: EncodedSourceMap
 }
 
 const hostComponentNames = new Set(Object.keys(STANDARD_COMPONENTS))
@@ -739,12 +743,94 @@ function readMetadata(
   return metadata
 }
 
+/** One fragment of the assembled runtime module. */
+interface RuntimeFragment {
+  text: string
+  /** Offset of the fragment in the merged module; absent for generated code. */
+  offset?: number
+  /** Join with the previous fragment without a newline; used for the export line. */
+  inline?: boolean
+}
+
+interface RuntimeAssembly {
+  code: string
+  map: EncodedSourceMap
+}
+
+function lineStartOffsets(source: string): number[] {
+  const starts = [0]
+  for (let index = 0; index < source.length; index += 1) {
+    if (source.charCodeAt(index) === 10) starts.push(index + 1)
+  }
+  return starts
+}
+
+function positionAt(starts: readonly number[], offset: number): {line: number; column: number} {
+  let low = 0
+  let high = starts.length - 1
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if ((starts[middle] as number) <= offset) low = middle
+    else high = middle - 1
+  }
+  return {line: low, column: offset - (starts[low] as number)}
+}
+
+/**
+ * Joins the runtime fragments with newlines and records a mapping for every
+ * kept source line so the nested Vite build can compose it with its own map.
+ */
+function assembleRuntime(
+  fragments: readonly RuntimeFragment[],
+  source: string,
+  sourceName: string,
+  file: string
+): RuntimeAssembly {
+  const map = new GenMapping({file})
+  setSourceContent(map, sourceName, source)
+  const starts = lineStartOffsets(source)
+  let code = ''
+  let line = 0
+  let column = 0
+  fragments.forEach((fragment, index) => {
+    if (index > 0 && fragment.inline !== true) {
+      code += '\n'
+      line += 1
+      column = 0
+    }
+    if (fragment.offset !== undefined) {
+      const origin = positionAt(starts, fragment.offset)
+      addSegment(map, line, column, sourceName, origin.line, origin.column)
+      let offset = fragment.offset
+      let generatedLine = line
+      let newline = source.indexOf('\n', offset)
+      while (newline !== -1 && newline < fragment.offset + fragment.text.length) {
+        offset = newline + 1
+        generatedLine += 1
+        addSegment(map, generatedLine, 0, sourceName, origin.line + (generatedLine - line), 0)
+        newline = source.indexOf('\n', offset)
+      }
+    }
+    code += fragment.text
+    const newlines = fragment.text.split('\n').length - 1
+    if (newlines > 0) {
+      line += newlines
+      column = fragment.text.length - fragment.text.lastIndexOf('\n') - 1
+    } else {
+      column += fragment.text.length
+    }
+  })
+  return {code, map: toEncodedMap(map)}
+}
+
 function runtimeModule(
   source: string,
   body: readonly AstNode[],
   ui: AstNode,
-  imports: Map<string, ImportBinding>
-): string {
+  imports: Map<string, ImportBinding>,
+  sourceName: string,
+  file: string
+): RuntimeAssembly {
   const uiSource = source.slice(nodeStart(ui), nodeEnd(ui))
   const declarations = topLevelDeclarations(body)
   const needed = new Set<string>()
@@ -768,8 +854,11 @@ function runtimeModule(
   }
   const runtimeDeclarations = [...included]
     .sort((left, right) => nodeStart(left) - nodeStart(right))
-    .map(declaration => source.slice(nodeStart(declaration), nodeEnd(declaration)))
-  const importStatements: string[] = []
+    .map(declaration => ({
+      text: source.slice(nodeStart(declaration), nodeEnd(declaration)),
+      offset: nodeStart(declaration)
+    }))
+  const importStatements: {text: string; offset: number}[] = []
   for (const statement of body) {
     if (nodeType(statement) !== 'ImportDeclaration') continue
     if (statement.importKind === 'type') continue
@@ -779,37 +868,46 @@ function runtimeModule(
       .map(specifier => identifierName(childNode(specifier, 'local')))
       .filter((name): name is string => name !== undefined)
     if (!names.some(name => needed.has(name))) continue
-    importStatements.push(source.slice(nodeStart(statement), nodeEnd(statement)))
+    importStatements.push({text: source.slice(nodeStart(statement), nodeEnd(statement)), offset: nodeStart(statement)})
   }
   const uiType = nodeType(unwrap(ui))
-  let wrapped: string
+  let wraps: boolean
   if (uiType === 'CallExpression') {
     const callee = identifierName(childNode(unwrap(ui), 'callee'))
     const imported = callee === undefined ? undefined : imports.get(callee)
     if (imported?.module !== '@bilimusic/plugin-ui/preact' || imported.imported !== 'preactView')
       fail('defineStandardView.ui must be a Preact component or a preactView(...) call')
-    wrapped = uiSource
+    wraps = false
   } else if (
     uiType === 'Identifier' ||
     uiType === 'ArrowFunctionExpression' ||
     uiType === 'FunctionExpression' ||
     uiType === 'ClassExpression'
   ) {
-    wrapped = `__bmplugin_preactView(${uiSource})`
+    wraps = true
   } else {
     fail('defineStandardView.ui must be a Preact component or a preactView(...) call')
   }
-  const runtimeImport = wrapped.includes('__bmplugin_preactView')
-    ? [`import {preactView as __bmplugin_preactView} from '@bilimusic/plugin-ui/preact'`]
-    : []
-  return [...runtimeImport, ...importStatements, ...runtimeDeclarations, `export default ${wrapped}`].join('\n')
+  const fragments: RuntimeFragment[] = []
+  if (wraps) fragments.push({text: `import {preactView as __bmplugin_preactView} from '@bilimusic/plugin-ui/preact'`})
+  for (const statement of importStatements) fragments.push(statement)
+  for (const declaration of runtimeDeclarations) fragments.push(declaration)
+  fragments.push({text: 'export default '})
+  if (wraps) {
+    fragments.push({text: '__bmplugin_preactView(', inline: true})
+    fragments.push({text: uiSource, offset: nodeStart(ui), inline: true})
+    fragments.push({text: ')', inline: true})
+  } else {
+    fragments.push({text: uiSource, offset: nodeStart(ui), inline: true})
+  }
+  return assembleRuntime(fragments, source, sourceName, file)
 }
 
 /**
  * Parses a merged `defineStandardView` module and splits it into manifest
  * metadata and a runtime module. The source is never imported or executed.
  */
-export function extractStandardView(file: string, source: string): ExtractedStandardView {
+export function extractStandardView(file: string, source: string, sourceName = file): ExtractedStandardView {
   const parsed = parseSync(file, source, {lang: languageFor(file), sourceType: 'module', range: true})
   const error = parsed.errors.find(item => String(item.severity) === 'Error')
   if (error !== undefined) {
@@ -851,7 +949,8 @@ export function extractStandardView(file: string, source: string): ExtractedStan
   if (uiValue === undefined) fail(`${file} defineStandardView.ui is required`)
   try {
     const metadata = readMetadata(argument, source, imports, bindings, values)
-    return {metadata, runtime: runtimeModule(source, body, uiValue, imports)}
+    const runtime = runtimeModule(source, body, uiValue, imports, sourceName, file)
+    return {metadata, runtime: runtime.code, runtimeMap: runtime.map}
   } catch (error) {
     if (error instanceof Error && !error.message.includes(file)) error.message = `${file}: ${error.message}`
     throw error

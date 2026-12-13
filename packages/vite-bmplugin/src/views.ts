@@ -171,7 +171,7 @@ export function viewRolldownOptions(plan: ViewBuildPlan): PluginRolldownOptions 
 }
 
 /** Rejects view output outside the fixed package layout. */
-export function assertViewBundle(bundle: Bundle, plan: ViewBuildPlan, production: boolean): void {
+export function assertViewBundle(bundle: Bundle, plan: ViewBuildPlan, sourcemap: boolean): void {
   const declared = new Set(plan.entries.map(entry => entry.entry))
   const emitted = new Set<string>()
   for (const [file, output] of Object.entries(bundle)) {
@@ -183,7 +183,7 @@ export function assertViewBundle(bundle: Bundle, plan: ViewBuildPlan, production
       emitted.add(file)
       continue
     }
-    if (!file.startsWith('assets/') && (production || !file.endsWith('.map'))) {
+    if (!file.startsWith('assets/') && !(sourcemap && file.endsWith('.map'))) {
       fail(`Unexpected view asset: ${file}`)
     }
   }

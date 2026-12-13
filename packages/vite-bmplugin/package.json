@@ -59,6 +59,8 @@
   "dependencies": {
     "@bilimusic/plugin-sdk": "1.2.0",
     "@bilimusic/plugin-tools": "1.2.0",
+    "@jridgewell/gen-mapping": "^0.3.13",
+    "@jridgewell/trace-mapping": "^0.3.31",
     "oxc-parser": "0.127.0"
   },
   "peerDependencies": {
@@ -72,6 +74,7 @@
   },
   "devDependencies": {
     "@bilimusic/plugin-ui": "1.1.0",
+    "@jridgewell/sourcemap-codec": "^1.6.0",
     "@types/node": "catalog:",
     "preact": "11.3.0",
     "saxes": "6.0.0",

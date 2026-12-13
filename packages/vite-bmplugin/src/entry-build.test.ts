@@ -27,7 +27,8 @@ async function runBuild(
   root: string,
   mode = 'production',
   buildOptions?: UserConfig['build'],
-  resolveOptions?: UserConfig['resolve']
+  resolveOptions?: UserConfig['resolve'],
+  options: Parameters<typeof bilimusic>[0] = {}
 ): Promise<void> {
   await build({
     root,
@@ -36,7 +37,7 @@ async function runBuild(
     mode,
     build: buildOptions,
     resolve: resolveOptions,
-    plugins: [bilimusic()]
+    plugins: [bilimusic(options)]
   })
 }
 
@@ -168,7 +169,38 @@ describe('bilimusic entry build', () => {
 
     const code = await readFile(join(root, 'dist/plugin/dev/build/code/main.js'), 'utf8')
     expect(code).toContain('sourceMappingURL')
+    const map = JSON.parse(await readFile(join(root, 'dist/plugin/dev/build/code/main.js.map'), 'utf8')) as {
+      file: string
+      sources: string[]
+    }
+    expect(map.file).toBe('code/main.js')
+    expect(map.sources).toEqual(['src/main.ts'])
     await expect(readFile(join(root, 'dist/plugin/dev/author.entry-1.0.0.bmplugin'))).rejects.toThrow()
+  })
+
+  it('archives package-relative maps when production sourcemaps are enabled', async () => {
+    const root = await fixture({
+      ...base,
+      'src/main.ts': 'export const activate = (): string => "ok"\n'
+    })
+    await runBuild(root, 'production', undefined, undefined, {sourcemap: true})
+
+    const archive = readPluginArchive(
+      new Uint8Array(await readFile(join(root, 'dist/plugin/production/author.entry-1.0.0.bmplugin')))
+    )
+    expect([...archive.files.keys()].sort((left, right) => left.localeCompare(right))).toEqual([
+      'code/main.js',
+      'code/main.js.map',
+      'manifest.json'
+    ])
+    const map = JSON.parse(new TextDecoder().decode(archive.files.get('code/main.js.map'))) as {
+      file: string
+      sources: string[]
+      sourcesContent: string[]
+    }
+    expect(map.file).toBe('code/main.js')
+    expect(map.sources).toEqual(['src/main.ts'])
+    expect(map.sourcesContent[0]).toContain('activate')
   })
 
   it('keeps author rolldown options that do not change the plugin contract', async () => {

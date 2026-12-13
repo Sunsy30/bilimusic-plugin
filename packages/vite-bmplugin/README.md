@@ -104,6 +104,21 @@ export default defineBmpluginConfig({
 import '@bilimusic/vite-bmplugin/client'
 ```
 
+## Sourcemap
+
+开发构建（`vite build --mode development`）默认给后端入口、自定义页和标准页生成
+`.map`，堆栈里的行号会映射回 `src/` 下的源码。生产构建默认不生成，避免随包分发源码。
+
+需要发布带源码映射的包时显式开启：
+
+```ts
+bilimusic({entry: './src/main.ts', sourcemap: true})
+```
+
+开启后 `.map` 会写进包内（如 `code/main.js.map`、`code/settings/ui.js.map`），并计入包体积；
+源码内容保存在 map 的 `sourcesContent` 里，`sources` 使用包内相对路径。未设置该选项时，
+适配器沿用 Vite 的 `build.sourcemap`；两者都未设置则只在开发构建生成。
+
 ## 子路径
 
 - `.` — `bilimusic()` 插件与构建选项
