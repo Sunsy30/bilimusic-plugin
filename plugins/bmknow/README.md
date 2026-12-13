@@ -10,7 +10,7 @@ BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、标�
 - `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝；不依赖 `URL`，可在 QuickJS 与浏览器两种环境运行。
 - `src/tools/sources.ts`：D-31 形状的工具描述符，以及不依赖 SDK 的 `listSources` / `describeSource` 纯函数。
 - `src/contracts/`：`bmknow/1` manifest 的类型、MessagePack 编解码、引擎 descriptor 校验与共享信封读写；不依赖 SDK 或 Blob。
-- `src/index/generation.ts`：索引代际仓库。引擎信封与 manifest 写入 `bmknow/index/<generation>/{engine,manifest}.bin`，最后用 KV 指针 `index/current` 原子切换；提交失败保留旧代，`cleanup` 回收旧代。它只依赖 `sdk.blob`/`sdk.storage`，不解析信封。
+- `src/index/generation.ts`：索引代际仓库。引擎信封与 manifest 写入 `bmknow/index/<generation>/{engine,manifest}.bin`，最后用 KV 指针 `index/current` 原子切换；提交失败保留旧代。构建开始时用 `currentRevision()` 取指针版本，提交时作为 `expectedRevision` 传入，晚到的构建会以 `duplicate_id`（`reason: pointer_changed`）失败而不是覆盖新索引。`cleanup` 只回收“完整且早于当前指针”的代，进行中的构建和半成品留给下一轮；没有指针时等 `graceMs`（默认 1 小时）后才回收。代目录里的原文对象一并删除；当前代不完整时先报 `parse_error`，不删任何东西。读方在指针于两次读取之间变化时重试一次。SDK 的 `blob_revision_conflict` / 配额错误映射为 `duplicate_id` / `storage_quota`。它只依赖 `sdk.blob`/`sdk.storage`，不解析信封；调用方提交前需自行校验 manifest 的 `engineIndex` 与引擎信封一致。
 - 不调用 `sdk.mcp.registerTool`（SDK 1.5.0 尚无此 API）；contracts 只依赖 `bmfts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。
 
 ## 校验规则

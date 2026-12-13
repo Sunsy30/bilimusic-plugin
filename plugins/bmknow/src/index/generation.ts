@@ -8,11 +8,14 @@ export const GENERATION_SCHEMA = 1
 export const POINTER_KEY = 'index/current'
 /** Blob prefix owned by index generations. */
 export const INDEX_PREFIX = 'bmknow/index/'
+/** Default age after which a complete orphan may be reclaimed without a pointer. */
+export const DEFAULT_GRACE_MS = 60 * 60 * 1000
 
 const MANIFEST_NAME = 'manifest.bin'
 const ENGINE_NAME = 'engine.bin'
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/
 const LIST_LIMIT = 1000
+const LOAD_ATTEMPTS = 2
 
 /** KV value that names the generation readers should serve. */
 export interface GenerationPointer {
@@ -28,7 +31,7 @@ export interface GenerationPointer {
   manifestBytes: number
   /** Engine-envelope byte length, checked again on load. */
   engineBytes: number
-  /** Commit time as Unix milliseconds; metadata only. */
+  /** Commit time as Unix milliseconds; also the barrier for cleanup. */
   createdAt: number
 }
 
@@ -50,31 +53,44 @@ export interface CommitGenerationInput {
   manifest: Uint8Array
   /** Encoded `bmfts/1` engine envelope. */
   engine: Uint8Array
+  /**
+   * Pointer revision observed when the build started, or `null` when no
+   * pointer existed. Passing it fences the commit against every build that
+   * started earlier; omitting it reads the revision just before the switch.
+   */
+  expectedRevision?: string | null
 }
 
 /** Knobs for {@link GenerationStore.cleanup}. */
 export interface CleanupOptions {
   /** Non-current generations to keep for rollback; defaults to 1. */
   keepOld?: number
+  /**
+   * Age after which an orphan may be reclaimed while no pointer exists.
+   * Defaults to one hour; it keeps the first in-flight build out of cleanup.
+   */
+  graceMs?: number
 }
 
 /** Generation persistence used by index builds and readers. */
 export interface GenerationStore {
   /** Reads the current generation, or `null` before the first commit. */
   loadCurrent(): Promise<LoadedGeneration | null>
+  /** Reads the pointer revision used to fence {@link commit}. */
+  currentRevision(): Promise<string | null>
   /** Writes both envelopes, then switches the pointer. */
   commit(input: CommitGenerationInput): Promise<GenerationPointer>
-  /** Deletes old generations, keeping the current one and `keepOld` others. */
+  /** Deletes stale generations, keeping the current one and `keepOld` others. */
   cleanup(options?: CleanupOptions): Promise<void>
 }
 
 /** Dependencies of {@link createGenerationStore}. */
 export interface GenerationStoreOptions {
-  /** Blob namespace used for generation envelopes. */
-  blob: Pick<Sdk['blob'], 'put' | 'get' | 'delete' | 'list'>
+  /** Blob namespace used for generation envelopes and their text objects. */
+  blob: Pick<Sdk['blob'], 'put' | 'get' | 'delete' | 'list' | 'stat'>
   /** KV namespace used for the pointer. */
   storage: Pick<Sdk['storage'], 'get' | 'commit'>
-  /** Clock for `createdAt`; defaults to `Date.now`. */
+  /** Clock for `createdAt` and the orphan grace window; defaults to `Date.now`. */
   now?: () => number
 }
 
@@ -102,12 +118,36 @@ export function generationKeys(generation: string): GenerationKeys {
   return {engineKey: `${base}/${ENGINE_NAME}`, manifestKey: `${base}/${MANIFEST_NAME}`}
 }
 
+function sdkCodeOf(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined
+  const code = (error as {code: unknown}).code
+  return typeof code === 'string' ? code : undefined
+}
+
+function storageError(error: unknown, field: string): never {
+  const code = sdkCodeOf(error)
+  if (code === 'blob_revision_conflict') {
+    throw bmknowError('duplicate_id', `${field}: object already exists`, {reason: 'object_exists'})
+  }
+  if (code === 'storage_full' || code === 'storage_too_large' || code === 'storage_insufficient_space') {
+    throw bmknowError('storage_quota', `${field}: storage quota or size limit reached`, {reason: code})
+  }
+  throw error
+}
+
 function expectBytes(bytes: Uint8Array, field: string): Uint8Array {
   if (bytes.byteLength === 0) throw bmknowError('invalid_config', `${field}: must not be empty`)
   if (bytes.byteLength > MAX_INDEX_BYTES) {
     throw bmknowError('index_too_large', `${field}: exceeds ${String(MAX_INDEX_BYTES)} bytes`)
   }
   return bytes
+}
+
+function expectEnvelopeBytes(value: unknown, field: string): number {
+  if (!Number.isSafeInteger(value) || (value as number) <= 0 || (value as number) > MAX_INDEX_BYTES) {
+    throw bmknowError('parse_error', `generation pointer: ${field} is not a valid envelope size`)
+  }
+  return value as number
 }
 
 function expectPointer(value: unknown): GenerationPointer {
@@ -129,17 +169,7 @@ function expectPointer(value: unknown): GenerationPointer {
   if (record.manifestKey !== keys.manifestKey || record.engineKey !== keys.engineKey) {
     throw bmknowError('parse_error', 'generation pointer: keys do not match the generation')
   }
-  const manifestBytes = record.manifestBytes
-  const engineBytes = record.engineBytes
   const createdAt = record.createdAt
-  if (
-    !Number.isSafeInteger(manifestBytes) ||
-    (manifestBytes as number) <= 0 ||
-    !Number.isSafeInteger(engineBytes) ||
-    (engineBytes as number) <= 0
-  ) {
-    throw bmknowError('parse_error', 'generation pointer: bad envelope sizes')
-  }
   if (!Number.isSafeInteger(createdAt) || (createdAt as number) < 0) {
     throw bmknowError('parse_error', 'generation pointer: bad creation time')
   }
@@ -148,24 +178,30 @@ function expectPointer(value: unknown): GenerationPointer {
     generation,
     manifestKey: keys.manifestKey,
     engineKey: keys.engineKey,
-    manifestBytes: manifestBytes as number,
-    engineBytes: engineBytes as number,
+    manifestBytes: expectEnvelopeBytes(record.manifestBytes, 'manifestBytes'),
+    engineBytes: expectEnvelopeBytes(record.engineBytes, 'engineBytes'),
     createdAt: createdAt as number
   }
 }
 
-interface GenerationGroup {
-  latest: number
-  keys: string[]
+interface GenerationEntry {
+  revision: string
+  updatedAt: number
 }
 
-function generationOf(key: string): string | undefined {
+interface GenerationGroup {
+  latest: number
+  entries: Map<string, GenerationEntry>
+  hasManifest: boolean
+  hasEngine: boolean
+}
+
+/** Splits `bmknow/index/<generation>/<name>` into its generation and name. */
+function generationEntry(key: string): {generation: string; name: string} | undefined {
   const relative = key.slice(INDEX_PREFIX.length)
   const separator = relative.indexOf('/')
-  if (separator <= 0) return undefined
-  const name = relative.slice(separator + 1)
-  if (name !== MANIFEST_NAME && name !== ENGINE_NAME) return undefined
-  return relative.slice(0, separator)
+  if (separator <= 0 || separator === relative.length - 1) return undefined
+  return {generation: relative.slice(0, separator), name: relative.slice(separator + 1)}
 }
 
 async function listGroups(blob: GenerationStoreOptions['blob']): Promise<Map<string, GenerationGroup>> {
@@ -179,12 +215,19 @@ async function listGroups(blob: GenerationStoreOptions['blob']): Promise<Map<str
       ...(cursor === undefined ? {} : {cursor})
     })
     for (const item of page.items) {
-      const generation = generationOf(item.key)
-      if (generation === undefined) continue
-      const group = groups.get(generation) ?? {latest: 0, keys: []}
+      const entry = generationEntry(item.key)
+      if (entry === undefined) continue
+      const group = groups.get(entry.generation) ?? {
+        latest: 0,
+        entries: new Map(),
+        hasManifest: false,
+        hasEngine: false
+      }
       group.latest = Math.max(group.latest, item.updatedAt)
-      group.keys.push(item.key)
-      groups.set(generation, group)
+      group.entries.set(item.key, {revision: item.revision, updatedAt: item.updatedAt})
+      if (entry.name === MANIFEST_NAME) group.hasManifest = true
+      if (entry.name === ENGINE_NAME) group.hasEngine = true
+      groups.set(entry.generation, group)
     }
     done = page.next === undefined || page.next === cursor
     cursor = page.next
@@ -192,19 +235,28 @@ async function listGroups(blob: GenerationStoreOptions['blob']): Promise<Map<str
   return groups
 }
 
+/**
+ * Picks the old generations kept for rollback. Only complete generations
+ * committed before the current pointer are candidates: a group newer than the
+ * pointer is a build in flight, and a group missing an envelope was never
+ * committed. Both are left for a later cleanup instead of displacing the real
+ * rollback generation.
+ */
 function keptGenerations(
   groups: Map<string, GenerationGroup>,
-  current: string | undefined,
-  keepOld: number
+  current: GenerationPointer | undefined,
+  keepOld: number,
+  barrier: number
 ): Set<string> {
-  const keep = new Set<string>(current === undefined ? [] : [current])
-  let preserved = 0
-  const ordered = [...groups.entries()].sort((left, right) => right[1].latest - left[1].latest)
-  for (const [generation] of ordered) {
-    if (keep.has(generation) || preserved >= keepOld) continue
-    keep.add(generation)
-    preserved += 1
-  }
+  const keep = new Set<string>(current === undefined ? [] : [current.generation])
+  const candidates = [...groups.entries()]
+    .filter(([generation, group]) => {
+      if (generation === current?.generation) return false
+      if (!group.hasManifest || !group.hasEngine) return false
+      return group.latest < barrier
+    })
+    .sort((left, right) => right[1].latest - left[1].latest || left[0].localeCompare(right[0]))
+  for (const [generation] of candidates.slice(0, keepOld)) keep.add(generation)
   return keep
 }
 
@@ -227,32 +279,75 @@ export function createGenerationStore(options: GenerationStoreOptions): Generati
     return {pointer: expectPointer(item.value), revision: item.revision}
   }
 
+  const readPair = async (pointer: GenerationPointer): Promise<LoadedGeneration | null> => {
+    const [manifest, engine] = await Promise.all([
+      blob.get({key: pointer.manifestKey}),
+      blob.get({key: pointer.engineKey})
+    ])
+    if (manifest === null || engine === null) return null
+    if (manifest.byteLength !== pointer.manifestBytes || engine.byteLength !== pointer.engineBytes) {
+      throw bmknowError('parse_error', 'generation pointer: envelope size does not match')
+    }
+    return {pointer, manifest, engine}
+  }
+
+  const currentIntact = async (pointer: GenerationPointer): Promise<boolean> => {
+    const [manifest, engine] = await Promise.all([
+      blob.stat({key: pointer.manifestKey}),
+      blob.stat({key: pointer.engineKey})
+    ])
+    return manifest?.sizeBytes === pointer.manifestBytes && engine?.sizeBytes === pointer.engineBytes
+  }
+
+  const deleteStale = async (blobApi: GenerationStoreOptions['blob'], key: string, expected: string): Promise<void> => {
+    try {
+      await blobApi.delete({key, expected})
+    } catch (error) {
+      // The object was rewritten after it was listed: it belongs to a newer
+      // build now, so leave it for the next cleanup pass.
+      if (sdkCodeOf(error) === 'blob_revision_conflict') return
+      throw error
+    }
+  }
+
   return {
     async loadCurrent(): Promise<LoadedGeneration | null> {
-      const current = await readPointer()
+      let current = await readPointer()
       if (current === null) return null
-      const pointer = current.pointer
-      const [manifest, engine] = await Promise.all([
-        blob.get({key: pointer.manifestKey}),
-        blob.get({key: pointer.engineKey})
-      ])
-      if (manifest === null || engine === null) {
-        throw bmknowError('parse_error', 'generation pointer: referenced envelope is missing')
+      for (let attempt = 0; attempt < LOAD_ATTEMPTS; attempt += 1) {
+        const loaded = await readPair(current.pointer)
+        const after = await readPointer()
+        if (after === null) return loaded
+        if (after.revision === current.revision) {
+          if (loaded !== null) return loaded
+          throw bmknowError('parse_error', 'generation pointer: referenced envelope is missing')
+        }
+        current = after
       }
-      if (manifest.byteLength !== pointer.manifestBytes || engine.byteLength !== pointer.engineBytes) {
-        throw bmknowError('parse_error', 'generation pointer: envelope size does not match')
-      }
-      return {pointer, manifest, engine}
+      throw bmknowError('timeout', 'generation pointer: kept changing while loading')
+    },
+
+    async currentRevision(): Promise<string | null> {
+      return (await readPointer())?.revision ?? null
     },
 
     async commit(input: CommitGenerationInput): Promise<GenerationPointer> {
       const keys = generationKeys(input.generation)
       const manifest = expectBytes(input.manifest, 'manifest')
       const engine = expectBytes(input.engine, 'engine')
+      const expectedRevision =
+        input.expectedRevision !== undefined ? input.expectedRevision : ((await readPointer())?.revision ?? null)
       // Create-only writes: reusing an id must not mix two builds.
-      await blob.put({key: keys.engineKey, bytes: engine, expected: null})
-      await blob.put({key: keys.manifestKey, bytes: manifest, expected: null})
-      const current = await readPointer()
+      try {
+        await blob.put({key: keys.engineKey, bytes: engine, expected: null})
+      } catch (error) {
+        storageError(error, 'engine')
+      }
+      try {
+        await blob.put({key: keys.manifestKey, bytes: manifest, expected: null})
+      } catch (error) {
+        storageError(error, 'manifest')
+      }
       const pointer: GenerationPointer = {
         schema: GENERATION_SCHEMA,
         generation: input.generation,
@@ -262,24 +357,44 @@ export function createGenerationStore(options: GenerationStoreOptions): Generati
         engineBytes: engine.byteLength,
         createdAt: now()
       }
-      await storage.commit({
-        set: {[POINTER_KEY]: pointer as unknown as Json},
-        expected: {[POINTER_KEY]: current?.revision ?? null}
-      })
+      try {
+        await storage.commit({
+          set: {[POINTER_KEY]: pointer as unknown as Json},
+          expected: {[POINTER_KEY]: expectedRevision}
+        })
+      } catch (error) {
+        if (sdkCodeOf(error) === 'conflict') {
+          throw bmknowError('duplicate_id', 'generation pointer: another build committed first', {
+            reason: 'pointer_changed'
+          })
+        }
+        throw error
+      }
       return pointer
     },
 
     async cleanup(cleanup: CleanupOptions = {}): Promise<void> {
       const keepOld = cleanup.keepOld ?? 1
+      const graceMs = cleanup.graceMs ?? DEFAULT_GRACE_MS
       if (!Number.isSafeInteger(keepOld) || keepOld < 0) {
         throw bmknowError('invalid_config', 'cleanup: keepOld must be a non-negative integer')
       }
+      if (!Number.isSafeInteger(graceMs) || graceMs < 0) {
+        throw bmknowError('invalid_config', 'cleanup: graceMs must be a non-negative integer')
+      }
       const groups = await listGroups(blob)
       const current = await readPointer()
-      const keep = keptGenerations(groups, current?.pointer.generation, keepOld)
+      if (current !== null && !(await currentIntact(current.pointer))) {
+        // Deleting alternatives while the served generation is damaged would
+        // leave nothing loadable; report the damage instead.
+        throw bmknowError('parse_error', 'cleanup: current generation is not intact')
+      }
+      const barrier = current === null ? now() - graceMs : current.pointer.createdAt
+      const keep = keptGenerations(groups, current?.pointer, keepOld, barrier)
       for (const [generation, group] of groups) {
         if (keep.has(generation)) continue
-        for (const key of group.keys) await blob.delete({key})
+        if (group.latest >= barrier) continue
+        for (const [key, entry] of group.entries) await deleteStale(blob, key, entry.revision)
       }
     }
   }
