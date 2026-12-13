@@ -11,6 +11,7 @@ import type {
   ProviderDeclaration,
   SettingContribution,
   SlotContribution,
+  StandardViewContribution,
   ThemeContribution,
   ViewContribution
 } from './contract.js'
@@ -326,7 +327,7 @@ function normalizeView(value: unknown, label: string): ViewContribution {
       fail(`${label}.entry must be views/<name>.html`)
     return {...common, entry: view.entry, ...(renderer && {renderer})}
   }
-  const result: Extract<ViewContribution, {renderer: 'standard'}> = {
+  const result: StandardViewContribution = {
     ...common,
     renderer,
     registration:
@@ -338,7 +339,7 @@ function normalizeView(value: unknown, label: string): ViewContribution {
   if (view.fallback !== undefined) result.fallback = expectLocalId(view.fallback, `${label}.fallback`)
   if (view.components !== undefined) {
     const path = `${label}.components`
-    result.components = normalizeStandardComponents(view.components, path) as NonNullable<typeof result.components>
+    result.components = normalizeStandardComponents(view.components, path)
   }
   return result
 }

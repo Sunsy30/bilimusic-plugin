@@ -6,6 +6,13 @@ written for plugin authors rather than for the monorepo.
 
 ## [Unreleased]
 
+### Changed
+
+- Standard view `components` are validated against the host component list when the
+  manifest is built, and the generated types name the standard view entry
+  (`StandardViewContribution`) and the host component union (`HostComponentName`)
+  instead of inline `Extract<...>` casts.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
