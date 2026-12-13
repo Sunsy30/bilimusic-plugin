@@ -203,6 +203,24 @@ describe('bilimusic entry build', () => {
     expect(map.sourcesContent[0]).toContain('activate')
   })
 
+  it('produces byte-identical archives across two sourcemap-enabled builds', async () => {
+    const files = {
+      ...base,
+      'src/main.ts':
+        "import {PluginError} from '@bilimusic/plugin-sdk'\nexport const activate = (): string => PluginError.name\n"
+    }
+    const first = await fixture(files)
+    const second = await fixture(files)
+    await runBuild(first, 'production', undefined, undefined, {sourcemap: true})
+    await runBuild(second, 'production', undefined, undefined, {sourcemap: true})
+
+    const readArchive = async (root: string): Promise<Buffer> =>
+      readFile(join(root, 'dist/plugin/production/author.entry-1.0.0.bmplugin'))
+    const firstBytes = await readArchive(first)
+    const secondBytes = await readArchive(second)
+    expect(firstBytes.equals(secondBytes)).toBe(true)
+  })
+
   it('keeps author rolldown options that do not change the plugin contract', async () => {
     const root = await fixture({
       ...base,
