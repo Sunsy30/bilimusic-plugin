@@ -60,6 +60,8 @@ export interface CommandContribution {
 
 /** A view entry in the generated manifest. */
 export type ViewContribution = NonNullable<SdkContributes['views']>[number]
+/** A standard (Preact-rendered) view entry in the generated manifest. */
+export type StandardViewContribution = Extract<ViewContribution, {renderer: 'standard'}>
 /** A signed package vector document and its local name. */
 export type IconDeclaration = NonNullable<SdkContributes['icons']>[number]
 

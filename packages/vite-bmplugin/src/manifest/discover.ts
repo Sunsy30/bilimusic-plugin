@@ -3,14 +3,20 @@ import {basename, isAbsolute, join, relative, resolve, sep} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import type {ThemeDocument} from '@bilimusic/plugin-sdk/theme'
 import {validateThemeDocument} from '@bilimusic/plugin-sdk/theme'
-import type {ActivationEvent, CommandContribution, PluginConfiguration, ViewContribution} from '../contract.js'
+import type {
+  ActivationEvent,
+  CommandContribution,
+  PluginConfiguration,
+  StandardViewContribution,
+  ViewContribution
+} from '../contract.js'
 import {normalizeIconReference, validateCommandContribution} from '../command.js'
 import {validateConfiguration} from '../configuration.js'
 import {fail} from '../errors.js'
 import {defineActivationEvents} from '../event.js'
 import type {IconThemeDocument} from '../icon-theme.js'
 import {validateIconThemeDocument} from '../icon-theme.js'
-import {normalizeStandardComponents} from '../standard/components.js'
+import {normalizeStandardComponents, type HostComponentName} from '../standard/components.js'
 import {extractStandardView} from '../standard/extract.js'
 import {isFlatStandardModule, isStandardModule} from '../standard/paths.js'
 import {
@@ -103,7 +109,7 @@ interface ViewConfig {
   skeleton?: 'list' | 'detail' | 'grid'
   icon?: ReturnType<typeof normalizeIconReference>
   registration?: string
-  components?: string[]
+  components?: HostComponentName[]
   fallback?: string
 }
 
@@ -218,6 +224,7 @@ function assertNoStandardFields(config: ViewConfig, label: string): void {
 
 interface StandardCandidate {
   file: string
+  label: string
   idFallback: string
   uiEntry: (id: string) => string
   config?: ViewConfig
@@ -228,26 +235,27 @@ async function addStandardView(
   views: ViewContribution[],
   pages: StandardPage[]
 ): Promise<void> {
-  const {file, config} = candidate
+  const {file, label, config} = candidate
   const source = await readFile(file, 'utf8')
   const {metadata, runtime} = extractStandardView(file, source)
   const id = config?.id ?? metadata.id ?? candidate.idFallback
   const title = config?.title ?? metadata.title ?? id
   const presentation = config?.presentation ?? metadata.presentation ?? 'page'
   const registration = config?.registration ?? metadata.registration ?? id
-  const components =
+  const declaredComponents =
     config?.components === undefined
       ? metadata.components
       : [...new Set([...config.components, ...metadata.components])]
+  const components = normalizeStandardComponents(declaredComponents, `${label}.components`)
   const uiEntry = candidate.uiEntry(id)
-  const view: Extract<ViewContribution, {renderer: 'standard'}> = {
+  const view: StandardViewContribution = {
     id,
     title,
     presentation,
     renderer: 'standard',
     registration,
     uiEntry,
-    components: components as NonNullable<Extract<ViewContribution, {renderer: 'standard'}>['components']>
+    components
   }
   const skeleton = config?.skeleton ?? metadata.skeleton
   if (skeleton !== undefined) view.skeleton = skeleton
@@ -306,6 +314,7 @@ async function addDirectoryStandardView(
   await addStandardView(
     {
       file: join(directory, uiFiles[0] as string),
+      label: displayLabel,
       idFallback: basename(directory),
       uiEntry: () => uiEntry,
       ...(config === undefined ? {} : {config})
@@ -316,6 +325,7 @@ async function addDirectoryStandardView(
 }
 
 async function addFlatStandardViews(
+  projectDir: string,
   directory: string,
   files: readonly string[],
   views: ViewContribution[],
@@ -327,6 +337,7 @@ async function addFlatStandardViews(
     await addStandardView(
       {
         file: join(directory, name),
+        label: labelFor(projectDir, join(directory, name)),
         idFallback,
         uiEntry: id => `code/${id}/ui.js`
       },
@@ -378,7 +389,7 @@ async function scanViewDirectory(
     failMissingViewEntry(config, directory, displayLabel)
   }
 
-  if (relativeDirectory.length === 0) await addFlatStandardViews(directory, files, views, pages)
+  if (relativeDirectory.length === 0) await addFlatStandardViews(projectDir, directory, files, views, pages)
 
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
     if (!isViewDirectory(entry)) continue
