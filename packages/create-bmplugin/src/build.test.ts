@@ -149,10 +149,11 @@ describe('generated project', () => {
     expect(built.manifest.contributes?.views?.[0]).toMatchObject({
       id: 'home',
       renderer: 'standard',
-      uiEntry: 'code/ui.js'
+      uiEntry: 'code/home/ui.js'
     })
     expect(built.files.has('code/main.js')).toBe(true)
-    expect(built.files.has('code/ui.js')).toBe(true)
+    expect(built.files.has('code/home/ui.js')).toBe(true)
+    expect(built.files.has('code/ui.js')).toBe(false)
   }, 120_000)
 
   // vue-tsc and svelte-check are not installed in this workspace, so only the
@@ -161,6 +162,14 @@ describe('generated project', () => {
     const directory = await mkdtemp(join(packageRoot, '.tmp-typecheck-'))
     roots.push(directory)
     await generate(directory)
+
+    expect(typecheck(directory).trim()).toBe('')
+  }, 120_000)
+
+  it('type-checks the generated standard-preact project', async () => {
+    const directory = await mkdtemp(join(packageRoot, '.tmp-typecheck-standard-'))
+    roots.push(directory)
+    await generate(directory, 'standard-preact')
 
     expect(typecheck(directory).trim()).toBe('')
   }, 120_000)

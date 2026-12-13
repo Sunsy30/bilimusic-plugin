@@ -21,8 +21,8 @@ export interface CliArguments {
 export const USAGE = `Usage: create-bmplugin [directory] [options]
 
 Options:
-  -t, --template <name>       standard-preact (default), standard-js, standard-svelte, standard-vue,
-                              svelte (custom default), vanilla-ts, react, vue, view-only or monorepo
+  -t, --template <name>       standard-preact (default), svelte (custom default), vanilla-ts, react, vue,
+                              view-only or monorepo
       --minimal               only the view skeleton, a minimal entry and empty directories
       --svelte-ai             include the Svelte AI tooling in the svelte and monorepo templates (default: yes)
       --no-svelte-ai          skip the Svelte AI tooling

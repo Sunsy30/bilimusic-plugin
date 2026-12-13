@@ -5,25 +5,36 @@ import type {Platform, ViewContribution} from './contract.js'
 import {PLUGIN_VIEW_TARGETS} from './contract.js'
 import {fail} from './errors.js'
 import type {PluginRolldownOptions} from './rolldown-options.js'
+import {isFlatStandardModule, isStandardModule} from './standard/paths.js'
 
 export const DEFAULT_VIEWS_ROOT = 'src/views'
 export const VIEWS_ENVIRONMENT = 'views'
 
+const viewEntryFiles = new Set(['view.config.ts', 'index.html'])
+
 /**
  * Mirrors discovery's recursion so the config hook can decide whether a
- * manifest-only build is needed without loading the bmplugin config.
+ * manifest-only build is needed without loading the bmplugin config. Flat
+ * standard views are only discovered at the views root, like discovery does.
  */
-export function hasViewEntries(viewsRoot: string): boolean {
+export function hasViewEntries(viewsRoot: string, root = true): boolean {
   if (!existsSync(viewsRoot)) return false
   const entries = readdirSync(viewsRoot, {withFileTypes: true})
-  if (entries.some(entry => entry.isFile() && entry.name === 'view.config.ts')) return true
+  if (
+    entries.some(
+      entry =>
+        entry.isFile() &&
+        (viewEntryFiles.has(entry.name) || isStandardModule(entry.name) || (root && isFlatStandardModule(entry.name)))
+    )
+  )
+    return true
   return entries.some(
     entry =>
       entry.isDirectory() &&
       !entry.name.startsWith('.') &&
       !entry.name.startsWith('_') &&
       entry.name !== 'node_modules' &&
-      hasViewEntries(join(viewsRoot, entry.name))
+      hasViewEntries(join(viewsRoot, entry.name), false)
   )
 }
 

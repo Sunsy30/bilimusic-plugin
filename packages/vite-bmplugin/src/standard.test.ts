@@ -57,6 +57,18 @@ describe('standard page build', () => {
     expect(() => assertPackageLayout(files, manifest)).not.toThrow()
   })
 
+  it('compiles the extracted runtime module for a discovered page', async () => {
+    const merged = join(root, 'src/views/songs/ui.tsx')
+    await mkdir(join(root, 'src/views/songs'), {recursive: true})
+    await writeFile(merged, 'this source is replaced by the extractor and must not be parsed')
+    await buildStandardPages(root, 'out', manifest, {
+      pages: [{id: 'songs', uiEntry: standard.uiEntry, source: merged, runtime: 'export default 1'}],
+      production: false
+    })
+    const code = await readFile(join(root, 'out', standard.uiEntry), 'utf8')
+    expect(code).toContain('as default')
+  })
+
   it('reports malformed uiEntry before looking for its source file', async () => {
     const bad = {...manifest, contributes: {views: [{...standard, uiEntry: 'code/../other.js'}]}}
     await expect(buildStandardPages(root, 'out', bad)).rejects.toThrow('views[0].uiEntry')
@@ -107,28 +119,32 @@ describe('standard page build', () => {
   it('rejects additional output files', async () => {
     await writeFile(source, 'export default 1')
     await expect(
-      buildStandardPages(root, 'out', manifest, () => [
-        {
-          name: 'extra-output',
-          generateBundle() {
-            this.emitFile({type: 'asset', fileName: 'extra.txt', source: 'extra'})
+      buildStandardPages(root, 'out', manifest, {
+        plugins: () => [
+          {
+            name: 'extra-output',
+            generateBundle() {
+              this.emitFile({type: 'asset', fileName: 'extra.txt', source: 'extra'})
+            }
           }
-        }
-      ])
+        ]
+      })
     ).rejects.toThrow('one ES module')
   })
 
   it('rejects other external modules even when a UI plugin marks them external', async () => {
     await writeFile(source, "export {default} from 'other-library'")
     await expect(
-      buildStandardPages(root, 'out', manifest, () => [
-        {
-          name: 'external-library',
-          resolveId(id) {
-            return id === 'other-library' ? {id, external: true} : null
+      buildStandardPages(root, 'out', manifest, {
+        plugins: () => [
+          {
+            name: 'external-library',
+            resolveId(id: string) {
+              return id === 'other-library' ? {id, external: true} : null
+            }
           }
-        }
-      ])
+        ]
+      })
     ).rejects.toThrow('one ES module')
   })
 
