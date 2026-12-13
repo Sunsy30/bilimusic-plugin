@@ -11,6 +11,7 @@ import type {
   SettingValue
 } from '@bilimusic/plugin-sdk'
 import {createMockBlob, type MockBlob} from './blob.js'
+import {createMockBlobApi, type MockBlobApi} from './blob-api.js'
 import {EventBus} from './events.js'
 import {createMockMcp, type MockMcp} from './mcp.js'
 import {validatePermissionRequests} from './permissions.js'
@@ -69,7 +70,10 @@ export interface MockState {
     values: Record<string, SettingValue>
   }
   readonly storage: MockStorage
+  /** Legacy positional blob helper; independent from `blobApi`. */
   readonly blob: MockBlob
+  /** SDK-shaped `sdk.blob` mock backed by its own store. */
+  readonly blobApi: MockBlobApi
   mcp: MockMcp
   readonly events: EventBus<{
     permissionChanged: {name: PermissionName; granted: boolean; available: boolean; reason?: CapabilityReason}
@@ -114,6 +118,7 @@ export function createMockState(options: MockStateOptions): MockState {
     permissionChanged: {name: PermissionName; granted: boolean; available: boolean; reason?: CapabilityReason}
   }>(now)
   const mcp = createMockMcp({pluginId: options.pluginId, granted: () => permissions})
+  const disposers: Array<() => void | Promise<void>> = []
   const state: MockState = {
     pluginId: options.pluginId,
     platform: options.platform ?? DEFAULT_PLATFORM,
@@ -130,10 +135,11 @@ export function createMockState(options: MockStateOptions): MockState {
     settings: {version: options.settings?.version ?? 1, revision: 0, fields, values},
     storage: createMockStorage(),
     blob: createMockBlob(now),
+    blobApi: createMockBlobApi({now, disposers}),
     events,
     settingsListeners: new Set(),
     mcp,
-    disposers: [],
+    disposers,
     now,
     match: options.match,
     deactivated: false

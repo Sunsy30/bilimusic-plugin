@@ -11,14 +11,16 @@ import type {
   SettingValue,
   StoragePartition
 } from '@bilimusic/plugin-sdk'
+import type {MockBlobApi} from './blob-api.js'
 import type {MockMcp} from './mcp.js'
 import {isPermissionName} from './permissions.js'
 import {refreshCapabilities, type MockState} from './state.js'
 
-/** SDK object returned by the testkit; `mcp` is the MCP-03 stand-in. */
+/** SDK object returned by the testkit; `mcp` is the MCP-03 stand-in and `blob` is SDK-shaped. */
 export interface MockSdk extends Sdk {
   readonly mcp: MockMcp
   readonly content: MockContent
+  readonly blob: MockBlobApi
 }
 
 const PAGE_SIZE = 100
@@ -211,6 +213,7 @@ export function createMockSdk(state: MockState): MockSdk {
     settings,
     diagnostics,
     storage: state.storage as Sdk['storage'],
+    blob: state.blobApi,
     mcp,
     views: content.sdk.views,
     workspace: unsupportedNamespace('workspace'),

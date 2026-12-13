@@ -1,5 +1,6 @@
 import {PluginError} from '@bilimusic/plugin-sdk'
 import type {ActivationContext, Json, LogEntry, PermissionName} from '@bilimusic/plugin-sdk'
+import type {MockBlobApi} from './blob-api.js'
 import type {MockBlob} from './blob.js'
 import type {MockMcp, MockToolDescriptor} from './mcp.js'
 import {isPermissionName} from './permissions.js'
@@ -20,7 +21,10 @@ export interface Testkit {
   readonly content: MockSdk['content']
   readonly mcp: MockMcp
   readonly storage: MockStorage
+  /** Legacy positional blob helper; plugins should use `sdk.blob`. */
   readonly blob: MockBlob
+  /** Same instance as `sdk.blob`, for direct assertions. */
+  readonly blobApi: MockBlobApi
   readonly logs: readonly LogEntry[]
   readonly permissions: ReadonlySet<PermissionName>
   /** Tool descriptors currently registered, namespaced by plugin id. */
@@ -66,6 +70,7 @@ export function createTestkit(options: TestkitOptions): Testkit {
     mcp: sdk.mcp,
     storage: state.storage,
     blob: state.blob,
+    blobApi: state.blobApi,
     get logs(): readonly LogEntry[] {
       return state.logs
     },
