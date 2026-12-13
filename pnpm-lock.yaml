@@ -452,6 +452,9 @@ importers:
       '@sunsy30-repo/bmfts':
         specifier: workspace:^
         version: link:../../packages/fts
+      '@sunsy30-repo/bmfts-minisearch':
+        specifier: workspace:^
+        version: link:../../packages/bmfts-minisearch
       preact:
         specifier: 11.3.0
         version: 11.3.0

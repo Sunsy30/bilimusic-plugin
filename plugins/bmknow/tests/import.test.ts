@@ -1,0 +1,277 @@
+import {createMockBlobApi, createMockStorage} from '@bilimusic/plugin-testkit'
+import {createIndex} from '@sunsy30-repo/bmfts-minisearch'
+import {describe, expect, it} from 'vitest'
+import {ENGINE_CONFIG} from '../src/contracts/descriptor.ts'
+import {decodeBmknowEnvelope} from '../src/contracts/envelope.ts'
+import {importSources, type ImportSourceInput} from '../src/index/import.ts'
+import {createGenerationStore, generationKeys} from '../src/index/generation.ts'
+import {sha256Hex} from '../src/index/sha256.ts'
+import {createTextStore} from '../src/index/text-store.ts'
+import {utf8Encode} from '../src/index/utf8.ts'
+import type {SourceConfig} from '../src/sources/model.ts'
+
+function source(overrides: Partial<SourceConfig> = {}): SourceConfig {
+  return {
+    id: 'notes',
+    title: 'Notes',
+    kind: 'manual',
+    location: 'notes',
+    chunk: {maxChars: 40, overlap: 0},
+    enabled: true,
+    ...overrides
+  }
+}
+
+function input(documents: ImportSourceInput['documents'], overrides: Partial<SourceConfig> = {}): ImportSourceInput {
+  return {source: source(overrides), documents}
+}
+
+function bytes(text: string): Uint8Array {
+  return utf8Encode(text)
+}
+
+function setup(): {
+  blob: ReturnType<typeof createMockBlobApi>
+  storage: ReturnType<typeof createMockStorage>
+} {
+  return {blob: createMockBlobApi(), storage: createMockStorage()}
+}
+
+async function codeOf(operation: () => unknown): Promise<string> {
+  try {
+    await operation()
+  } catch (error) {
+    return (error as {code?: string}).code ?? ''
+  }
+  throw new Error('expected the operation to fail')
+}
+
+const DOCUMENT = '# 知识库\n\n检索系统支持中文与 English。\n'
+
+describe('importSources', () => {
+  it('commits a manifest and engine envelope behind the pointer', async () => {
+    const {blob, storage} = setup()
+    const result = await importSources({
+      generation: 'g1',
+      sources: [input([{path: 'notes.md', bytes: bytes(DOCUMENT)}])],
+      blob,
+      storage,
+      now: () => 1234
+    })
+    expect(result).toMatchObject({documents: 1, chunks: 1, manifestBytes: expect.any(Number)})
+    expect(result.pointer.generation).toBe('g1')
+
+    const loaded = await createGenerationStore({blob, storage}).loadCurrent()
+    expect(loaded?.pointer).toEqual(result.pointer)
+    const payload = decodeBmknowEnvelope(loaded?.manifest ?? new Uint8Array(0))
+    expect(payload.createdAt).toBe(1234)
+    expect(payload.sources).toEqual([
+      {
+        id: 'notes',
+        title: 'Notes',
+        version: '1234',
+        hash: sha256Hex(bytes(DOCUMENT)),
+        importedAt: 1234,
+        enabled: true
+      }
+    ])
+    expect(payload.documents).toMatchObject([
+      {id: 'notes/notes.md', sourceId: 'notes', title: '知识库', path: 'notes.md', lineCount: 4}
+    ])
+    expect(payload.docStore).toEqual({store: 'blob', prefix: 'bmknow/index/g1/doc'})
+    expect(payload.engineIndex).toMatchObject({
+      key: generationKeys('g1').engineKey,
+      bytes: loaded?.engine.byteLength,
+      hash: sha256Hex(loaded?.engine ?? new Uint8Array(0))
+    })
+  })
+
+  it('stores original text so chunks reassemble to the document bytes', async () => {
+    const {blob, storage} = setup()
+    const text = '# 标题\n\n第一段内容。\n\nSecond paragraph with English words.\n'
+    await importSources({
+      generation: 'g1',
+      sources: [input([{path: 'a.md', bytes: bytes(text)}], {chunk: {maxChars: 12, overlap: 4}})],
+      blob,
+      storage
+    })
+    const payload = decodeBmknowEnvelope(
+      (await createGenerationStore({blob, storage}).loadCurrent())?.manifest ?? new Uint8Array(0)
+    )
+    const textStore = createTextStore({blob, generation: 'g1'})
+    const parts: Uint8Array[] = []
+    for (const chunk of payload.chunks) {
+      const ref = {
+        key: `${textStore.prefix}/${chunk.hash}.bin`,
+        bytes: chunk.byteEnd - chunk.byteStart,
+        hash: chunk.hash
+      }
+      parts.push(await textStore.read(ref))
+    }
+    const joined = parts.reduce((sum, part) => sum + part.byteLength, 0)
+    const stored = new Uint8Array(joined)
+    let offset = 0
+    for (const part of parts) {
+      stored.set(part, offset)
+      offset += part.byteLength
+    }
+    expect(stored).toEqual(bytes(text))
+  })
+
+  it('indexes chunk text so the engine answers Chinese queries', async () => {
+    const {blob, storage} = setup()
+    await importSources({
+      generation: 'g1',
+      sources: [input([{path: 'notes.md', bytes: bytes(DOCUMENT)}])],
+      blob,
+      storage
+    })
+    const loaded = await createGenerationStore({blob, storage}).loadCurrent()
+    const payload = decodeBmknowEnvelope(loaded?.manifest ?? new Uint8Array(0))
+    const engine = createIndex(ENGINE_CONFIG)
+    await engine.open(payload.descriptor, loaded?.engine ?? new Uint8Array(0))
+    const response = await engine.search({query: '检索'})
+    expect(response.hits[0]?.docId).toBe(payload.chunks[0]?.id)
+    await engine.close()
+  })
+
+  it('hashes a multi-document source from its sorted document hashes', async () => {
+    const {blob, storage} = setup()
+    const first = bytes('# One\n\nalpha')
+    const second = bytes('# Two\n\nbeta')
+    await importSources({
+      generation: 'g1',
+      sources: [
+        input([
+          {path: 'b.md', bytes: second},
+          {path: 'a.md', bytes: first}
+        ])
+      ],
+      blob,
+      storage
+    })
+    const payload = decodeBmknowEnvelope(
+      (await createGenerationStore({blob, storage}).loadCurrent())?.manifest ?? new Uint8Array(0)
+    )
+    const expected = sha256Hex(utf8Encode([sha256Hex(first), sha256Hex(second)].sort().join('\n')))
+    expect(payload.sources[0]?.hash).toBe(expected)
+    expect(payload.documents.map(document => document.id)).toEqual(['notes/a.md', 'notes/b.md'])
+  })
+
+  it('keeps disabled sources and the HTTPS location', async () => {
+    const {blob, storage} = setup()
+    await importSources({
+      generation: 'g1',
+      sources: [
+        input([{path: 'a.md', bytes: bytes('body')}], {
+          id: 'web',
+          title: 'Web',
+          kind: 'http',
+          location: 'https://example.com/notes.md',
+          enabled: false
+        })
+      ],
+      blob,
+      storage
+    })
+    const payload = decodeBmknowEnvelope(
+      (await createGenerationStore({blob, storage}).loadCurrent())?.manifest ?? new Uint8Array(0)
+    )
+    expect(payload.sources[0]).toMatchObject({
+      id: 'web',
+      url: 'https://example.com/notes.md',
+      enabled: false
+    })
+  })
+
+  it('rejects duplicate sources and documents', async () => {
+    const {blob, storage} = setup()
+    expect(
+      await codeOf(() =>
+        importSources({
+          generation: 'g1',
+          sources: [input([{path: 'a.md', bytes: bytes('one')}]), input([{path: 'b.md', bytes: bytes('two')}])],
+          blob,
+          storage
+        })
+      )
+    ).toBe('duplicate_id')
+    expect(
+      await codeOf(() =>
+        importSources({
+          generation: 'g1',
+          sources: [
+            input([
+              {path: 'a.md', bytes: bytes('one')},
+              {path: 'a.md', bytes: bytes('two')}
+            ])
+          ],
+          blob,
+          storage
+        })
+      )
+    ).toBe('duplicate_id')
+  })
+
+  it('rejects empty source lists and empty sources', async () => {
+    const {blob, storage} = setup()
+    expect(await codeOf(() => importSources({generation: 'g1', sources: [], blob, storage}))).toBe('invalid_document')
+    expect(await codeOf(() => importSources({generation: 'g1', sources: [input([])], blob, storage}))).toBe(
+      'invalid_document'
+    )
+  })
+
+  it('fences the commit against an older pointer revision', async () => {
+    const {blob, storage} = setup()
+    const first = await importSources({
+      generation: 'g1',
+      sources: [input([{path: 'a.md', bytes: bytes('one')}])],
+      blob,
+      storage
+    })
+    expect(
+      await codeOf(() =>
+        importSources({
+          generation: 'g2',
+          sources: [input([{path: 'a.md', bytes: bytes('two')}])],
+          blob,
+          storage,
+          expectedRevision: 'stale'
+        })
+      )
+    ).toBe('duplicate_id')
+    expect((await createGenerationStore({blob, storage}).loadCurrent())?.pointer).toEqual(first.pointer)
+  })
+
+  it('rejects an invalid generation id before writing anything', async () => {
+    const {blob, storage} = setup()
+    expect(
+      await codeOf(() =>
+        importSources({generation: '../g1', sources: [input([{path: 'a.md', bytes: bytes('x')}])], blob, storage})
+      )
+    ).toBe('invalid_config')
+    expect((await blob.list({prefix: 'bmknow/'})).items).toEqual([])
+  })
+
+  it('rejects a generation id that was already committed', async () => {
+    const {blob, storage} = setup()
+    const sources = [input([{path: 'a.md', bytes: bytes('one')}])]
+    await importSources({generation: 'g1', sources, blob, storage})
+    expect(await codeOf(() => importSources({generation: 'g1', sources, blob, storage}))).toBe('duplicate_id')
+  })
+
+  it('rejects invalid UTF-8 before writing text objects', async () => {
+    const {blob, storage} = setup()
+    expect(
+      await codeOf(() =>
+        importSources({
+          generation: 'g1',
+          sources: [input([{path: 'a.md', bytes: Uint8Array.from([0xc3, 0x28])}])],
+          blob,
+          storage
+        })
+      )
+    ).toBe('invalid_document')
+    expect((await blob.list({prefix: 'bmknow/'})).items).toEqual([])
+  })
+})

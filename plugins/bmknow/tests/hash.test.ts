@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import {describe, expect, it} from 'vitest'
 import {sha256Hex} from '../src/index/sha256.ts'
-import {utf8Encode, utf8Length} from '../src/index/utf8.ts'
+import {utf8Decode, utf8Encode, utf8Length} from '../src/index/utf8.ts'
 
 function nodeHash(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
@@ -55,5 +55,36 @@ describe('utf8', () => {
   it('encodes lone surrogates as three bytes', () => {
     expect(Array.from(utf8Encode('\ud800'))).toEqual([0xed, 0xa0, 0x80])
     expect(utf8Length('\ud800')).toBe(3)
+  })
+
+  it('decodes UTF-8 and round-trips through the encoder', () => {
+    for (const text of ['', 'ascii', '知识库', 'héllo 世界 😀', '\u007f\u0080\u07ff\u0800\uffff\u{10000}\u{10ffff}']) {
+      const encoded = new Uint8Array(Buffer.from(text, 'utf8'))
+      expect(utf8Decode(encoded)).toBe(text)
+      expect(utf8Encode(utf8Decode(encoded))).toEqual(encoded)
+    }
+  })
+
+  it('rejects malformed UTF-8 without returning replacement characters', () => {
+    const invalid = [
+      [0x80],
+      [0xc0, 0x80],
+      [0xc1, 0xbf],
+      [0xe0, 0x80, 0x80],
+      [0xe0, 0x9f, 0xbf],
+      [0xed, 0xa0, 0x80],
+      [0xf0, 0x8f, 0xbf, 0xbf],
+      [0xf4, 0x90, 0x80, 0x80],
+      [0xf5, 0x80, 0x80, 0x80],
+      [0xff],
+      [0xe4, 0xb8],
+      [0xe4, 0x28, 0x80]
+    ]
+    for (const bytes of invalid) {
+      expect(() => utf8Decode(Uint8Array.from(bytes))).toThrowError(/UTF-8|surrogate|out of range/)
+    }
+    expect(() => utf8Decode(Uint8Array.from([0xed, 0xa0, 0x80]))).toThrowError(
+      expect.objectContaining({code: 'invalid_document'})
+    )
   })
 })

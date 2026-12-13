@@ -1,8 +1,10 @@
 /**
  * UTF-8 helpers for the plugin backend. Embedded runtimes may not provide
- * `TextEncoder`, so encoding is spelled out; lone surrogates encode as three
- * bytes, matching the rest of the workspace.
+ * `TextEncoder` or `TextDecoder`, so both directions are spelled out; lone
+ * surrogates encode as three bytes, matching the rest of the workspace.
  */
+
+import {bmknowError} from '../contracts/errors.ts'
 
 /**
  * Counts the UTF-8 bytes of a string.
@@ -54,4 +56,65 @@ export function utf8Encode(text: string): Uint8Array {
     }
   }
   return bytes
+}
+
+function invalidDocument(message: string): never {
+  throw bmknowError('invalid_document', `text: ${message}`)
+}
+
+interface Lead {
+  code: number
+  continuation: number
+  minimum: number
+}
+
+function leadByte(first: number): Lead | undefined {
+  if (first < 0x80) return {code: first, continuation: 0, minimum: 0}
+  if (first >= 0xc2 && first <= 0xdf) return {code: first & 0x1f, continuation: 1, minimum: 0x80}
+  if (first >= 0xe0 && first <= 0xef) return {code: first & 0x0f, continuation: 2, minimum: 0x800}
+  if (first >= 0xf0 && first <= 0xf4) return {code: first & 0x07, continuation: 3, minimum: 0x10000}
+  return undefined
+}
+
+function decodeScalar(bytes: Uint8Array, index: number): {code: number; width: number} {
+  const lead = leadByte(bytes[index] ?? 0)
+  if (lead === undefined) invalidDocument('invalid UTF-8 leading byte')
+  let code = lead.code
+  for (let offset = 1; offset <= lead.continuation; offset += 1) {
+    const byte = bytes[index + offset]
+    if (byte === undefined) invalidDocument('truncated UTF-8 sequence')
+    if ((byte & 0xc0) !== 0x80) invalidDocument('invalid UTF-8 continuation byte')
+    code = (code << 6) | (byte & 0x3f)
+  }
+  if (code < lead.minimum) invalidDocument('overlong UTF-8 sequence')
+  if (code >= 0xd800 && code <= 0xdfff) invalidDocument('UTF-8 sequence encodes a surrogate')
+  if (code > 0x10ffff) invalidDocument('UTF-8 sequence is out of range')
+  return {code, width: lead.continuation + 1}
+}
+
+/**
+ * Decodes canonical UTF-8 bytes, rejecting truncated sequences, overlong forms,
+ * surrogate code points and values above U+10FFFF. Round-tripping through
+ * {@link utf8Encode} reproduces the input exactly, which keeps chunk byte
+ * ranges and hashes stable.
+ *
+ * @param bytes - UTF-8 bytes.
+ * @returns Decoded text.
+ * @throws FtsError with code `invalid_document` when the bytes are not UTF-8.
+ */
+export function utf8Decode(bytes: Uint8Array): string {
+  const parts: string[] = []
+  let text = ''
+  let index = 0
+  while (index < bytes.length) {
+    const {code, width} = decodeScalar(bytes, index)
+    text += String.fromCodePoint(code)
+    index += width
+    if (text.length >= 8192) {
+      parts.push(text)
+      text = ''
+    }
+  }
+  parts.push(text)
+  return parts.join('')
 }
