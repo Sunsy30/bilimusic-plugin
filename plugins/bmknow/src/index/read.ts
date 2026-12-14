@@ -243,6 +243,9 @@ export async function readDocument(options: ReadOptions): Promise<ReadResult> {
   const maxChars = expectMaxChars(options.maxChars)
   const before = expectNeighbor(options.before, 'read.before')
   const after = expectNeighbor(options.after, 'read.after')
+  if (options.chunkId !== undefined && (options.lineStart !== undefined || options.lineEnd !== undefined)) {
+    throw bmknowError('invalid_config', 'read: chunkId cannot be combined with lineStart or lineEnd')
+  }
   const {payload, generation, document, chunks} = await loadDocument(options.blob, options.storage, options.docId)
   if (chunks.length === 0) throw bmknowError('parse_error', 'document: has no chunks')
 
@@ -250,9 +253,6 @@ export async function readDocument(options: ReadOptions): Promise<ReadResult> {
   let anchorEnd: number
   let anchor: ChunkRef | undefined
   if (options.chunkId !== undefined) {
-    if (options.lineStart !== undefined || options.lineEnd !== undefined) {
-      throw bmknowError('invalid_config', 'read: chunkId cannot be combined with lineStart or lineEnd')
-    }
     anchor = chunks.find(chunk => chunk.id === options.chunkId)
     if (anchor === undefined) {
       throw bmknowError('invalid_document', 'read: chunk is not in the current generation')

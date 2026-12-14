@@ -302,6 +302,7 @@ describe('readTool', () => {
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', lineStart: 0}))).toBe('lineStart')
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', lineEnd: 0}))).toBe('lineEnd')
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', chunkId: ''}))).toBe('chunkId')
+    expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', chunkId: 42}))).toBe('chunkId')
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', before: -1}))).toBe('before')
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', after: 1.5}))).toBe('after')
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', maxChars: 0}))).toBe('maxChars')

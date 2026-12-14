@@ -63,7 +63,8 @@ export type ReadResult = {
   path?: string
   /** Citation URL, only for HTTP sources. */
   url?: string
-  /** Markdown heading path of the returned range, outermost first. */
+  /** Markdown heading path of the returned range (the anchor chunk's path
+   * for chunk-anchored reads), outermost first. */
   headingPath?: string[]
   /** 1-based first line returned, inclusive. */
   lineStart: number
