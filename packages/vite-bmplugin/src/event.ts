@@ -5,9 +5,10 @@ import {assertUnique, expectArray, expectEnum, fail} from './validation.js'
 /**
  * Declares the activation events for a `src/activation.ts` default export.
  * Activation events wake the plugin from a cold start; runtime subscriptions
- * still belong in `activate()`. The list is deduplicated, limited to
- * `LIMITS.activationEvents` entries, and replaces generated events wholesale
- * in `manifest.contributes.activationEvents`.
+ * still belong in `activate()`. This module supplies the generated list. When
+ * `manifest.contributes.activationEvents` is present, that explicit list
+ * replaces this one wholesale instead of extending it. The list is deduplicated
+ * and limited to `LIMITS.activationEvents` entries.
  *
  * @example
  * ```ts

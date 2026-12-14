@@ -142,7 +142,8 @@ export function validateIconThemeDocument(value: unknown, label = 'icon theme'):
  * Defines an icon theme for a `src/icons/<id>.ts` default export. The adapter
  * validates the document, emits `icons/<id>.json`, and records
  * `{id, title, entry}` in `manifest.contributes.iconThemes`. The id comes from
- * the file name and the title is removed from the JSON.
+ * the file name and the title is removed from the JSON. An explicit icon theme
+ * with the same id in `manifest.contributes.iconThemes` replaces this entry.
  *
  * @example
  * ```ts

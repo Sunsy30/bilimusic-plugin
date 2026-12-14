@@ -22,6 +22,12 @@ async function readable(file: string): Promise<boolean> {
   }
 }
 
+/**
+ * Finds the plugin config next to `package.json`. Candidates are tried in the
+ * order of {@link CONFIG_CANDIDATES}: `bmplugin.config.ts`, then `.mts`, `.mjs`
+ * and `.js`. The first existing file wins and the others are not read; loading
+ * fails when none exists. The selected module must have a default export.
+ */
 export async function findBmpluginConfig(projectDir: string): Promise<string> {
   const root = resolve(projectDir)
   for (const candidate of CONFIG_CANDIDATES) {

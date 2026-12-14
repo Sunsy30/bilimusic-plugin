@@ -53,9 +53,18 @@ export const PLUGIN_CATEGORIES: readonly PluginCategory[] = [
 ]
 
 /**
- * Manifest contributions. Discovered convention files are merged into this
- * object by id; array-valued fields listed here replace the generated value
- * wholly when the merge rule says so.
+ * Manifest contributions. Convention discoveries merge into this object using
+ * these rules:
+ *
+ * - `commands`, `views`, `themes` and `iconThemes` merge by id: an explicit
+ *   entry with the same id replaces the discovered entry, and entries with new
+ *   ids are appended.
+ * - `configuration.fields` merge by key; an explicit field with the same key
+ *   replaces the discovered field.
+ * - `activationEvents` is authoritative when present: the explicit list
+ *   replaces `src/activation.ts` wholesale instead of extending it.
+ * - `icons`, `slots`, `settings` and `deviceLayout` have no convention file and
+ *   are explicit only.
  */
 export interface ContributesConfig {
   /** Explicit commands, merged by id with `src/commands/*.ts` discoveries. */
@@ -104,8 +113,10 @@ export interface ManifestConfig {
    */
   id?: string
   /**
-   * Platforms the plugin supports. Read only from this field; code plugins
-   * default to desktop platforms while pure theme plugins may default to all.
+   * Platforms the plugin supports. When omitted, a plugin with an entry,
+   * views, commands, activation events, configuration or providers defaults to
+   * the desktop platforms; a plugin with only themes and/or icon themes
+   * defaults to every platform.
    * @default desktop platforms for code plugins, every platform for pure theme plugins
    */
   platforms?: readonly Platform[]

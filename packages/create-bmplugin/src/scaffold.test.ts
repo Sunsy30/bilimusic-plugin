@@ -161,7 +161,7 @@ describe('scaffold generation', () => {
         'src/main.ts',
         'src/activation.ts',
         'src/configuration.ts',
-        'src/commands/hello.ts',
+        'src/commands/example.ts',
         'src/commands/lib/greeting.ts',
         'src/themes/example.ts',
         'src/icons/example.ts',
@@ -169,7 +169,7 @@ describe('scaffold generation', () => {
         'src/views/home/index.html',
         'src/views/home/main.ts',
         'tests/manifest.test.ts',
-        'tests/hello.test.ts',
+        'tests/example.test.ts',
         'assets/.gitkeep',
         'marketplace/icon.png',
         'marketplace/screenshots/.gitkeep'
@@ -192,17 +192,40 @@ describe('scaffold generation', () => {
   it('writes a merged standard view module and no explicit view manifest entry', async () => {
     const standard = await scaffold('standard-preact')
     expect(standard.files).toEqual(
-      expect.arrayContaining(['src/main.ts', 'src/views/home/ui.tsx', 'bmplugin.config.ts', 'README.md'])
+      expect.arrayContaining([
+        'src/main.ts',
+        'src/views/home/ui.tsx',
+        'src/commands/example.ts',
+        'src/themes/example.ts',
+        'src/icons/example.ts',
+        'src/activation.ts',
+        'src/configuration.ts',
+        'src/env.d.ts',
+        'bmplugin.config.ts',
+        'README.md'
+      ])
     )
     const config = await readFile(join(standard.directory, 'bmplugin.config.ts'), 'utf8')
     expect(config).not.toContain('uiEntry')
     expect(config).not.toContain('"views"')
     const ui = await readFile(join(standard.directory, 'src/views/home/ui.tsx'), 'utf8')
-    expect(ui).toContain('defineStandardView<HomeState>')
+    expect(ui).toContain('defineStandardView<ExampleViewState>')
+    expect(ui).toContain("title: 'Example view'")
     expect(ui).toContain('components: [Button]')
+    expect(ui).toContain('QuickJS')
+    const command = await readFile(join(standard.directory, 'src/commands/example.ts'), 'utf8')
+    expect(command).toContain('Auto-discovery')
+    expect(command).toContain("title: 'Example command'")
+    expect(await readFile(join(standard.directory, 'src/themes/example.ts'), 'utf8')).toContain(
+      "title: 'Example theme'"
+    )
+    expect(await readFile(join(standard.directory, 'src/icons/example.ts'), 'utf8')).toContain(
+      "title: 'Example icon theme'"
+    )
     const readme = await readFile(join(standard.directory, 'README.md'), 'utf8')
     expect(readme).toContain('src/views/<id>/ui.tsx')
-    expect(readme).toContain('List every host component')
+    expect(readme).toContain('How discovery works')
+    expect(readme).toContain('Merge priority')
   })
 
   it('writes the README commands with the selected package manager', async () => {
@@ -280,10 +303,10 @@ describe('scaffold generation', () => {
     expect(files).toContain('src/views/home/main.ts')
     expect(files).not.toContain('src/activation.ts')
     expect(files).not.toContain('src/configuration.ts')
-    expect(files).not.toContain('src/commands/hello.ts')
+    expect(files).not.toContain('src/commands/example.ts')
     expect(files).not.toContain('src/themes/example.ts')
     expect(files).not.toContain('src/icons/example.ts')
-    expect(files).not.toContain('tests/hello.test.ts')
+    expect(files).not.toContain('tests/example.test.ts')
     expect(await readFile(join(directory, 'src/main.ts'), 'utf8')).toBe('export function activate(): void {}\n')
     expect(await readFile(join(directory, 'bmplugin.config.ts'), 'utf8')).not.toContain('permissions:')
   })
@@ -294,9 +317,9 @@ describe('scaffold generation', () => {
     expect(files).toContain('src/commands/.gitkeep')
     expect(files).toContain('src/themes/.gitkeep')
     expect(files).toContain('src/icons/.gitkeep')
-    expect(files).not.toContain('src/commands/hello.ts')
+    expect(files).not.toContain('src/commands/example.ts')
     expect(files).not.toContain('src/activation.ts')
-    expect(files).not.toContain('tests/hello.test.ts')
+    expect(files).not.toContain('tests/example.test.ts')
     expect(await readFile(join(directory, 'bmplugin.config.ts'), 'utf8')).not.toContain('permissions:')
   })
 

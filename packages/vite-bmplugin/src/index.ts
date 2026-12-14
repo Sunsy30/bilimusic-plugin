@@ -42,7 +42,10 @@ export interface BmpluginOptions {
    * @default 'src/main.ts'
    */
   entry?: string | false
-  /** Additional Vite plugins applied to each standard page build. */
+  /**
+   * Additional Vite plugins applied to each standard page build. Return them
+   * from a function so each page build gets a fresh plugin instance.
+   */
   uiPlugins?: () => import('vite').PluginOption[]
   /**
    * Emit source maps. Development builds default to on; set `true` to also ship
@@ -51,8 +54,10 @@ export interface BmpluginOptions {
    */
   sourcemap?: boolean
   /**
-   * Root scanned for view directories. Defaults to `src/views`; every
-   * `view.config.ts` below it contributes a `views` entry.
+   * Root scanned for views. Defaults to `src/views`. Directories below it are
+   * scanned recursively: `ui.*` contributes a standard view, `index.html` a
+   * webview, and an optional sibling `view.config.ts` overrides their
+   * metadata. Flat `*.tsx`/`*.jsx` modules at the root are standard views too.
    * @default 'src/views'
    */
   views?: string

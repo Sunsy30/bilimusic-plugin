@@ -90,7 +90,9 @@ export function validateCommandContribution(value: unknown, label = 'command man
  * Defines a command for a `src/commands/<id>.ts` default export. The adapter
  * reads the returned manifest during the build and bundles the handler into
  * `code/main.js`; commands never become separate entry points. The id is taken
- * from the file name.
+ * from the file name and the title falls back to it. An explicit command with
+ * the same id in `manifest.contributes.commands` replaces this manifest entry;
+ * the handler still comes from this module.
  *
  * @example
  * ```ts

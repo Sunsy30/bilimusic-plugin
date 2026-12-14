@@ -79,7 +79,7 @@ if (container !== null) {
         'App.tsx': `export function App() {
   return (
     <main>
-      <h1>Home</h1>
+      <h1>Example view</h1>
       <p>This view runs in the WebView. Ask the backend for data through view.request().</p>
     </main>
   )
@@ -108,7 +108,7 @@ const container = document.querySelector('#app')
 if (container !== null) createApp(App).mount(container)
 `,
         'App.vue': `<script setup lang="ts">
-const title = 'Home'
+const title = 'Example view'
 </script>
 
 <template>
@@ -135,7 +135,7 @@ const title = 'Home'
       viewEntry: 'main.svelte',
       viewFiles: {
         'main.svelte': `<script lang="ts">
-  const title = 'Home'
+  const title = 'Example view'
 </script>
 
 <main>
@@ -164,7 +164,7 @@ export default {
     viewFiles: {
       'main.ts': `const container = document.querySelector('#app')
 if (container !== null) {
-  container.textContent = 'Hello from the Home view'
+  container.textContent = 'Hello from the example view'
 }
 `
     },
@@ -334,7 +334,9 @@ import {registerCommands} from 'virtual:bmplugin/commands'
 import config from './configuration'
 
 export async function activate(sdk: Sdk): Promise<void> {
+  // Binds every auto-discovered src/commands/<id>.ts handler.
   registerCommands(sdk)
+  // Typed settings defined in src/configuration.ts; defaults are applied by the host.
   config.connect(sdk)
 }
 `
@@ -376,7 +378,7 @@ describe('plugin package', () => {
 `
 }
 
-function helloTest(): string {
+function exampleTest(): string {
   return `import {describe, expect, it} from 'vitest'
 import {greeting} from '../src/commands/lib/greeting'
 
@@ -395,11 +397,11 @@ function readme(context: TemplateContext, template: TemplateName): string {
     ? `
 ## Replace the examples
 
-- src/commands/hello.ts declares the "hello" command and only uses the workspace.notify permission.
+- src/commands/example.ts declares the "Example command" and only uses the workspace.notify permission; the file name is the command id.
 - src/commands/lib/greeting.ts is a helper; only top-level src/commands/*.ts files are discovered as commands.
-- src/activation.ts contributes the player.trackChanged activation event.
-- src/configuration.ts contributes the settings field shown in the settings page.
-- src/themes/example.ts and src/icons/example.ts contribute neutral example themes.
+- src/activation.ts contributes the player.trackChanged activation event; an explicit activationEvents list replaces it.
+- src/configuration.ts contributes the settings field shown in the settings page; fields merge by key.
+- src/themes/example.ts and src/icons/example.ts contribute the "Example theme" and "Example icon theme".
 - assets/ receives static files copied into the package assets/ directory.
 
 Delete an example to remove its contribution from the manifest. Keep the files in sync with
@@ -500,18 +502,24 @@ export default defineActivationEvents(['player.trackChanged'])
 const config = defineConfiguration({
   settingsVersion: 1,
   fields: [
-    {key: 'greeting', label: 'Greeting', scope: 'device', type: 'string', maxLength: 40, default: 'Hello'}
+    {key: 'greeting', label: 'Example greeting', scope: 'device', type: 'string', maxLength: 40, default: 'Hello'}
   ]
 })
 
 export default config
 export type Settings = SettingsOf<(typeof config)['fields']>
 `,
-    'src/commands/hello.ts': `import {defineCommand} from '@bilimusic/vite-bmplugin/command'
+    'src/commands/example.ts': `import {defineCommand} from '@bilimusic/vite-bmplugin/command'
 import {greeting} from './lib/greeting.ts'
 
+/**
+ * Auto-discovery: every top-level src/commands/<id>.ts module whose default
+ * export is defineCommand() becomes command <id>. The file name is the id and
+ * the title falls back to the id when omitted. An explicit entry with the same
+ * id under manifest.contributes.commands in bmplugin.config.ts wins.
+ */
 export default defineCommand({
-  title: 'Say hello',
+  title: 'Example command',
   description: 'Shows a greeting notification.',
   handler: async sdk => {
     await sdk.workspace.notify({severity: 'info', message: greeting('world')})
@@ -524,6 +532,12 @@ export default defineCommand({
 `,
     'src/themes/example.ts': `import {defineTheme} from '@bilimusic/vite-bmplugin/theme'
 
+/**
+ * Auto-discovery: every top-level src/themes/<id>.ts module whose default
+ * export is defineTheme() contributes theme <id>. The file name is the id and
+ * the title is required. An explicit entry with the same id in
+ * manifest.contributes.themes wins.
+ */
 export default defineTheme({
   title: 'Example theme',
   light: {background: '#ffffff', surface: '#f5f5f5', textPrimary: '#1a1a1a'},
@@ -532,8 +546,13 @@ export default defineTheme({
 `,
     'src/icons/example.ts': `import {defineIconTheme} from '@bilimusic/vite-bmplugin/icon-theme'
 
+/**
+ * Auto-discovery: every top-level src/icons/<id>.ts module whose default export
+ * is defineIconTheme() contributes icon theme <id>. The file name is the id.
+ * An explicit entry with the same id in manifest.contributes.iconThemes wins.
+ */
 export default defineIconTheme({
-  title: 'Example icons',
+  title: 'Example icon theme',
   defaults: {viewBox: '0 0 24 24', mode: 'fill'},
   icons: {
     play: ['M8 5v14l11-7Z'],
@@ -541,7 +560,7 @@ export default defineIconTheme({
   }
 })
 `,
-    'tests/hello.test.ts': helloTest()
+    'tests/example.test.ts': exampleTest()
   }
 }
 
@@ -596,7 +615,7 @@ import '@bilimusic/vite-bmplugin/client'
     `import {defineWebView} from '@bilimusic/vite-bmplugin/view'
 
 export default defineWebView({
-  title: 'Home'
+  title: 'Example view'
 })
 `
   )
@@ -607,7 +626,7 @@ export default defineWebView({
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Home</title>
+    <title>Example view</title>
   </head>
   <body>
     <div id="app"></div>
@@ -972,7 +991,7 @@ import '@bilimusic/vite-bmplugin/client'
     `import {defineWebView} from '@bilimusic/vite-bmplugin/view'
 
 export default defineWebView({
-  title: 'Home'
+  title: 'Example view'
 })
 `
   )
@@ -983,7 +1002,7 @@ export default defineWebView({
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Home</title>
+    <title>Example view</title>
   </head>
   <body>
     <div id="app"></div>

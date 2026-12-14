@@ -289,7 +289,9 @@ function requireConnected<Fields extends readonly SettingField[]>(
 /**
  * Defines the plugin configuration for the `src/configuration.ts` default
  * export. Fields are validated and frozen once, and typed reads infer each
- * value from the declared field literal.
+ * value from the declared field literal. The adapter merges these fields by
+ * key with `manifest.contributes.configuration.fields`; an explicit field with
+ * the same key wins.
  *
  * Declare fields inline, or with `as const satisfies readonly SettingField[]`
  * when keeping them in a variable; otherwise their keys and discriminants
