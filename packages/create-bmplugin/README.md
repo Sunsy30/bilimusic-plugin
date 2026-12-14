@@ -48,6 +48,12 @@ Preact，Vue、React、Svelte 使用各自的自定义页（WebView）模板。
 - `view-only` — 最小后端入口加一个视图
 - `monorepo` — pnpm workspace，生成完整 Svelte 示例插件与普通共享包
 
+除 `view-only` 和 `--minimal` 外，每个模板都会生成可构建的示例：标准页模板包含
+`src/commands/example.ts`、`src/themes/example.ts`、`src/icons/example.ts`、
+`src/activation.ts` 和 `src/configuration.ts`，其他模板也包含对应的命令、主题、图标主题、
+激活事件和设置。示例文件用注释说明自动发现位置、id/title 回退和显式配置的覆盖优先级，
+构建安装后可直接看到 "Example view"/"Example command"，也可以就地改成自己的实现。
+
 ## 常用参数
 
 - `--template <name>` — 选择模板，默认 `standard-preact`

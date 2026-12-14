@@ -14,7 +14,7 @@ const INITIAL_VERSION = '0.1.0'
 const ENTRY_FILE = 'code/main.js'
 const STANDARD_PREVIEW_VIEW = {
   id: 'home',
-  title: 'Home',
+  title: 'Example view',
   presentation: 'page',
   renderer: 'standard',
   registration: 'home',
@@ -45,7 +45,7 @@ export function manifestPreview(options: ResolvedOptions): unknown {
   return {
     ...base,
     ...standardManifest,
-    contributes: {...standardManifest.contributes, views: [STANDARD_PREVIEW_VIEW]}
+    contributes: {views: [STANDARD_PREVIEW_VIEW]}
   }
 }
 

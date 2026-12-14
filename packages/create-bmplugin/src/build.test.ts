@@ -126,7 +126,7 @@ describe('generated project', () => {
     expect(built.manifest.id).toBe('author.' + sanitizePackageName(basename(directory)))
     expect(built.manifest.entry).toBe('code/main.js')
     expect(built.manifest.contributes?.views?.map(view => view.id)).toEqual(['home'])
-    expect(built.manifest.contributes?.commands?.map(command => command.id)).toEqual(['hello'])
+    expect(built.manifest.contributes?.commands?.map(command => command.id)).toEqual(['example'])
     expect(built.manifest.contributes?.themes?.map(theme => theme.id)).toEqual(['example'])
     expect(built.manifest.contributes?.iconThemes?.map(theme => theme.id)).toEqual(['example'])
     expect(built.manifest.contributes?.activationEvents).toEqual(['player.trackChanged'])
@@ -149,8 +149,14 @@ describe('generated project', () => {
     expect(built.manifest.contributes?.views?.[0]).toMatchObject({
       id: 'home',
       renderer: 'standard',
-      uiEntry: 'code/home/ui.js'
+      uiEntry: 'code/home/ui.js',
+      title: 'Example view'
     })
+    expect(built.manifest.contributes?.commands?.map(command => command.id)).toEqual(['example'])
+    expect(built.manifest.contributes?.themes?.map(theme => theme.id)).toEqual(['example'])
+    expect(built.manifest.contributes?.iconThemes?.map(theme => theme.id)).toEqual(['example'])
+    expect(built.manifest.contributes?.activationEvents).toEqual(['player.trackChanged'])
+    expect(built.manifest.contributes?.configuration?.fields).toHaveLength(1)
     expect(built.files.has('code/main.js')).toBe(true)
     expect(built.files.has('code/home/ui.js')).toBe(true)
     expect(built.files.has('code/ui.js')).toBe(false)
