@@ -27,9 +27,15 @@ export type ViewComponent<T> = ((props: ViewProps<T>) => unknown) | (new (props:
 
 /** Fields shared by webview and standard view declarations. */
 interface ViewCommon {
-  /** View id. Defaults to the directory or flat file name. */
+  /**
+   * View id. Precedence: this value, then `defineStandardView().id`, then the
+   * view directory (or flat module) name.
+   */
   id?: string
-  /** Display title. Defaults to the id, or the sibling `index.html` title for webviews. */
+  /**
+   * Display title. Precedence: this value, then `defineStandardView().title`,
+   * then the sibling `index.html` `<title>` for webviews, then the id.
+   */
   title?: string
   /** How the host presents the view. */
   presentation?: 'page' | 'panel' | 'dialog'
@@ -45,7 +51,11 @@ export interface ViewConfigInput extends ViewCommon {
   renderer?: 'standard' | 'webview'
   /** Host registration slot for standard views. Defaults to the id. */
   registration?: string
-  /** Host components used by a standard view when the `ui.*` module does not declare them. */
+  /**
+   * Host components used by a standard view. These are unioned with the
+   * `components` declared by the `ui.*` module; neither source replaces the
+   * other.
+   */
   components?: readonly StandardComponent[]
   /** Webview shown when the host cannot render a standard page. */
   fallback?: string
@@ -125,6 +135,12 @@ function validateStandard(view: Record<string, unknown>, label: string): void {
  * to `'standard'`; use {@link defineWebView} for a webview view. The UI module
  * for a standard view lives next to the config as `ui.*`.
  *
+ * `view.config.ts` is discovered anywhere below the views root. Values here
+ * override metadata extracted from the sibling `ui.*` module, and `components`
+ * from both sources are unioned. A directory that has `view.config.ts` but
+ * neither `ui.*` nor `index.html` is a build error; directories without any of
+ * the three are ignored.
+ *
  * @example
  * ```ts
  * import {defineView} from '@bilimusic/vite-bmplugin/view'
@@ -167,6 +183,14 @@ export function defineWebView<const Definition extends WebViewInput>(
  * build adapter extracts the metadata statically and replaces this call with a
  * `preactView(ui)` runtime module; the function itself is never executed by the
  * adapter for a merged `ui.*` file.
+ *
+ * The module is discovered at `src/views/<id>/ui.tsx|ts|jsx|js`, or flat at
+ * `src/views/<id>.tsx|jsx`. The id comes from the directory/file name unless
+ * this definition or the sibling `view.config.ts` sets one. Title precedence is
+ * `view.config.ts` > this `title` > id; `components` are unioned across both.
+ * Standard views render in the host QuickJS realm, so they cannot use DOM
+ * globals, Node built-ins or `@bilimusic/plugin-sdk`; call the SDK from the
+ * backend entry instead.
  */
 export function defineStandardView<T>(
   definition: StandardViewInput<T>

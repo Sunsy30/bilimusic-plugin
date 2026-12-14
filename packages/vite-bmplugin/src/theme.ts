@@ -22,7 +22,8 @@ export interface ThemeDefinition extends ThemeInput {
  * Defines a color theme for a `src/themes/<id>.ts` default export. The adapter
  * validates the document, emits `themes/<id>.json`, and records
  * `{id, title, entry}` in `manifest.contributes.themes`. The id comes from the
- * file name and the title is removed from the JSON.
+ * file name and the title is removed from the JSON. An explicit theme with the
+ * same id in `manifest.contributes.themes` replaces the generated entry.
  *
  * @example
  * ```ts
