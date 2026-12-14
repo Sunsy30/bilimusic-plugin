@@ -16,7 +16,7 @@ import type {MockMcp} from './mcp.js'
 import {isPermissionName} from './permissions.js'
 import {refreshCapabilities, type MockState} from './state.js'
 
-/** SDK object returned by the testkit; `mcp` is the MCP-03 stand-in and `blob` is SDK-shaped. */
+/** SDK object returned by the testkit; `mcp` mirrors the SDK 1.7.0 registry and `blob` is SDK-shaped. */
 export interface MockSdk extends Sdk {
   readonly mcp: MockMcp
   readonly content: MockContent
@@ -198,7 +198,10 @@ export function createMockSdk(state: MockState): MockSdk {
         state.disposers.push(() => registration.dispose())
         return registration
       }),
+    unregisterTool: name => state.mcp.unregisterTool(name),
+    prune: () => state.mcp.prune(),
     listTools: () => state.mcp.listTools(),
+
     callTool: (name, args) => state.mcp.callTool(name, args),
     has: name => state.mcp.has(name),
     get size(): number {

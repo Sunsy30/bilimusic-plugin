@@ -315,12 +315,12 @@ importers:
   packages/create-bmplugin:
     dependencies:
       '@bilimusic/plugin-tools':
-        specifier: 1.3.0
-        version: 1.3.0
+        specifier: 1.4.0
+        version: 1.4.0
     devDependencies:
       '@bilimusic/plugin-sdk':
-        specifier: 1.5.0
-        version: 1.5.0
+        specifier: 1.7.0
+        version: 1.7.0
       '@bilimusic/plugin-ui':
         specifier: 1.2.0
         version: 1.2.0(preact@11.3.0)
@@ -392,17 +392,17 @@ importers:
   packages/plugin-testkit:
     dependencies:
       '@bilimusic/plugin-sdk':
-        specifier: 1.5.0
-        version: 1.5.0
+        specifier: 1.7.0
+        version: 1.7.0
 
   packages/vite-bmplugin:
     dependencies:
       '@bilimusic/plugin-sdk':
-        specifier: 1.5.0
-        version: 1.5.0
+        specifier: 1.7.0
+        version: 1.7.0
       '@bilimusic/plugin-tools':
-        specifier: 1.3.0
-        version: 1.3.0
+        specifier: 1.4.0
+        version: 1.4.0
       '@jridgewell/gen-mapping':
         specifier: ^0.3.13
         version: 0.3.13
@@ -438,8 +438,8 @@ importers:
   plugins/bmknow:
     dependencies:
       '@bilimusic/plugin-sdk':
-        specifier: 1.5.0
-        version: 1.5.0
+        specifier: 1.7.0
+        version: 1.7.0
       '@bilimusic/plugin-ui':
         specifier: 1.2.0
         version: 1.2.0(preact@11.3.0)
@@ -463,8 +463,8 @@ importers:
         specifier: workspace:^
         version: link:../../packages/plugin-testkit
       '@bilimusic/plugin-tools':
-        specifier: 1.3.0
-        version: 1.3.0
+        specifier: 1.4.0
+        version: 1.4.0
       '@bilimusic/vite-bmplugin':
         specifier: workspace:^
         version: link:../../packages/vite-bmplugin
@@ -500,11 +500,14 @@ packages:
     resolution: {integrity: sha512-mE7CnaDw8d6YZeACu9N6OVAI/XJ0G4QmWGBfQ0jC+1UOvZheAwPeygLhDZ1sCce9lR4q/NuCfa4r6Jqs86Mgcg==}
     engines: {node: '>=6.9.0'}
 
-  '@bilimusic/plugin-sdk@1.5.0':
-    resolution: {integrity: sha512-CW6+SgPTSnWz/k8NZ32RSfafnBDZZLTilBdZiSi2xj3OuzEtFZJP+KEGO4UoUcSyMHmJepsrBeYT2FAiAhtFvw==}
+  '@bilimusic/plugin-sdk@1.6.0':
+    resolution: {integrity: sha512-hxXsSSwa/4Ge+jnkWRS07OKSZm3BPyjWHL9Iu9IWDPnFBdF2YVHFbKyjipP70Ux5auBhyvxQL5BN9Vuz6CqjBw==}
 
-  '@bilimusic/plugin-tools@1.3.0':
-    resolution: {integrity: sha512-xfNeNqUkDFQRhAjunjkv8hT2MFquULa8ClhDV/Wvs3hPs+5Wttixe9Lv8hIsnnznT3TFujrA+gy2pnNLb7N5cg==}
+  '@bilimusic/plugin-sdk@1.7.0':
+    resolution: {integrity: sha512-a72CEcjV9rnJXJpGRWq5VzQUGSMJ3aCYLIMI+XfCEqfdrQsuq++0xO5tNkYTwo9bC0QvJ9MCu8oTv/sZ+NFlhw==}
+
+  '@bilimusic/plugin-tools@1.4.0':
+    resolution: {integrity: sha512-d2I+8+6IP7dBEhjkOj8PwUMh12nb6RwLqfvv2H2SV84LrPgQylB7u9vTzsz1G+rm3HEkC7qdChVF0mJkYhVIZQ==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -2583,11 +2586,13 @@ snapshots:
       '@babel/helper-string-parser': 7.29.17
       '@babel/helper-validator-identifier': 7.29.17
 
-  '@bilimusic/plugin-sdk@1.5.0': {}
+  '@bilimusic/plugin-sdk@1.6.0': {}
 
-  '@bilimusic/plugin-tools@1.3.0':
+  '@bilimusic/plugin-sdk@1.7.0': {}
+
+  '@bilimusic/plugin-tools@1.4.0':
     dependencies:
-      '@bilimusic/plugin-sdk': 1.5.0
+      '@bilimusic/plugin-sdk': 1.6.0
       '@iconify/utils': 3.1.7
       esbuild: 0.28.2
       saxes: 6.0.0

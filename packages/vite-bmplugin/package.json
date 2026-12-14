@@ -58,8 +58,8 @@
     "bench": "node bench/build.ts"
   },
   "dependencies": {
-    "@bilimusic/plugin-sdk": "1.5.0",
-    "@bilimusic/plugin-tools": "1.3.0",
+    "@bilimusic/plugin-sdk": "1.7.0",
+    "@bilimusic/plugin-tools": "1.4.0",
     "@jridgewell/gen-mapping": "^0.3.13",
     "@jridgewell/trace-mapping": "^0.3.31",
     "oxc-parser": "0.127.0"

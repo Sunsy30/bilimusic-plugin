@@ -6,7 +6,7 @@ export type ToolRisk = 'read' | 'write' | 'destructive' | 'external'
 /** Confirmation policy from D-31. */
 export type ToolConfirm = 'never' | 'always' | 'risk'
 
-/** D-31 tool descriptor shape; registration waits for the MCP SDK surface. */
+/** D-31 tool descriptor shape registered through `sdk.mcp.registerTool`. */
 export interface ToolDescriptor {
   name: string
   title?: string

@@ -80,7 +80,7 @@ export const SEARCH_TOOL: ToolDescriptor = {
   },
   risk: 'read',
   confirm: 'never',
-  requiredPermissions: []
+  requiredPermissions: ['storage.blob']
 }
 
 function expectQuery(record: Record<string, unknown>): string {

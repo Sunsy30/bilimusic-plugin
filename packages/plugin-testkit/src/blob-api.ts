@@ -184,7 +184,7 @@ function compareKeys(left: string, right: string): number {
 
 /**
  * Builds an in-memory `sdk.blob` that follows the host rules published with
- * SDK 1.5.0: 256-byte keys, 1 MiB call caps, last-key cursors, revision-pinned
+ * SDK 1.7.0: 256-byte keys, 1 MiB call caps, last-key cursors, revision-pinned
  * read leases, streamed uploads with continuous offsets, quotas and
  * `storage.changed` notifications. Unlike the legacy `MockBlob`, keys are
  * rejected the way the host rejects them, and values may be streamed in

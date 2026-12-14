@@ -5,8 +5,8 @@ import {SEARCH_TOOL} from './search.ts'
 import {SOURCE_TOOLS} from './sources.ts'
 
 /**
- * Every read-only bmknow tool. Registration with the host waits for
- * `sdk.mcp.registerTool`; a registration layer can iterate this list.
+ * Every read-only bmknow tool. `register.ts` selects the subset that can run
+ * with the configured storage; the rest stays in the catalog for later wiring.
  */
 export const KNOWLEDGE_TOOLS: readonly ToolDescriptor[] = [...SOURCE_TOOLS, SEARCH_TOOL, READ_TOOL]
 
