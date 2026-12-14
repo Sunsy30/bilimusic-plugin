@@ -1,5 +1,6 @@
 import type {Sdk} from '@bilimusic/plugin-sdk'
 import {createSettings, type SettingsActions} from './settings/editor.ts'
+import {loadSources} from './sources/store.ts'
 import {registerKnowledgeTools} from './tools/register.ts'
 
 /**
@@ -14,12 +15,38 @@ async function canServeMcp(sdk: Sdk): Promise<boolean> {
 }
 
 /**
+ * Whether a persisted source configuration exists and is intact. A damaged
+ * configuration is reported and treated as absent so the base tools still
+ * register; one bad entry must not disable knowledge search and read.
+ */
+async function hasSourceConfig(sdk: Sdk): Promise<boolean> {
+  try {
+    const loaded = await loadSources(sdk.storage)
+    if (loaded.problems.length > 0) {
+      await sdk.diagnostics
+        .log('warning', 'sources.config_invalid', {problemCount: loaded.problems.length})
+        .catch(() => undefined)
+      return false
+    }
+    return loaded.revision !== null
+  } catch (error) {
+    await sdk.diagnostics
+      .log('warning', 'sources.config_unreadable', {
+        message: error instanceof Error ? error.message : String(error)
+      })
+      .catch(() => undefined)
+    return false
+  }
+}
+
+/**
  * bmknow activation entry. The settings page is a standard view; its validation
- * runs here so the view stays a pure component tree. Search and read are
- * registered as MCP tools when the host serves MCP; the source tools wait for
- * persisted source config.
+ * and persistence run here so the view stays a pure component tree. Search and
+ * read are registered as MCP tools when the host serves MCP; the source tools
+ * join them only after a valid source configuration has been saved.
  */
 export async function activate(sdk: Sdk): Promise<void> {
-  sdk.views.handle<SettingsActions>('settings', createSettings())
-  if (await canServeMcp(sdk)) await registerKnowledgeTools(sdk)
+  sdk.views.handle<SettingsActions>('settings', createSettings({storage: sdk.storage}))
+  if (!(await canServeMcp(sdk))) return
+  await registerKnowledgeTools(sdk, {sources: await hasSourceConfig(sdk)})
 }

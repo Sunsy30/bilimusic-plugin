@@ -45,7 +45,7 @@ export default defineStandardView<SettingsState>({
         />
         {error.length > 0 ? <Text value={error} tone="danger" /> : null}
         <Stack direction="row" gap="small">
-          <Button label="校验配置" onPress={() => 'submit'} />
+          <Button label="保存配置" onPress={() => 'submit'} />
           <Button label="恢复默认" tone="secondary" onPress={() => 'reset'} />
         </Stack>
         {output.length > 0 ? <Text value={output} /> : null}

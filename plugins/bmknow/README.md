@@ -1,6 +1,6 @@
 # bmknow
 
-BiliMusic 知识库插件。当前已实现清单、标准页设置界面、来源与分块配置校验、索引构建、检索命中映射、按行读取，并在宿主启用 MCP 服务时通过 SDK 1.7.0 的 `sdk.mcp.registerTool` 注册 `search` 与 `read` 两个只读工具。blob 持久化使用 `sdk.blob`（`storage.blob`）。
+BiliMusic 知识库插件。当前已实现清单、标准页设置界面、来源与分块配置校验与持久化、索引构建、检索命中映射、按行读取，并在宿主启用 MCP 服务时通过 SDK 1.7.0 的 `sdk.mcp.registerTool` 注册 `search` 与 `read`；已保存来源配置时还会注册 `list-sources` 与 `describe-source`。blob 持久化使用 `sdk.blob`（`storage.blob`）。
 
 ## 范围
 
@@ -21,7 +21,7 @@ BiliMusic 知识库插件。当前已实现清单、标准页设置界面、来�
 - `src/index/import.ts`：一次完整构建。先校验并准备全部来源（空来源、非法 UTF-8、重复来源/文档路径、启用来源超过 20 都在这里失败），再在内存里建索引（引擎文档 id 就是 chunkId，字段为 title/headingPath/body，overlap 只进 body），序列化并编码 manifest；只有这些都成功后才认领代目录（目录已有对象或并发构建会以 `duplicate_id` 拒绝复用同一 generation id，`build.lock` 是创建型对象），写原文对象，最后通过代际仓库提交并切换指针。来源 `hash` 单个文档时就是文档哈希，多个文档时为排序后哈希以换行连接的 SHA-256；`version` 取导入时间文本；禁用的来源仍然导入，`enabled` 原样写入 manifest。提交失败后先读 `index/current`：只有指针既不是本代、历史里也没有本代时才删除本次认领的代目录（提交错误是二义的，宿主可能已落盘再报错；读指针失败按“可能已提交”处理，不删除）。已知的围栏冲突与写入失败会立即归还配额；若删除本身失败，`cleanup` 仍会兜底，该 generation id 在目录清空前不可复用。提交成功后 `build.lock` 保留为 1 字节对象，随代目录一起回收，仅用于认领阶段的互斥。引擎信封同样受 `MAX_INDEX_BYTES` 限制。
 - `src/index/search.ts`：从当前指针加载代，打开引擎并把每个 hit（引擎文档 id 即 chunkId）映射回 chunk、文档与来源。禁用来源在引擎扫描后过滤；最多扫描引擎契约上限 100 条，`limit` 默认 10、上限 50，`offset` 在过滤后分页，`truncated` 同时考虑引擎扫描与分页。`snippet` 从原文对象读取（校验大小与哈希），围绕第一个命中词取约 60 个码点、压成单行纯文本，截断不拆代理对。返回 `SearchHit` / `SearchResult`（`src/contracts/results.ts`），没有提交代时返回 `generation: null` 的空结果。
 - `src/index/read.ts`：按 1-based 行区间读取文档。按 `byteStart` 排序该文档的 chunk（manifest 按 id 排序，十进制 #偏移不是数值序），读取覆盖行区间的连续 chunk 字节、一次解码后按行裁剪，保留原始 CRLF；最多累计 `maxChars * 4 + 4` 字节，超出后按码点截断并置 `truncated`。`maxChars` 默认 4000、上限 8000；未知文档报 `invalid_document`，非法行区间与 `maxChars` 报 `invalid_config`，原文对象缺失/损坏报 `parse_error`。
-- 激活时先读取 `sdk.host.getInfo().capabilities['mcp.serve']`，只有 `available` 且 `granted` 时才由 `registerKnowledgeTools` 跑 `assertToolCatalog`，再把 `search` / `read` 的 handler 绑定到当前 `sdk.blob` 与 `sdk.storage` 并调用 `sdk.mcp.registerTool`；宿主未提供该能力（或仍 gate 掉）时跳过注册，设置页照常激活。单个工具注册被拒时记录 `mcp.tool.registration_failed` warning 并继续尝试其余工具，避免 MCP 故障带倒设置页。注销由宿主在插件停用时完成，testkit 也按真实签名提供了幂等的 `unregisterTool`。`list-sources` / `describe-source` 等来源配置能持久化后再注册。contracts 只依赖 `bmfts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。索引依赖 `@sunsy30-repo/bmfts-minisearch`。
+- 激活时先读取 `sdk.host.getInfo().capabilities['mcp.serve']`，只有 `available` 且 `granted` 时才由 `registerKnowledgeTools` 跑 `assertToolCatalog`，再把 `search` / `read` 的 handler 绑定到当前 `sdk.blob` 与 `sdk.storage` 并调用 `sdk.mcp.registerTool`；宿主未提供该能力（或仍 gate 掉）时跳过注册，设置页照常激活。单个工具注册被拒时记录 `mcp.tool.registration_failed` warning 并继续尝试其余工具，避免 MCP 故障带倒设置页。注销由宿主在插件停用时完成，testkit 也按真实签名提供了幂等的 `unregisterTool`。激活时读取 `sources/config`：存在且完好的配置会追加注册 `list-sources` / `describe-source`（它们只依赖 KV，不需要 `storage.blob`）；配置缺失、损坏或读取失败时仍只注册 `search` / `read`，损坏时记录 `sources.config_invalid` / `sources.config_unreadable` warning。contracts 只依赖 `bmfts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。索引依赖 `@sunsy30-repo/bmfts-minisearch`。
 - 运行时约定：`@msgpack/msgpack` 与 `@bufbuild/protobuf` 在模块加载时使用 `TextEncoder`/`TextDecoder`，BiliMusic 的 QuickJS 后端由 `plugin_runtime/platform.js` 注入这两个类。宿主的 `TextEncoder` 只有 `encode`，而 msgpack 对超过 50 个 UTF-16 单元的字符串调用 `encodeInto`（manifest 里的 64 位哈希必然走到），所以 `src/contracts/environment.ts` 在缺失时补一个符合规范的 `encodeInto`；原生运行时已有该方法，不会安装。插件自己的 utf8/哈希实现仍是纯 JS。后端没有 WHATWG `URL`，所以来源与 manifest 的 HTTPS 校验共用 `src/sources/location.ts` 的无 `URL` 解析器，避免配置通过、导入时才失败。
 
 ## 校验规则
@@ -44,6 +44,6 @@ BiliMusic 知识库插件。当前已实现清单、标准页设置界面、来�
 1. 构建后装入 0.6.2 及以上宿主，打开“知识库设置”。当前 0.6.2 仍 gate 掉 `mcp.serve`，因此这一步应能在没有 MCP 工具的情况下完成。
 2. 分别切换浅色/深色主题，确认字段标签、按钮和错误文字对比度正常；标准组件由宿主渲染，主题应自动跟随。
 3. 窄窗口下确认表单可用、无横向滚动。
-4. 提交 `id = Manual`、`http://` 地址或 `overlap > maxChars / 2`，确认错误可见；修正后点“校验配置”显示规范化 JSON。
+4. 提交 `id = Manual`、`http://` 地址或 `overlap > maxChars / 2`，确认错误可见；修正后点“保存配置”，确认提示已保存，并在重新激活后于 MCP 客户端看到 `list-sources` / `describe-source`。
 5. 点“恢复默认”，确认输入框回到默认值（依赖 `revision` 重建节点）。
-6. 在已启用 MCP 服务并授予 `mcp.serve` 的宿主上，于 MCP 客户端确认能看到 `sunsy30.bmknow.search` 与 `sunsy30.bmknow.read`，调用 `search` 返回当前代索引的命中；未启用 MCP 的宿主不显示这两个工具，但设置页仍可用。
+6. 在已启用 MCP 服务并授予 `mcp.serve` 的宿主上，于 MCP 客户端确认能看到 `sunsy30.bmknow.search` 与 `sunsy30.bmknow.read`，调用 `search` 返回当前代索引的命中；保存过来源配置时还应看到 `sunsy30.bmknow.list-sources` 与 `sunsy30.bmknow.describe-source`，其返回与设置页保存的内容一致。未启用 MCP 的宿主不显示这些工具，但设置页仍可用。
