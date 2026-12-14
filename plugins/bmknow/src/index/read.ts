@@ -1,7 +1,7 @@
 import {decodeBmknowEnvelope} from '../contracts/envelope.ts'
 import {bmknowError} from '../contracts/errors.ts'
-import type {ReadResult} from '../contracts/results.ts'
-import type {BmknowPayload, ChunkRef} from '../contracts/types.ts'
+import type {ContextResult, ReadResult} from '../contracts/results.ts'
+import type {BmknowPayload, ChunkRef, DocumentMeta} from '../contracts/types.ts'
 import {chunkBlobRef} from './chunk-text.ts'
 import {createGenerationStore, type GenerationStoreOptions} from './generation.ts'
 import {createTextStore} from './text-store.ts'
@@ -20,6 +20,16 @@ export interface ReadOptions extends Pick<GenerationStoreOptions, 'blob' | 'stor
   lineStart?: number
   /** 1-based last line, inclusive. Defaults to the document's last line. */
   lineEnd?: number
+  /** Maximum characters returned, clamped to {@link MAX_READ_CHARS}. */
+  maxChars?: number
+}
+
+/** Dependencies and request for {@link contextDocument}. */
+export interface ContextOptions extends Pick<GenerationStoreOptions, 'blob' | 'storage'> {
+  /** Document id from a search hit or the manifest. */
+  docId: string
+  /** Anchor chunk id from a search hit. */
+  chunkId: string
   /** Maximum characters returned, clamped to {@link MAX_READ_CHARS}. */
   maxChars?: number
 }
@@ -70,6 +80,37 @@ function orderedChunks(chunks: readonly ChunkRef[], docId: string): ChunkRef[] {
   return chunks.filter(chunk => chunk.docId === docId).sort((left, right) => left.byteStart - right.byteStart)
 }
 
+interface LoadedDocument {
+  payload: BmknowPayload
+  generation: string
+  document: DocumentMeta
+  chunks: ChunkRef[]
+}
+
+/**
+ * Loads the current generation and resolves one enabled document. Disabled or
+ * missing sources are rejected here so `read` and `context` cannot return text
+ * that search deliberately hides.
+ */
+async function loadDocument(
+  blob: ReadOptions['blob'],
+  storage: ReadOptions['storage'],
+  docId: string
+): Promise<LoadedDocument> {
+  const loaded = await createGenerationStore({blob, storage}).loadCurrent()
+  if (loaded === null) throw bmknowError('invalid_document', 'document: no index generation is committed')
+  const payload = decodeBmknowEnvelope(loaded.manifest)
+  const document = payload.documents.find(entry => entry.id === docId)
+  if (document === undefined) {
+    throw bmknowError('invalid_document', 'document: is not in the current generation')
+  }
+  const source = payload.sources.find(entry => entry.id === document.sourceId)
+  if (source === undefined || !source.enabled) {
+    throw bmknowError('invalid_document', 'document: belongs to a disabled source')
+  }
+  return {payload, generation: loaded.pointer.generation, document, chunks: orderedChunks(payload.chunks, docId)}
+}
+
 interface CoveredRead {
   parts: Uint8Array[]
   stopped: boolean
@@ -113,34 +154,25 @@ async function readCovered(
   return {parts, stopped}
 }
 
-/**
- * Reads a 1-based line range from one document by concatenating the stored
- * chunks that cover it. Chunk boundaries are character boundaries, so the
- * bytes are decoded once after concatenation and never split a UTF-8 scalar.
- *
- * @param options - Document id, optional line range and size limit, plus the
- *   Blob/KV namespaces.
- * @returns The exact text of the returned lines and whether a limit applied.
- * @throws FtsError with a stable code for an unknown document, invalid range
- *   or damaged generation.
- */
-export async function readDocument(options: ReadOptions): Promise<ReadResult> {
-  const maxChars = expectMaxChars(options.maxChars)
-  const loaded = await createGenerationStore({blob: options.blob, storage: options.storage}).loadCurrent()
-  if (loaded === null) throw bmknowError('invalid_document', 'document: no index generation is committed')
-  const payload = decodeBmknowEnvelope(loaded.manifest)
-  const document = payload.documents.find(entry => entry.id === options.docId)
-  if (document === undefined) {
-    throw bmknowError('invalid_document', 'document: is not in the current generation')
-  }
-  const lineStart = expectLine(options.lineStart, 1, 'read.lineStart')
-  const lineEnd = expectLine(options.lineEnd, document.lineCount, 'read.lineEnd')
-  if (lineEnd < lineStart || lineEnd > document.lineCount) {
-    throw bmknowError('invalid_config', 'read: line range is outside the document')
-  }
+interface ReadRangeOptions {
+  blob: ReadOptions['blob']
+  payload: BmknowPayload
+  generation: string
+  document: DocumentMeta
+  chunks: readonly ChunkRef[]
+  lineStart: number
+  lineEnd: number
+  maxChars: number
+}
 
-  const chunks = orderedChunks(payload.chunks, document.id)
-  if (chunks.length === 0) throw bmknowError('parse_error', 'document: has no chunks')
+/**
+ * Reads a validated 1-based line range from one document by concatenating the
+ * stored chunks that cover it. Chunk boundaries are character boundaries, so
+ * the bytes are decoded once after concatenation and never split a UTF-8
+ * scalar.
+ */
+async function readRange(options: ReadRangeOptions): Promise<ReadResult> {
+  const {payload, generation, document, chunks, lineStart, lineEnd, maxChars} = options
   const covered = chunks.filter(chunk => chunk.lineEnd >= lineStart && chunk.lineStart <= lineEnd)
   const first = covered[0]
   const last = covered.at(-1)
@@ -148,7 +180,7 @@ export async function readDocument(options: ReadOptions): Promise<ReadResult> {
     throw bmknowError('parse_error', 'document: chunks do not cover the requested lines')
   }
 
-  const textStore = createTextStore({blob: options.blob, generation: loaded.pointer.generation})
+  const textStore = createTextStore({blob: options.blob, generation})
   const {parts, stopped} = await readCovered(textStore, payload, covered, first, last, lineStart, maxChars)
 
   const lines = decodeText(parts).split('\n')
@@ -164,7 +196,7 @@ export async function readDocument(options: ReadOptions): Promise<ReadResult> {
   const visibleEnd = text.endsWith('\n') ? lineStart + newlines - 1 : lineStart + newlines
 
   const result: ReadResult = {
-    generation: loaded.pointer.generation,
+    generation,
     docId: document.id,
     sourceId: document.sourceId,
     title: document.title,
@@ -174,9 +206,104 @@ export async function readDocument(options: ReadOptions): Promise<ReadResult> {
     truncated
   }
   if (document.path !== undefined) result.path = document.path
+  if (first.headingPath !== undefined) result.headingPath = [...first.headingPath]
   const source = payload.sources.find(entry => entry.id === document.sourceId)
   if (source?.url !== undefined) result.url = source.url
   return result
+}
+
+/**
+ * Reads a 1-based line range from one enabled document.
+ *
+ * @param options - Document id, optional line range and size limit, plus the
+ *   Blob/KV namespaces.
+ * @returns The exact text of the returned lines and whether a limit applied.
+ * @throws FtsError with a stable code for an unknown or disabled document,
+ *   invalid range or damaged generation.
+ */
+export async function readDocument(options: ReadOptions): Promise<ReadResult> {
+  const maxChars = expectMaxChars(options.maxChars)
+  const {payload, generation, document, chunks} = await loadDocument(options.blob, options.storage, options.docId)
+  const lineStart = expectLine(options.lineStart, 1, 'read.lineStart')
+  const lineEnd = expectLine(options.lineEnd, document.lineCount, 'read.lineEnd')
+  if (lineEnd < lineStart || lineEnd > document.lineCount) {
+    throw bmknowError('invalid_config', 'read: line range is outside the document')
+  }
+  if (chunks.length === 0) throw bmknowError('parse_error', 'document: has no chunks')
+  return readRange({blob: options.blob, payload, generation, document, chunks, lineStart, lineEnd, maxChars})
+}
+
+function sameHeadingPath(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
+  if (left === undefined || right === undefined) return left === right
+  return left.length === right.length && left.every((part, index) => part === right[index])
+}
+
+/**
+ * Reads the structure around one chunk: the anchor, the contiguous heading
+ * section that contains it, and one neighbour on each side. Line ranges are
+ * merged into one inclusive range, then truncated like {@link readDocument}.
+ *
+ * @param options - Document id, anchor chunk id, optional size limit, plus
+ *   the Blob/KV namespaces.
+ * @returns The merged context range with the anchor chunk id and heading path.
+ * @throws FtsError for an unknown or disabled document, unknown chunk, or
+ *   damaged generation.
+ */
+export async function contextDocument(options: ContextOptions): Promise<ContextResult> {
+  const maxChars = expectMaxChars(options.maxChars)
+  const {payload, generation, document, chunks} = await loadDocument(options.blob, options.storage, options.docId)
+  if (chunks.length === 0) throw bmknowError('parse_error', 'document: has no chunks')
+  const anchorIndex = chunks.findIndex(chunk => chunk.id === options.chunkId)
+  const anchor = chunks[anchorIndex]
+  if (anchorIndex < 0 || anchor === undefined) {
+    throw bmknowError('invalid_document', 'context: chunk is not in the current generation')
+  }
+
+  let firstIndex = anchorIndex
+  while (firstIndex > 0) {
+    const previous = chunks[firstIndex - 1]
+    if (previous === undefined || !sameHeadingPath(previous.headingPath, anchor.headingPath)) break
+    firstIndex -= 1
+  }
+  let lastIndex = anchorIndex
+  while (lastIndex + 1 < chunks.length) {
+    const next = chunks[lastIndex + 1]
+    if (next === undefined || !sameHeadingPath(next.headingPath, anchor.headingPath)) break
+    lastIndex += 1
+  }
+  if (firstIndex > 0) firstIndex -= 1
+  if (lastIndex < chunks.length - 1) lastIndex += 1
+
+  const selected = chunks.slice(firstIndex, lastIndex + 1)
+  const firstSelected = selected[0]
+  const lastSelected = selected.at(-1)
+  if (firstSelected === undefined || lastSelected === undefined) {
+    throw bmknowError('parse_error', 'context: no chunks cover the anchor')
+  }
+  let lineStart = firstSelected.lineStart
+  let lineEnd = firstSelected.lineEnd
+  for (const chunk of selected) {
+    lineStart = Math.min(lineStart, chunk.lineStart)
+    lineEnd = Math.max(lineEnd, chunk.lineEnd)
+  }
+  if (lineStart < 1 || lineEnd > document.lineCount) {
+    throw bmknowError('parse_error', 'context: chunk lines are outside the document')
+  }
+
+  const result = await readRange({
+    blob: options.blob,
+    payload,
+    generation,
+    document,
+    chunks,
+    lineStart,
+    lineEnd,
+    maxChars
+  })
+  const context: ContextResult = {...result, chunkId: anchor.id}
+  if (anchor.headingPath !== undefined) context.headingPath = [...anchor.headingPath]
+  else delete context.headingPath
+  return context
 }
 
 function decodeText(parts: readonly Uint8Array[]): string {

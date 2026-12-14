@@ -7,8 +7,10 @@ import {MAX_SEARCH_LIMIT} from '../src/index/search.ts'
 import {utf8Encode} from '../src/index/utf8.ts'
 import {assertToolCatalog, KNOWLEDGE_TOOLS} from '../src/tools/catalog.ts'
 import {ToolInputError} from '../src/tools/descriptor.ts'
+import {contextTool, CONTEXT_TOOL} from '../src/tools/context.ts'
 import {readTool, READ_TOOL} from '../src/tools/read.ts'
 import {searchTool, SEARCH_TOOL} from '../src/tools/search.ts'
+import {statusTool, STATUS_TOOL} from '../src/tools/status.ts'
 import type {SourceConfig} from '../src/sources/model.ts'
 
 const PLUGIN_ID = 'sunsy30.bmknow'
@@ -73,7 +75,9 @@ describe('KNOWLEDGE_TOOLS', () => {
       'sunsy30.bmknow.list-sources',
       'sunsy30.bmknow.describe-source',
       'sunsy30.bmknow.search',
-      'sunsy30.bmknow.read'
+      'sunsy30.bmknow.read',
+      'sunsy30.bmknow.context',
+      'sunsy30.bmknow.status'
     ])
     for (const tool of KNOWLEDGE_TOOLS) {
       expect(() => validateToolDescriptor(tool, PLUGIN_ID)).not.toThrow()
@@ -100,6 +104,15 @@ describe('KNOWLEDGE_TOOLS', () => {
         maxChars: {minimum: 1, maximum: MAX_READ_CHARS}
       }
     })
+    expect(CONTEXT_TOOL.inputSchema).toMatchObject({
+      required: ['docId', 'chunkId'],
+      properties: {
+        docId: {minLength: 1},
+        chunkId: {minLength: 1},
+        maxChars: {minimum: 1, maximum: MAX_READ_CHARS}
+      }
+    })
+    expect(STATUS_TOOL.inputSchema).toEqual({type: 'object', additionalProperties: false, properties: {}})
   })
 
   it('rejects duplicate and foreign tool names', () => {
@@ -107,9 +120,10 @@ describe('KNOWLEDGE_TOOLS', () => {
     expect(() => assertToolCatalog([{...SEARCH_TOOL, name: 'other.search'}])).toThrow(/must start with/u)
   })
 
-  it('requires the blob permission used by both handlers', () => {
-    expect(SEARCH_TOOL.requiredPermissions).toEqual(['storage.blob'])
-    expect(READ_TOOL.requiredPermissions).toEqual(['storage.blob'])
+  it('requires the blob permission used by the handlers', () => {
+    for (const tool of [SEARCH_TOOL, READ_TOOL, CONTEXT_TOOL, STATUS_TOOL]) {
+      expect(tool.requiredPermissions).toEqual(['storage.blob'])
+    }
   })
 })
 
@@ -119,8 +133,15 @@ describe('tool registration shape', () => {
     const {blob, storage} = setup()
     await mcp.registerTool(SEARCH_TOOL, args => searchTool({blob, storage}, args))
     await mcp.registerTool(READ_TOOL, args => readTool({blob, storage}, args))
+    await mcp.registerTool(CONTEXT_TOOL, args => contextTool({blob, storage}, args))
+    await mcp.registerTool(STATUS_TOOL, args => statusTool({blob, storage}, args))
     await seed(blob, storage)
-    expect(mcp.listTools().map(tool => tool.name)).toEqual(['sunsy30.bmknow.read', 'sunsy30.bmknow.search'])
+    expect(mcp.listTools().map(tool => tool.name)).toEqual([
+      'sunsy30.bmknow.context',
+      'sunsy30.bmknow.read',
+      'sunsy30.bmknow.search',
+      'sunsy30.bmknow.status'
+    ])
     expect(await mcp.callTool('sunsy30.bmknow.search', {query: 'alpha', limit: 1})).toMatchObject({
       generation: 'g1',
       hits: [{docId: 'notes/notes.md'}]
@@ -128,6 +149,15 @@ describe('tool registration shape', () => {
     expect(await mcp.callTool('sunsy30.bmknow.read', {docId: 'notes/notes.md', lineEnd: 1})).toMatchObject({
       text: '# Alpha'
     })
+    const search = (await mcp.callTool('sunsy30.bmknow.search', {query: 'alpha', limit: 1})) as {
+      hits: {chunkId: string}[]
+    }
+    const hit = search.hits[0]
+    if (hit === undefined) throw new Error('expected a search hit')
+    expect(await mcp.callTool('sunsy30.bmknow.context', {docId: 'notes/notes.md', chunkId: hit.chunkId})).toMatchObject(
+      {chunkId: hit.chunkId, docId: 'notes/notes.md'}
+    )
+    expect(await mcp.callTool('sunsy30.bmknow.status')).toMatchObject({state: 'ready', generation: 'g1'})
   })
 })
 
@@ -247,5 +277,44 @@ describe('readTool', () => {
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', lineEnd: 0}))).toBe('lineEnd')
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', maxChars: 0}))).toBe('maxChars')
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', lineend: 2}))).toBe('lineend')
+  })
+})
+
+describe('contextTool', () => {
+  it('reads context around a search hit and enforces maxChars', async () => {
+    const {blob, storage} = setup()
+    await seed(blob, storage)
+    const search = await searchTool({blob, storage}, {query: 'alpha', limit: 1})
+    const chunkId = search.hits[0]?.chunkId
+    if (chunkId === undefined) throw new Error('expected a search hit')
+    await expect(
+      contextTool({blob, storage}, {docId: 'notes/notes.md', chunkId, maxChars: MAX_READ_CHARS})
+    ).resolves.toMatchObject({generation: 'g1', docId: 'notes/notes.md', chunkId, truncated: false})
+    expect(
+      await fieldOf(() =>
+        contextTool({blob, storage}, {docId: 'notes/notes.md', chunkId, maxChars: MAX_READ_CHARS + 1})
+      )
+    ).toBe('maxChars')
+  })
+
+  it('rejects malformed arguments with the field name', async () => {
+    const {blob, storage} = setup()
+    expect(await fieldOf(() => contextTool({blob, storage}, []))).toBe('args')
+    expect(await fieldOf(() => contextTool({blob, storage}, {}))).toBe('docId')
+    expect(await fieldOf(() => contextTool({blob, storage}, {docId: ''}))).toBe('docId')
+    expect(await fieldOf(() => contextTool({blob, storage}, {docId: 'x'}))).toBe('chunkId')
+    expect(await fieldOf(() => contextTool({blob, storage}, {docId: 'x', chunkId: ''}))).toBe('chunkId')
+    expect(await fieldOf(() => contextTool({blob, storage}, {docId: 'x', chunkId: 'y', maxChars: 0}))).toBe('maxChars')
+    expect(await fieldOf(() => contextTool({blob, storage}, {docId: 'x', chunkId: 'y', extra: 1}))).toBe('extra')
+  })
+})
+
+describe('statusTool', () => {
+  it('accepts empty arguments and rejects malformed arguments', async () => {
+    const {blob, storage} = setup()
+    await expect(statusTool({blob, storage}, null)).resolves.toMatchObject({state: 'empty'})
+    expect(await fieldOf(() => statusTool({blob, storage}, []))).toBe('args')
+    expect(await fieldOf(() => statusTool({blob, storage}, 'x'))).toBe('args')
+    expect(await fieldOf(() => statusTool({blob, storage}, {limit: 1}))).toBe('limit')
   })
 })

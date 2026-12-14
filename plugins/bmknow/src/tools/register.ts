@@ -1,8 +1,10 @@
 import type {Json, Sdk} from '@bilimusic/plugin-sdk'
 import {assertToolCatalog, KNOWLEDGE_TOOLS} from './catalog.ts'
+import {contextTool, CONTEXT_TOOL} from './context.ts'
 import type {ToolDescriptor} from './descriptor.ts'
 import {readTool, READ_TOOL} from './read.ts'
 import {searchTool, SEARCH_TOOL} from './search.ts'
+import {statusTool, STATUS_TOOL} from './status.ts'
 import {DESCRIBE_SOURCE_TOOL, describeSourceTool, LIST_SOURCES_TOOL, listSourcesTool} from './sources.ts'
 
 /**
@@ -11,7 +13,7 @@ import {DESCRIBE_SOURCE_TOOL, describeSourceTool, LIST_SOURCES_TOOL, listSources
  * configuration; registering them before that would advertise a feature the
  * plugin cannot serve.
  */
-export const REGISTERED_TOOLS = [SEARCH_TOOL, READ_TOOL] as const
+export const REGISTERED_TOOLS = [SEARCH_TOOL, READ_TOOL, CONTEXT_TOOL, STATUS_TOOL] as const
 
 /** Source tools, registered together when {@link registerKnowledgeTools} is
  * told that a configuration exists. */
@@ -22,6 +24,8 @@ type ToolHandler = (sdk: Sdk, args: Json) => Promise<Json>
 const HANDLERS: Readonly<Record<string, ToolHandler>> = {
   [SEARCH_TOOL.name]: (sdk, args) => searchTool({blob: sdk.blob, storage: sdk.storage}, args),
   [READ_TOOL.name]: (sdk, args) => readTool({blob: sdk.blob, storage: sdk.storage}, args),
+  [CONTEXT_TOOL.name]: (sdk, args) => contextTool({blob: sdk.blob, storage: sdk.storage}, args),
+  [STATUS_TOOL.name]: (sdk, args) => statusTool({blob: sdk.blob, storage: sdk.storage}, args),
   [LIST_SOURCES_TOOL.name]: sdk => listSourcesTool(sdk.storage),
   [DESCRIBE_SOURCE_TOOL.name]: (sdk, args) => describeSourceTool(sdk.storage, args)
 }

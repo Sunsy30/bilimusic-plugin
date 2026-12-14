@@ -35,6 +35,7 @@ export const READ_TOOL: ToolDescriptor = {
       title: {type: 'string'},
       path: {type: 'string'},
       url: {type: 'string'},
+      headingPath: {type: 'array', items: {type: 'string'}},
       lineStart: {type: 'integer'},
       lineEnd: {type: 'integer'},
       text: {type: 'string'},

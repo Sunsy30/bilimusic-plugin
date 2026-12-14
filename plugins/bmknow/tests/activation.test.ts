@@ -29,7 +29,12 @@ async function activated(seed?: Record<string, unknown>) {
 describe('bmknow activation', () => {
   it('registers the storage-backed tools and removes them on deactivation', async () => {
     const kit = await activated()
-    expect(kit.toolNames).toEqual(['sunsy30.bmknow.read', 'sunsy30.bmknow.search'])
+    expect(kit.toolNames).toEqual([
+      'sunsy30.bmknow.context',
+      'sunsy30.bmknow.read',
+      'sunsy30.bmknow.search',
+      'sunsy30.bmknow.status'
+    ])
     await kit.deactivate()
     expect(kit.toolNames).toEqual([])
   })
@@ -88,6 +93,16 @@ describe('bmknow activation', () => {
         level: 'warning',
         event: 'mcp.tool.registration_failed',
         fields: expect.objectContaining({tool: 'sunsy30.bmknow.read'})
+      }),
+      expect.objectContaining({
+        level: 'warning',
+        event: 'mcp.tool.registration_failed',
+        fields: expect.objectContaining({tool: 'sunsy30.bmknow.context'})
+      }),
+      expect.objectContaining({
+        level: 'warning',
+        event: 'mcp.tool.registration_failed',
+        fields: expect.objectContaining({tool: 'sunsy30.bmknow.status'})
       })
     ])
     await kit.close()
@@ -95,7 +110,12 @@ describe('bmknow activation', () => {
 
   it('hides and rejects the tools when storage.blob is revoked', async () => {
     const kit = await activated()
-    expect(kit.toolNames).toEqual(['sunsy30.bmknow.read', 'sunsy30.bmknow.search'])
+    expect(kit.toolNames).toEqual([
+      'sunsy30.bmknow.context',
+      'sunsy30.bmknow.read',
+      'sunsy30.bmknow.search',
+      'sunsy30.bmknow.status'
+    ])
     kit.revoke('storage.blob')
     expect(kit.toolNames).toEqual([])
     await expect(kit.callTool('sunsy30.bmknow.search', {query: 'alpha'})).rejects.toMatchObject({
@@ -104,7 +124,7 @@ describe('bmknow activation', () => {
     await kit.close()
   })
 
-  it('serves search and read from the committed generation', async () => {
+  it('serves search, read, context and status from the committed generation', async () => {
     const kit = await activated()
     await importSources({
       generation: 'g1',
@@ -125,16 +145,27 @@ describe('bmknow activation', () => {
     expect(await kit.callTool('sunsy30.bmknow.read', {docId: 'notes/notes.md', lineEnd: 1})).toMatchObject({
       text: '# Alpha'
     })
+    const search = (await kit.callTool('sunsy30.bmknow.search', {query: 'alpha', limit: 1})) as {
+      hits: {chunkId: string}[]
+    }
+    const hit = search.hits[0]
+    if (hit === undefined) throw new Error('expected a search hit')
+    expect(await kit.callTool('sunsy30.bmknow.context', {docId: 'notes/notes.md', chunkId: hit.chunkId})).toMatchObject(
+      {chunkId: hit.chunkId, docId: 'notes/notes.md'}
+    )
+    expect(await kit.callTool('sunsy30.bmknow.status')).toMatchObject({state: 'ready', generation: 'g1'})
     await kit.close()
   })
 
   it('registers and serves the source tools when a configuration is persisted', async () => {
     const kit = await activated({[SOURCES_KEY]: {schema: 1, sources: [SOURCE]}})
     expect(kit.toolNames).toEqual([
+      'sunsy30.bmknow.context',
       'sunsy30.bmknow.describe-source',
       'sunsy30.bmknow.list-sources',
       'sunsy30.bmknow.read',
-      'sunsy30.bmknow.search'
+      'sunsy30.bmknow.search',
+      'sunsy30.bmknow.status'
     ])
     await expect(kit.callTool('sunsy30.bmknow.list-sources')).resolves.toEqual({
       sources: [
@@ -180,7 +211,12 @@ describe('bmknow activation', () => {
 
   it('skips the source tools when the stored configuration is damaged', async () => {
     const kit = await activated({[SOURCES_KEY]: {schema: 1, sources: [{id: 'broken'}]}})
-    expect(kit.toolNames).toEqual(['sunsy30.bmknow.read', 'sunsy30.bmknow.search'])
+    expect(kit.toolNames).toEqual([
+      'sunsy30.bmknow.context',
+      'sunsy30.bmknow.read',
+      'sunsy30.bmknow.search',
+      'sunsy30.bmknow.status'
+    ])
     expect(kit.logs).toEqual([
       expect.objectContaining({
         level: 'warning',
@@ -198,7 +234,12 @@ describe('bmknow activation', () => {
     })
     kit.storage.get = () => Promise.reject(new Error('storage offline'))
     await kit.activate(activate)
-    expect(kit.toolNames).toEqual(['sunsy30.bmknow.read', 'sunsy30.bmknow.search'])
+    expect(kit.toolNames).toEqual([
+      'sunsy30.bmknow.context',
+      'sunsy30.bmknow.read',
+      'sunsy30.bmknow.search',
+      'sunsy30.bmknow.status'
+    ])
     expect(kit.logs).toEqual([
       expect.objectContaining({
         level: 'warning',
@@ -211,7 +252,7 @@ describe('bmknow activation', () => {
 
   it('keeps the KV-backed source tools when storage.blob is revoked', async () => {
     const kit = await activated({[SOURCES_KEY]: {schema: 1, sources: [SOURCE]}})
-    expect(kit.toolNames).toHaveLength(4)
+    expect(kit.toolNames).toHaveLength(6)
     kit.revoke('storage.blob')
     expect(kit.toolNames).toEqual(['sunsy30.bmknow.describe-source', 'sunsy30.bmknow.list-sources'])
     await kit.close()
