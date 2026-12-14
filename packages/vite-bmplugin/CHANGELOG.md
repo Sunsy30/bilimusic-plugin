@@ -6,6 +6,8 @@ written for plugin authors rather than for the monorepo.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### Added
 
 - Source maps for the backend entry, WebView views and standard pages. Development
@@ -22,6 +24,9 @@ written for plugin authors rather than for the monorepo.
   manifest is built, and the generated types name the standard view entry
   (`StandardViewContribution`) and the host component union (`HostComponentName`)
   instead of inline `Extract<...>` casts.
+- The README and public API JSDoc document automatic discovery, default values,
+  configuration-file candidates and merge priority, so editor hover and the package
+  page explain how a project is assembled.
 
 ## [0.2.0] - 2026-12-13
 
