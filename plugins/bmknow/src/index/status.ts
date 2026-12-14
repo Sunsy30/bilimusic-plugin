@@ -43,13 +43,14 @@ function errorStatus(quota: QuotaUsage, error: unknown): KnowledgeStatus {
       ? error.code
       : 'parse_error'
   const message = error instanceof Error ? error.message : String(error)
-  return {...emptyStatus(quota), state: 'error', quota: snapshot(quota), error: {code, message}}
+  return {...emptyStatus(quota), state: 'error', error: {code, message}}
 }
 
 /**
  * Reports the current generation, index counts, serialized size and Blob
- * quota. A damaged committed generation becomes `state: 'error'` with a
- * stable error summary instead of failing the diagnostic call.
+ * quota. A damaged committed generation or a failed quota read becomes
+ * `state: 'error'` with a stable error summary instead of failing the
+ * diagnostic call.
  *
  * @param options - Blob and KV namespaces holding the index and quota.
  * @returns Status snapshot for the knowledge base.

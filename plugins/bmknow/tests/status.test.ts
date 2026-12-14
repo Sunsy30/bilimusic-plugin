@@ -137,7 +137,8 @@ describe('statusTool', () => {
       state: 'error',
       generation: null,
       quota,
-      tier: 'tier0'
+      tier: 'tier0',
+      error: {code: 'parse_error'}
     })
   })
 
@@ -163,6 +164,20 @@ describe('statusTool', () => {
       quota: {limitBytes: 0, usedBytes: 0, objectCount: 0, physicalBytes: 0},
       tier: 'tier0',
       error: {code: 'parse_error', message: 'quota unavailable'}
+    })
+  })
+
+  it('preserves a coded quota error', async () => {
+    const {blob, storage} = setup()
+    const failing = {
+      ...blob,
+      usage: async () => {
+        throw Object.assign(new Error('quota denied'), {code: 'permission_denied'})
+      }
+    }
+    expect(await statusTool({blob: failing, storage}, {})).toMatchObject({
+      state: 'error',
+      error: {code: 'permission_denied', message: 'quota denied'}
     })
   })
 

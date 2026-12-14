@@ -95,7 +95,7 @@ export type QuotaUsage = {
  * to the SDK's `Json` result type. */
 export type KnowledgeStatus = {
   /** `empty` before the first commit, `ready` for a readable index, `error`
-   * when a committed pointer or manifest cannot be read. */
+   * when a committed pointer/manifest cannot be read or quota cannot be read. */
   state: 'empty' | 'ready' | 'error'
   /** Current generation id, or `null` when unavailable. */
   generation: string | null
