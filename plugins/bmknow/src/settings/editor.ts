@@ -42,7 +42,7 @@ function normalized(draft: SourceDraft): SourceConfig {
   })
 }
 
-type SaveFailure = {message: string; kind: 'recoverable' | 'conflict' | 'fatal'}
+type SaveFailure = {message: string; kind: 'recoverable' | 'conflict' | 'transient' | 'fatal'}
 
 function reasonOf(error: unknown): unknown {
   if (typeof error !== 'object' || error === null || !('details' in error)) return undefined
@@ -68,7 +68,7 @@ function saveError(error: unknown): SaveFailure {
   if (code === 'invalid_config') return {message: '来源配置无效，未保存。', kind: 'fatal'}
   return {
     message: error instanceof Error ? `配置保存失败：${error.message}` : '配置保存失败，请稍后重试。',
-    kind: 'fatal'
+    kind: 'transient'
   }
 }
 

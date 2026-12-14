@@ -114,6 +114,15 @@ describe('source store', () => {
     await expect(loadSources(storage)).resolves.toMatchObject({problems: [], revision: recovered.revision})
   })
 
+  it('refuses recovery when no configuration is stored', async () => {
+    const storage = createMockStorage()
+    await expect(recoverSource(storage, SOURCE)).rejects.toMatchObject({
+      code: 'invalid_config',
+      details: {reason: 'not_recoverable'}
+    })
+    expect(storage.size).toBe(0)
+  })
+
   it('refuses to upsert over a damaged envelope', async () => {
     const storage = createMockStorage()
     await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [SOURCE, {id: 'bad'}]} as never}})

@@ -107,5 +107,10 @@ describe('persisted source handlers', () => {
       code: 'invalid_config',
       details: {reason: 'unreadable_config'}
     })
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 2, sources: SOURCES} as never}})
+    await expect(listSourcesTool(storage)).rejects.toMatchObject({
+      code: 'invalid_config',
+      details: {reason: 'unsupported_schema'}
+    })
   })
 })

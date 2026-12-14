@@ -235,6 +235,38 @@ describe('settings editor', () => {
     expect(intact.snapshot().get(SOURCES_KEY)?.value).toEqual({schema: 1, sources: []})
   })
 
+  it('keeps recovery after a transient storage failure', async () => {
+    const storage = createMockStorage()
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: 'damaged'}}})
+    let offline = true
+    const flaky = {
+      get: (keys: Parameters<typeof storage.get>[0]) => storage.get(keys),
+      commit: async (input: Parameters<typeof storage.commit>[0]) => {
+        if (offline) throw new Error('storage offline')
+        return storage.commit(input)
+      }
+    }
+    const settings = createSettings({storage: flaky})
+    expect((await settings.submit()).recoverable).toBe(true)
+    const failed = await settings.overwrite()
+    expect(failed.error).toBe('配置保存失败：storage offline')
+    expect(failed.recoverable).toBe(true)
+    offline = false
+    expect((await settings.overwrite()).recoverable).toBe(false)
+  })
+
+  it('clears recovery when the stored envelope becomes a future schema', async () => {
+    const storage = createMockStorage()
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: 'damaged'}}})
+    const settings = createSettings({storage})
+    expect((await settings.submit()).recoverable).toBe(true)
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 2, sources: []} as never}})
+    const rejected = await settings.overwrite()
+    expect(rejected.error).toBe('已存储的配置版本不受支持，无法覆盖保存。')
+    expect(rejected.recoverable).toBe(false)
+    expect(storage.snapshot().get(SOURCES_KEY)?.value).toEqual({schema: 2, sources: []})
+  })
+
   it('refuses to overwrite a future-schema configuration', async () => {
     const {settings, storage} = editor()
     const future = {schema: 2, sources: [{id: 'new'}]}
