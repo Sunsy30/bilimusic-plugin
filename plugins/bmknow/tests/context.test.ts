@@ -1,0 +1,184 @@
+import {createMockBlobApi, createMockStorage} from '@bilimusic/plugin-testkit'
+import {describe, expect, it} from 'vitest'
+import {decodeBmknowEnvelope} from '../src/contracts/envelope.ts'
+import {createGenerationStore} from '../src/index/generation.ts'
+import {importSources} from '../src/index/import.ts'
+import {contextDocument, readDocument} from '../src/index/read.ts'
+import {utf8Encode} from '../src/index/utf8.ts'
+import type {SourceConfig} from '../src/sources/model.ts'
+
+const LINES = [
+  '# Alpha',
+  'alpha one',
+  'alpha two',
+  '',
+  '# Beta',
+  'beta one',
+  'beta two',
+  'beta three',
+  '',
+  '# Gamma',
+  'gamma one',
+  'gamma two',
+  ''
+]
+const TEXT = LINES.join('\n')
+
+function source(overrides: Partial<SourceConfig> = {}): SourceConfig {
+  return {
+    id: 'notes',
+    title: 'Notes',
+    kind: 'manual',
+    location: 'notes',
+    chunk: {maxChars: 24, overlap: 0},
+    enabled: true,
+    ...overrides
+  }
+}
+
+function setup(): {
+  blob: ReturnType<typeof createMockBlobApi>
+  storage: ReturnType<typeof createMockStorage>
+} {
+  return {blob: createMockBlobApi(), storage: createMockStorage()}
+}
+
+async function importDoc(
+  blob: ReturnType<typeof createMockBlobApi>,
+  storage: ReturnType<typeof createMockStorage>,
+  overrides: Partial<SourceConfig> = {}
+): Promise<void> {
+  await importSources({
+    generation: 'g1',
+    sources: [{source: source(overrides), documents: [{path: 'a.md', bytes: utf8Encode(TEXT)}]}],
+    blob,
+    storage
+  })
+}
+
+async function docChunks(blob: ReturnType<typeof createMockBlobApi>, storage: ReturnType<typeof createMockStorage>) {
+  const loaded = await createGenerationStore({blob, storage}).loadCurrent()
+  if (loaded === null) throw new Error('expected a committed generation')
+  const payload = decodeBmknowEnvelope(loaded.manifest)
+  return payload.chunks
+    .filter(chunk => chunk.docId === 'notes/a.md')
+    .sort((left, right) => left.byteStart - right.byteStart)
+}
+
+function chunkAt(chunks: Awaited<ReturnType<typeof docChunks>>, index: number) {
+  const chunk = chunks[index]
+  if (chunk === undefined) throw new Error(`expected chunk ${String(index)}`)
+  return chunk
+}
+
+async function codeOf(operation: () => unknown): Promise<string> {
+  try {
+    await operation()
+  } catch (error) {
+    return (error as {code?: string}).code ?? ''
+  }
+  throw new Error('expected the operation to fail')
+}
+
+describe('contextDocument', () => {
+  it('merges the anchor heading section, neighbouring chunks and line range', async () => {
+    const {blob, storage} = setup()
+    await importDoc(blob, storage)
+    const chunks = await docChunks(blob, storage)
+    expect(
+      chunks.map(chunk => ({lineStart: chunk.lineStart, lineEnd: chunk.lineEnd, headingPath: chunk.headingPath}))
+    ).toEqual([
+      {lineStart: 1, lineEnd: 2, headingPath: ['Alpha']},
+      {lineStart: 3, lineEnd: 5, headingPath: ['Alpha']},
+      {lineStart: 6, lineEnd: 7, headingPath: ['Beta']},
+      {lineStart: 8, lineEnd: 10, headingPath: ['Beta']},
+      {lineStart: 11, lineEnd: 13, headingPath: ['Gamma']}
+    ])
+    const anchor = chunkAt(chunks, 2)
+    const result = await contextDocument({blob, storage, docId: 'notes/a.md', chunkId: anchor.id})
+    expect(result).toMatchObject({
+      generation: 'g1',
+      docId: 'notes/a.md',
+      sourceId: 'notes',
+      title: 'Alpha',
+      chunkId: anchor.id,
+      headingPath: ['Beta'],
+      lineStart: 3,
+      lineEnd: 13,
+      truncated: false
+    })
+    expect(result.text).toBe(LINES.slice(2).join('\n'))
+    expect(result.text).not.toContain('# Alpha')
+  })
+
+  it('includes the previous chunk when the anchor starts a new heading', async () => {
+    const {blob, storage} = setup()
+    await importDoc(blob, storage)
+    const chunks = await docChunks(blob, storage)
+    const anchor = chunkAt(chunks, 4)
+    const result = await contextDocument({blob, storage, docId: 'notes/a.md', chunkId: anchor.id})
+    expect(result).toMatchObject({
+      chunkId: anchor.id,
+      headingPath: ['Gamma'],
+      lineStart: 8,
+      lineEnd: 13,
+      truncated: false
+    })
+    expect(result.text).toBe(LINES.slice(7).join('\n'))
+  })
+
+  it('truncates the merged context to maxChars', async () => {
+    const {blob, storage} = setup()
+    await importDoc(blob, storage)
+    const anchor = chunkAt(await docChunks(blob, storage), 2)
+    const full = await contextDocument({blob, storage, docId: 'notes/a.md', chunkId: anchor.id})
+    const limited = await contextDocument({blob, storage, docId: 'notes/a.md', chunkId: anchor.id, maxChars: 20})
+    expect(limited).toMatchObject({chunkId: anchor.id, headingPath: ['Beta'], lineStart: 3, truncated: true})
+    expect([...limited.text].length).toBeLessThanOrEqual(20)
+    expect(full.text.startsWith(limited.text)).toBe(true)
+  })
+
+  it('reads the heading path of a line range through readDocument', async () => {
+    const {blob, storage} = setup()
+    await importDoc(blob, storage)
+    expect(await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 6, lineEnd: 7})).toMatchObject({
+      headingPath: ['Beta'],
+      text: 'beta one\nbeta two'
+    })
+  })
+
+  it('rejects an unknown document or chunk and an empty index', async () => {
+    const {blob, storage} = setup()
+    expect(await codeOf(() => contextDocument({blob, storage, docId: 'notes/a.md', chunkId: 'x'}))).toBe(
+      'invalid_document'
+    )
+    await importDoc(blob, storage)
+    expect(await codeOf(() => contextDocument({blob, storage, docId: 'notes/missing.md', chunkId: 'x'}))).toBe(
+      'invalid_document'
+    )
+    expect(await codeOf(() => contextDocument({blob, storage, docId: 'notes/a.md', chunkId: 'missing'}))).toBe(
+      'invalid_document'
+    )
+  })
+
+  it('rejects a disabled source for context and read', async () => {
+    const {blob, storage} = setup()
+    await importDoc(blob, storage, {enabled: false})
+    const anchor = chunkAt(await docChunks(blob, storage), 0)
+    expect(await codeOf(() => contextDocument({blob, storage, docId: 'notes/a.md', chunkId: anchor.id}))).toBe(
+      'invalid_document'
+    )
+    expect(await codeOf(() => readDocument({blob, storage, docId: 'notes/a.md'}))).toBe('invalid_document')
+  })
+
+  it('reports missing chunk objects as parse_error', async () => {
+    const {blob, storage} = setup()
+    await importDoc(blob, storage)
+    const anchor = chunkAt(await docChunks(blob, storage), 2)
+    const objects = await blob.list({prefix: 'bmknow/index/g1/doc/'})
+    for (const item of objects.items) await blob.delete({key: item.key, expected: item.revision})
+    expect(await codeOf(() => contextDocument({blob, storage, docId: 'notes/a.md', chunkId: anchor.id}))).toBe(
+      'parse_error'
+    )
+  })
+})

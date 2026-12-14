@@ -41,9 +41,10 @@ async function hasSourceConfig(sdk: Sdk): Promise<boolean> {
 
 /**
  * bmknow activation entry. The settings page is a standard view; its validation
- * and persistence run here so the view stays a pure component tree. Search and
- * read are registered as MCP tools when the host serves MCP; the source tools
- * join them only after a valid source configuration has been saved.
+ * and persistence run here so the view stays a pure component tree. Search,
+ * read, context and status are registered as MCP tools when the host serves
+ * MCP; the source tools join them only after a valid source configuration has
+ * been saved.
  */
 export async function activate(sdk: Sdk): Promise<void> {
   sdk.views.handle<SettingsActions>('settings', createSettings({storage: sdk.storage}))

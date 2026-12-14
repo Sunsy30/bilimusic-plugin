@@ -61,6 +61,8 @@ export type ReadResult = {
   path?: string
   /** Citation URL, only for HTTP sources. */
   url?: string
+  /** Markdown heading path of the returned range, outermost first. */
+  headingPath?: string[]
   /** 1-based first line returned, inclusive. */
   lineStart: number
   /** 1-based last line returned, inclusive. */
@@ -69,4 +71,56 @@ export type ReadResult = {
   text: string
   /** Whether `maxChars` or incomplete chunk coverage cut the returned text. */
   truncated: boolean
+}
+
+/** Result of reading the structured context around one chunk. */
+export type ContextResult = ReadResult & {
+  /** Anchor chunk the context was built around. */
+  chunkId: string
+}
+
+/** Blob quota snapshot returned by `status`. Mirrors `sdk.blob.usage()`. */
+export type QuotaUsage = {
+  /** Configured byte ceiling for this plugin. */
+  limitBytes: number
+  /** Logical bytes currently charged to the plugin. */
+  usedBytes: number
+  /** Number of stored objects. */
+  objectCount: number
+  /** Physical bytes after host storage overhead. */
+  physicalBytes: number
+}
+
+/** Index diagnostic returned by `status`. A type alias keeps it assignable
+ * to the SDK's `Json` result type. */
+export type KnowledgeStatus = {
+  /** `empty` before the first commit, `ready` for a readable index, `error`
+   * when a committed pointer or manifest cannot be read. */
+  state: 'empty' | 'ready' | 'error'
+  /** Current generation id, or `null` when unavailable. */
+  generation: string | null
+  /** Commit time as Unix milliseconds, or `null` when unavailable. */
+  createdAt: number | null
+  /** Total serialized bytes of the manifest and engine envelopes. */
+  indexBytes: number
+  /** Manifest envelope bytes. */
+  manifestBytes: number
+  /** Engine envelope bytes. */
+  engineBytes: number
+  /** Indexed document count. */
+  docs: number
+  /** Indexed source count, including disabled sources. */
+  sources: number
+  /** Indexed sources currently enabled for search and read. */
+  enabledSources: number
+  /** Indexed chunk count. */
+  chunks: number
+  /** Current Blob quota snapshot. */
+  quota: QuotaUsage
+  /** Index tier; v0 always reports the pure-JS Tier 0 footprint. */
+  tier: 'tier0'
+  /** Engine configuration fingerprint of the current manifest. */
+  configHash?: string
+  /** Stable error summary when `state` is `error`. */
+  error?: {code: string; message: string}
 }
