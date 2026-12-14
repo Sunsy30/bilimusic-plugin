@@ -65,6 +65,13 @@ describe('utf8', () => {
     }
   })
 
+  it('round-trips text larger than the decoder flush boundary', () => {
+    const text = '知 😀 a'.repeat(30_000)
+    const encoded = new Uint8Array(Buffer.from(text, 'utf8'))
+    expect(utf8Decode(encoded)).toBe(text)
+    expect(utf8Encode(utf8Decode(encoded))).toEqual(encoded)
+  })
+
   it('rejects malformed UTF-8 without returning replacement characters', () => {
     const invalid = [
       [0x80],
@@ -77,8 +84,11 @@ describe('utf8', () => {
       [0xf4, 0x90, 0x80, 0x80],
       [0xf5, 0x80, 0x80, 0x80],
       [0xff],
+      [0xc2],
       [0xe4, 0xb8],
-      [0xe4, 0x28, 0x80]
+      [0xf0, 0x90, 0x80],
+      [0xe4, 0x28, 0x80],
+      [0xf0, 0x90, 0x28, 0x80]
     ]
     for (const bytes of invalid) {
       expect(() => utf8Decode(Uint8Array.from(bytes))).toThrowError(/UTF-8|surrogate|out of range/)

@@ -1,4 +1,5 @@
 import {decode, encode} from '@msgpack/msgpack'
+import {httpsLocationProblem} from '../sources/location.ts'
 import {parseEngineDescriptor} from './descriptor.ts'
 import {bmknowError} from './errors.ts'
 import {
@@ -105,15 +106,14 @@ function expectSafeKey(value: unknown, field: string): string {
 function expectOptionalHttpsUrl(value: unknown, field: string): string | undefined {
   if (value === undefined) return undefined
   const url = expectString(value, field, 2048)
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    throw bmknowError('parse_error', `${field}: must be a valid URL`)
-  }
-  if (parsed.protocol !== 'https:' || parsed.username.length > 0 || parsed.password.length > 0) {
+  // Use the same URL-free grammar as source configuration: the plugin backend
+  // has no WHATWG `URL`, and a validator/parser mismatch would fail imports
+  // only after the text objects were written.
+  const problem = httpsLocationProblem(url)
+  if (problem === 'scheme' || problem === 'credentials') {
     throw bmknowError('parse_error', `${field}: must be an https URL without credentials`)
   }
+  if (problem !== undefined) throw bmknowError('parse_error', `${field}: must be a valid URL`)
   return url
 }
 

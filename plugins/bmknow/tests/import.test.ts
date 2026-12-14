@@ -2,7 +2,7 @@ import {createMockBlobApi, createMockStorage} from '@bilimusic/plugin-testkit'
 import {createIndex} from '@sunsy30-repo/bmfts-minisearch'
 import {describe, expect, it} from 'vitest'
 import {ENGINE_CONFIG} from '../src/contracts/descriptor.ts'
-import {decodeBmknowEnvelope} from '../src/contracts/envelope.ts'
+import {decodeBmknowEnvelope, readBmknowEnvelopeHeader} from '../src/contracts/envelope.ts'
 import {importSources, type ImportSourceInput} from '../src/index/import.ts'
 import {createGenerationStore, generationKeys} from '../src/index/generation.ts'
 import {sha256Hex} from '../src/index/sha256.ts'
@@ -91,16 +91,19 @@ describe('importSources', () => {
     const text = '# 标题\n\n第一段内容。\n\nSecond paragraph with English words.\n'
     await importSources({
       generation: 'g1',
-      sources: [input([{path: 'a.md', bytes: bytes(text)}], {chunk: {maxChars: 12, overlap: 4}})],
+      sources: [input([{path: 'a.md', bytes: bytes(text)}], {chunk: {maxChars: 4, overlap: 2}})],
       blob,
       storage
     })
     const payload = decodeBmknowEnvelope(
       (await createGenerationStore({blob, storage}).loadCurrent())?.manifest ?? new Uint8Array(0)
     )
+    expect(payload.chunks.length).toBeGreaterThan(10)
     const textStore = createTextStore({blob, generation: 'g1'})
     const parts: Uint8Array[] = []
-    for (const chunk of payload.chunks) {
+    // The manifest sorts chunks by id; id order is not byte order across digit
+    // boundaries, so reassemble by byte offset.
+    for (const chunk of [...payload.chunks].sort((left, right) => left.byteStart - right.byteStart)) {
       const ref = {
         key: `${textStore.prefix}/${chunk.hash}.bin`,
         bytes: chunk.byteEnd - chunk.byteStart,
@@ -182,6 +185,150 @@ describe('importSources', () => {
       url: 'https://example.com/notes.md',
       enabled: false
     })
+  })
+
+  it('reports manifest header stats that match the engine envelope', async () => {
+    const {blob, storage} = setup()
+    await importSources({
+      generation: 'g1',
+      sources: [input([{path: 'a.md', bytes: bytes(DOCUMENT)}])],
+      blob,
+      storage
+    })
+    const loaded = await createGenerationStore({blob, storage}).loadCurrent()
+    const payload = decodeBmknowEnvelope(loaded?.manifest ?? new Uint8Array(0))
+    const header = readBmknowEnvelopeHeader(loaded?.manifest ?? new Uint8Array(0))
+    expect(header.stats).toMatchObject({
+      documents: payload.chunks.length,
+      bytes: loaded?.engine.byteLength,
+      terms: expect.any(Number)
+    })
+    expect(header.stats.terms).toBeGreaterThan(0)
+  })
+
+  it('records the document language in the manifest', async () => {
+    const {blob, storage} = setup()
+    await importSources({
+      generation: 'g1',
+      sources: [input([{path: 'a.md', bytes: bytes('正文'), lang: 'zh-CN'}])],
+      blob,
+      storage
+    })
+    const payload = decodeBmknowEnvelope(
+      (await createGenerationStore({blob, storage}).loadCurrent())?.manifest ?? new Uint8Array(0)
+    )
+    expect(payload.documents[0]?.lang).toBe('zh-CN')
+  })
+
+  async function searchChunkIds(text: string, overlap: number): Promise<{ids: string[]; chunks: number}> {
+    const {blob, storage} = setup()
+    await importSources({
+      generation: 'g1',
+      sources: [input([{path: 'a.md', bytes: bytes(text)}], {chunk: {maxChars: 11, overlap}})],
+      blob,
+      storage
+    })
+    const loaded = await createGenerationStore({blob, storage}).loadCurrent()
+    const payload = decodeBmknowEnvelope(loaded?.manifest ?? new Uint8Array(0))
+    const engine = createIndex(ENGINE_CONFIG)
+    await engine.open(payload.descriptor, loaded?.engine ?? new Uint8Array(0))
+    const response = await engine.search({query: 'alpha'})
+    await engine.close()
+    return {ids: response.hits.map(hit => hit.docId), chunks: payload.chunks.length}
+  }
+
+  it('applies source overlap to engine text without changing chunk ranges', async () => {
+    const text = 'aaaaaalpha beta beta'
+    const withOverlap = await searchChunkIds(text, 6)
+    // Only the second chunk starts with a standalone `alpha`: chunk 0 is
+    // `aaaaaalpha `, and chunk 1 only gains `alpha` from the overlap tail.
+    expect(withOverlap.chunks).toBeGreaterThan(1)
+    expect(withOverlap.ids).toContain('notes/a.md#11')
+    const withoutOverlap = await searchChunkIds(text, 0)
+    expect(withoutOverlap.ids).not.toContain('notes/a.md#11')
+  })
+
+  it('rejects more than twenty enabled sources before writing anything', async () => {
+    const {blob, storage} = setup()
+    const sources = Array.from({length: 21}, (_, index) =>
+      input([{path: 'a.md', bytes: bytes('x')}], {id: `s${String(index)}`})
+    )
+    expect(await codeOf(() => importSources({generation: 'g1', sources, blob, storage}))).toBe('index_too_large')
+    expect((await blob.list({prefix: 'bmknow/'})).items).toEqual([])
+  })
+
+  it('writes no text objects when a later source is invalid', async () => {
+    const {blob, storage} = setup()
+    expect(
+      await codeOf(() =>
+        importSources({
+          generation: 'g1',
+          sources: [
+            input([{path: 'a.md', bytes: bytes('ok')}]),
+            input([{path: 'b.md', bytes: Uint8Array.from([0xff])}], {id: 'other'})
+          ],
+          blob,
+          storage
+        })
+      )
+    ).toBe('invalid_document')
+    expect((await blob.list({prefix: 'bmknow/'})).items).toEqual([])
+  })
+
+  it('refuses to reuse a generation id after a failed build', async () => {
+    const {blob, storage} = setup()
+    const first = await importSources({
+      generation: 'g1',
+      sources: [input([{path: 'a.md', bytes: bytes('one')}])],
+      blob,
+      storage
+    })
+    expect(
+      await codeOf(() =>
+        importSources({
+          generation: 'g2',
+          sources: [input([{path: 'a.md', bytes: bytes('two')}])],
+          blob,
+          storage,
+          expectedRevision: 'stale'
+        })
+      )
+    ).toBe('duplicate_id')
+    expect(
+      await codeOf(() =>
+        importSources({generation: 'g2', sources: [input([{path: 'a.md', bytes: bytes('three')}])], blob, storage})
+      )
+    ).toBe('duplicate_id')
+    expect((await createGenerationStore({blob, storage}).loadCurrent())?.pointer).toEqual(first.pointer)
+  })
+
+  it('validates an HTTPS source without relying on the URL global', async () => {
+    const original = globalThis.URL
+    const {blob, storage} = setup()
+    try {
+      // The plugin backend has no WHATWG URL; imports must not depend on it.
+      // @ts-expect-error test-only removal of a Web global
+      globalThis.URL = undefined
+      await importSources({
+        generation: 'g1',
+        sources: [
+          input([{path: 'notes.md', bytes: bytes('body')}], {
+            id: 'web',
+            title: 'Web',
+            kind: 'http',
+            location: 'https://exa%mple.com/notes.md'
+          })
+        ],
+        blob,
+        storage
+      })
+    } finally {
+      globalThis.URL = original
+    }
+    const payload = decodeBmknowEnvelope(
+      (await createGenerationStore({blob, storage}).loadCurrent())?.manifest ?? new Uint8Array(0)
+    )
+    expect(payload.sources[0]).toMatchObject({id: 'web', url: 'https://exa%mple.com/notes.md'})
   })
 
   it('rejects duplicate sources and documents', async () => {

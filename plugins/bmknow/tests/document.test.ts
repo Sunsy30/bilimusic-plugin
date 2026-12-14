@@ -82,10 +82,22 @@ describe('prepareDocument', () => {
   })
 
   it('clamps titles to the manifest limit without splitting a pair', () => {
-    const title = '😀'.repeat(150)
-    const prepared = prepareDocument('notes', {path: 'a.md', bytes: bytes('body'), title}, {maxChars: 10})
-    expect(prepared.meta.title.length).toBeLessThanOrEqual(200)
-    expect(prepared.meta.title.endsWith('\uD83D')).toBe(false)
+    for (const title of ['😀'.repeat(150), `a${'😀'.repeat(150)}`]) {
+      const prepared = prepareDocument('notes', {path: 'a.md', bytes: bytes('body'), title}, {maxChars: 10})
+      expect(prepared.meta.title.length).toBeLessThanOrEqual(200)
+      const last = prepared.meta.title.charCodeAt(prepared.meta.title.length - 1)
+      expect(last).toBeGreaterThanOrEqual(0xdc00)
+      expect(last).toBeLessThanOrEqual(0xdfff)
+      const previous = prepared.meta.title.charCodeAt(prepared.meta.title.length - 2)
+      expect(previous).toBeGreaterThanOrEqual(0xd800)
+      expect(previous).toBeLessThanOrEqual(0xdbff)
+    }
+  })
+
+  it('clamps a long heading path entry to the manifest limit', () => {
+    const heading = `# ${'长'.repeat(250)}`
+    const prepared = prepareDocument('notes', {path: 'a.md', bytes: bytes(`${heading}\n\nbody`)}, {maxChars: 20})
+    expect(prepared.chunks[0]?.ref.headingPath?.[0]?.length).toBe(200)
   })
 
   it('keeps BOM and CRLF byte ranges consistent', () => {
@@ -111,6 +123,21 @@ describe('prepareDocument', () => {
         prepareDocument('notes', {path: 'a'.repeat(MAX_DOCUMENT_ID), bytes: bytes('x')}, {maxChars: 10})
       )
     ).toBe('invalid_document')
+  })
+
+  it('rejects absolute paths and parent segments', async () => {
+    for (const path of [
+      '/etc/passwd',
+      '\\\\server\\share\\a.md',
+      'C:/Users/a.md',
+      'c:\\a.md',
+      '../a.md',
+      'docs/../../a.md'
+    ]) {
+      expect(await codeOf(() => prepareDocument('notes', {path, bytes: bytes('x')}, {maxChars: 10}))).toBe(
+        'invalid_document'
+      )
+    }
   })
 
   it('rejects an oversized language tag', async () => {

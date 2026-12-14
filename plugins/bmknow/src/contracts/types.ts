@@ -29,7 +29,11 @@ export interface SourceMeta {
   url?: string
   /** Version declared by the source, or the import timestamp as text. */
   version: string
-  /** SHA-256 of the source bytes, lowercase hex. */
+  /**
+   * Source fingerprint, lowercase hex. A single-document source uses the
+   * document hash; a multi-document source hashes its sorted document hashes
+   * joined by `\n` (see the importer).
+   */
   hash: string
   /** Import time as Unix milliseconds. */
   importedAt: number

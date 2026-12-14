@@ -59,6 +59,12 @@ function expectPath(path: string): string {
     throw bmknowError('invalid_document', `document.path: must be at most ${String(MAX_DOCUMENT_PATH)} characters`)
   }
   if (trimmed.includes('\u0000')) throw bmknowError('invalid_document', 'document.path: must not contain NUL')
+  if (trimmed.startsWith('/') || trimmed.startsWith('\\') || /^[a-z]:[\\/]/iu.test(trimmed)) {
+    throw bmknowError('invalid_document', 'document.path: must be relative to the source')
+  }
+  if (trimmed.split(/[\\/]/u).includes('..')) {
+    throw bmknowError('invalid_document', 'document.path: must not contain ".."')
+  }
   return trimmed
 }
 
@@ -98,7 +104,7 @@ export function prepareDocument(
   if (docId.length > MAX_DOCUMENT_ID) {
     throw bmknowError('invalid_document', `document.id: must be at most ${String(MAX_DOCUMENT_ID)} characters`)
   }
-  if (input.bytes.byteLength === 0) throw bmknowError('invalid_document', `document ${docId}: is empty`)
+  if (input.bytes.byteLength === 0) throw bmknowError('invalid_document', 'document: is empty')
   const text = utf8Decode(input.bytes)
   const bytes = utf8Encode(text)
   const spans = chunkDocument(text, {maxChars: options.maxChars})

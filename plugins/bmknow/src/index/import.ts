@@ -1,10 +1,11 @@
 import type {Sdk} from '@bilimusic/plugin-sdk'
-import type {FtsDocument} from '@sunsy30-repo/bmfts'
+import type {FtsDocument, FtsStats} from '@sunsy30-repo/bmfts'
 import {createIndex} from '@sunsy30-repo/bmfts-minisearch'
 import {ENGINE_CONFIG} from '../contracts/descriptor.ts'
 import {encodeBmknowEnvelope} from '../contracts/envelope.ts'
 import {bmknowError} from '../contracts/errors.ts'
 import {
+  MAX_ENABLED_SOURCES,
   MAX_INDEX_BYTES,
   type BmknowPayload,
   type ChunkRef,
@@ -19,8 +20,9 @@ import {
   type PreparedChunk,
   type PreparedDocument
 } from './document.ts'
-import {createGenerationStore, generationKeys, type GenerationPointer} from './generation.ts'
+import {createGenerationStore, generationKeys, INDEX_PREFIX, type GenerationPointer} from './generation.ts'
 import {sha256Hex} from './sha256.ts'
+import {sdkCodeOf, storageError} from './storage.ts'
 import {createTextStore} from './text-store.ts'
 import {utf8Encode} from './utf8.ts'
 
@@ -64,11 +66,29 @@ export interface ImportResult {
   manifestBytes: number
 }
 
+interface PreparedSource {
+  input: ImportSourceInput
+  prepared: PreparedDocument[]
+}
+
 function sourceHashOf(documents: readonly PreparedDocument[]): string {
   const hashes = documents.map(document => document.meta.hash).sort()
   const only = hashes[0]
   if (hashes.length === 1 && only !== undefined) return only
   return sha256Hex(utf8Encode(hashes.join('\n')))
+}
+
+function sourceMeta(input: ImportSourceInput, documents: readonly PreparedDocument[], importedAt: number): SourceMeta {
+  const meta: SourceMeta = {
+    id: input.source.id,
+    title: input.source.title,
+    version: String(importedAt),
+    hash: sourceHashOf(documents),
+    importedAt,
+    enabled: input.source.enabled
+  }
+  if (input.source.kind === 'http') meta.url = input.source.location
+  return meta
 }
 
 function engineDocument(
@@ -88,45 +108,6 @@ function engineDocument(
   }
 }
 
-interface IndexedSource {
-  meta: SourceMeta
-  documents: DocumentMeta[]
-  chunks: ChunkRef[]
-  textBytes: number
-}
-
-async function indexSource(
-  input: ImportSourceInput,
-  textStore: ReturnType<typeof createTextStore>,
-  engineDocuments: FtsDocument[],
-  importedAt: number
-): Promise<IndexedSource> {
-  const prepared = prepareSource(input)
-  const documents: DocumentMeta[] = []
-  const chunks: ChunkRef[] = []
-  let textBytes = 0
-  for (const document of prepared) {
-    for (const [index, chunk] of document.chunks.entries()) {
-      const ref = await textStore.put({text: chunk.text, hash: chunk.ref.hash})
-      textBytes += ref.bytes
-      chunks.push(chunk.ref)
-      const previous = index === 0 ? undefined : document.chunks[index - 1]?.text
-      engineDocuments.push(engineDocument(document, chunk, previous, input.source.chunk.overlap))
-    }
-    documents.push(document.meta)
-  }
-  const meta: SourceMeta = {
-    id: input.source.id,
-    title: input.source.title,
-    version: String(importedAt),
-    hash: sourceHashOf(prepared),
-    importedAt,
-    enabled: input.source.enabled
-  }
-  if (input.source.kind === 'http') meta.url = input.source.location
-  return {meta, documents, chunks, textBytes}
-}
-
 function prepareSource(input: ImportSourceInput): PreparedDocument[] {
   if (input.documents.length === 0) {
     throw bmknowError('invalid_document', `source ${input.source.id}: has no documents`)
@@ -137,19 +118,84 @@ function prepareSource(input: ImportSourceInput): PreparedDocument[] {
   const ids = new Set<string>()
   for (const document of prepared) {
     if (ids.has(document.meta.id)) {
-      throw bmknowError('duplicate_id', `source ${input.source.id}: duplicate document ${document.meta.path ?? ''}`)
+      throw bmknowError('duplicate_id', `source ${input.source.id}: duplicate document`)
     }
     ids.add(document.meta.id)
   }
   return prepared
 }
 
+function prepareSources(inputs: readonly ImportSourceInput[]): PreparedSource[] {
+  const preparedSources: PreparedSource[] = []
+  const sourceIds = new Set<string>()
+  for (const input of inputs) {
+    if (sourceIds.has(input.source.id)) {
+      throw bmknowError('duplicate_id', `sources: duplicate id ${input.source.id}`)
+    }
+    sourceIds.add(input.source.id)
+    preparedSources.push({input, prepared: prepareSource(input)})
+  }
+  return preparedSources
+}
+
+function assertEnabledCap(preparedSources: readonly PreparedSource[]): void {
+  const enabled = preparedSources.reduce((count, entry) => count + (entry.input.source.enabled ? 1 : 0), 0)
+  if (enabled > MAX_ENABLED_SOURCES) {
+    throw bmknowError('index_too_large', `sources: at most ${String(MAX_ENABLED_SOURCES)} may be enabled`)
+  }
+}
+
+function collectTables(
+  preparedSources: readonly PreparedSource[],
+  importedAt: number
+): {sources: SourceMeta[]; documents: DocumentMeta[]; chunks: ChunkRef[]; engineDocuments: FtsDocument[]} {
+  const sources: SourceMeta[] = []
+  const documents: DocumentMeta[] = []
+  const chunks: ChunkRef[] = []
+  const engineDocuments: FtsDocument[] = []
+  for (const {input, prepared} of preparedSources) {
+    sources.push(sourceMeta(input, prepared, importedAt))
+    for (const document of prepared) {
+      documents.push(document.meta)
+      for (const [index, chunk] of document.chunks.entries()) {
+        chunks.push(chunk.ref)
+        const previous = index === 0 ? undefined : document.chunks[index - 1]?.text
+        engineDocuments.push(engineDocument(document, chunk, previous, input.source.chunk.overlap))
+      }
+    }
+  }
+  return {sources, documents, chunks, engineDocuments}
+}
+
 /**
- * Builds a complete `bmknow/1` generation from imported documents: writes
- * each chunk to the content-addressed text store, indexes the chunk text with
- * the shared engine, encodes the manifest, and switches the KV pointer. Text
- * objects stay inside the generation directory, so a failed build is reclaimed
- * by `cleanup` instead of leaking quota.
+ * Claims a generation directory before any object is written. The directory
+ * list rejects reuse after a failed build (whose text objects are reclaimed
+ * only by `cleanup`), and the create-only marker rejects a concurrent build
+ * that picked the same id.
+ */
+async function reserveGeneration(blob: ImportOptions['blob'], generation: string): Promise<void> {
+  const prefix = `${INDEX_PREFIX}${generation}/`
+  const existing = await blob.list({prefix})
+  if (existing.items.length > 0) {
+    throw bmknowError('duplicate_id', 'generation directory is not empty', {reason: 'generation_exists'})
+  }
+  try {
+    await blob.put({key: `${prefix}build.lock`, bytes: new Uint8Array(1), expected: null})
+  } catch (error) {
+    if (sdkCodeOf(error) === 'blob_revision_conflict') {
+      throw bmknowError('duplicate_id', 'generation is already being built', {reason: 'generation_locked'})
+    }
+    storageError(error, 'generation marker')
+  }
+}
+
+/**
+ * Builds a complete `bmknow/1` generation from imported documents. All
+ * documents, the engine and the manifest are validated and encoded before a
+ * single text object is written; the generation directory is then claimed,
+ * the text written, and the KV pointer switched. Text objects stay inside the
+ * generation directory, so a failed build is reclaimed by `cleanup` instead of
+ * leaking quota, and a failed id is never reused behind the pointer.
  *
  * @param options - Sources, destination generation, Blob/KV namespaces and fence.
  * @returns The committed pointer and size counters.
@@ -157,35 +203,27 @@ function prepareSource(input: ImportSourceInput): PreparedDocument[] {
  */
 export async function importSources(options: ImportOptions): Promise<ImportResult> {
   if (options.sources.length === 0) throw bmknowError('invalid_document', 'sources: must not be empty')
+  const generation = options.generation
+  const expectedRevision = options.expectedRevision
   const now = options.now ?? (() => Date.now())
   const importedAt = now()
-  const keys = generationKeys(options.generation)
-  const textStore = createTextStore({blob: options.blob, generation: options.generation})
+  const keys = generationKeys(generation)
+  const textStore = createTextStore({blob: options.blob, generation})
+
+  const preparedSources = prepareSources(options.sources)
+  assertEnabledCap(preparedSources)
+  const {sources, documents, chunks, engineDocuments} = collectTables(preparedSources, importedAt)
+
   const engine = createIndex(ENGINE_CONFIG)
-  const sources: SourceMeta[] = []
-  const documents: DocumentMeta[] = []
-  const chunks: ChunkRef[] = []
-  const engineDocuments: FtsDocument[] = []
-  const sourceIds = new Set<string>()
-  let textBytes = 0
+  let engineBytes: Uint8Array
+  let manifest: Uint8Array
   try {
-    for (const input of options.sources) {
-      if (sourceIds.has(input.source.id)) {
-        throw bmknowError('duplicate_id', `sources: duplicate id ${input.source.id}`)
-      }
-      sourceIds.add(input.source.id)
-      const indexed = await indexSource(input, textStore, engineDocuments, importedAt)
-      sources.push(indexed.meta)
-      documents.push(...indexed.documents)
-      chunks.push(...indexed.chunks)
-      textBytes += indexed.textBytes
-    }
     await engine.add(engineDocuments)
-    const engineBytes = await engine.serialize()
+    engineBytes = await engine.serialize()
     if (engineBytes.byteLength > MAX_INDEX_BYTES) {
       throw bmknowError('index_too_large', `engine envelope: exceeds ${String(MAX_INDEX_BYTES)} bytes`)
     }
-    const stats = await engine.stats()
+    const stats: FtsStats = await engine.stats()
     const payload: BmknowPayload = {
       createdAt: importedAt,
       sources,
@@ -195,20 +233,32 @@ export async function importSources(options: ImportOptions): Promise<ImportResul
       engineIndex: {key: keys.engineKey, bytes: engineBytes.byteLength, hash: sha256Hex(engineBytes)},
       docStore: {store: 'blob', prefix: textStore.prefix}
     }
-    const manifest = encodeBmknowEnvelope(payload, stats)
-    const store = createGenerationStore({blob: options.blob, storage: options.storage, now})
-    const commit: Parameters<typeof store.commit>[0] = {generation: options.generation, manifest, engine: engineBytes}
-    if (options.expectedRevision !== undefined) commit.expectedRevision = options.expectedRevision
-    const pointer = await store.commit(commit)
-    return {
-      pointer,
-      documents: documents.length,
-      chunks: chunks.length,
-      textBytes,
-      engineBytes: engineBytes.byteLength,
-      manifestBytes: manifest.byteLength
-    }
+    manifest = encodeBmknowEnvelope(payload, stats)
   } finally {
     await engine.close()
+  }
+
+  await reserveGeneration(options.blob, generation)
+  let textBytes = 0
+  for (const {prepared} of preparedSources) {
+    for (const document of prepared) {
+      for (const chunk of document.chunks) {
+        const ref = await textStore.put({text: chunk.text, hash: chunk.ref.hash})
+        textBytes += ref.bytes
+      }
+    }
+  }
+
+  const store = createGenerationStore({blob: options.blob, storage: options.storage, now})
+  const commit: Parameters<typeof store.commit>[0] = {generation, manifest, engine: engineBytes}
+  if (expectedRevision !== undefined) commit.expectedRevision = expectedRevision
+  const pointer = await store.commit(commit)
+  return {
+    pointer,
+    documents: documents.length,
+    chunks: chunks.length,
+    textBytes,
+    engineBytes: engineBytes.byteLength,
+    manifestBytes: manifest.byteLength
   }
 }
