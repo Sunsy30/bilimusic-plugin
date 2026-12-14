@@ -3,7 +3,7 @@ import {ENGINE_CONFIG} from '../contracts/descriptor.ts'
 import {decodeBmknowEnvelope} from '../contracts/envelope.ts'
 import {bmknowError} from '../contracts/errors.ts'
 import type {SearchHit, SearchResult} from '../contracts/results.ts'
-import type {BmknowPayload, ChunkRef} from '../contracts/types.ts'
+import type {ChunkRef, DocumentMeta, SourceMeta} from '../contracts/types.ts'
 import {readChunkText} from './chunk-text.ts'
 import {createGenerationStore, type GenerationStoreOptions} from './generation.ts'
 import {createTextStore} from './text-store.ts'
@@ -27,6 +27,19 @@ export interface SearchOptions extends Pick<GenerationStoreOptions, 'blob' | 'st
   offset?: number
   /** How terms combine. Defaults to `OR`. */
   operator?: 'OR' | 'AND'
+}
+
+interface Match {
+  start: number
+  end: number
+}
+
+interface Candidate {
+  chunk: ChunkRef
+  source: SourceMeta
+  document: DocumentMeta
+  score: number
+  terms: string[]
 }
 
 function expectLimit(value: number | undefined): number {
@@ -67,26 +80,58 @@ function pairSafeEnd(text: string, end: number): number {
   return end
 }
 
-/**
- * Builds a single-line snippet around the first matched term. The window is
- * plain text: whitespace is collapsed, markup is not added, and truncation
- * respects code points.
- */
-function snippetOf(text: string, terms: readonly string[]): string {
+/** Finds a term in the raw text, ignoring case only. */
+function rawMatch(text: string, terms: readonly string[]): Match | undefined {
   const lower = text.toLowerCase()
-  let at = -1
-  let matched = 0
   for (const term of terms) {
     if (term.length === 0) continue
-    const index = lower.indexOf(term.toLowerCase())
-    if (index >= 0) {
-      at = index
-      matched = term.length
-      break
-    }
+    const at = lower.indexOf(term.toLowerCase())
+    if (at >= 0) return {start: at, end: at + term.length}
   }
-  const start = at < 0 ? 0 : pairSafeStart(text, Math.max(0, at - SNIPPET_CONTEXT))
-  const end = at < 0 ? Math.min(text.length, SNIPPET_CONTEXT * 2) : pairSafeEnd(text, at + matched + SNIPPET_CONTEXT)
+  return undefined
+}
+
+/**
+ * Finds a term after applying the same NFKC + lowercase normalization the
+ * tokenizer uses, and maps the normalized offsets back to the original text.
+ * Normalization is applied per code point, which covers full/half-width forms
+ * and case folding; composed forms spanning several code points may fall back
+ * to the raw match.
+ */
+function normalizedMatch(text: string, terms: readonly string[]): Match | undefined {
+  let normalized = ''
+  const offsets: number[] = []
+  let index = 0
+  for (const character of text) {
+    const piece = character.normalize('NFKC').toLowerCase()
+    for (let unit = 0; unit < piece.length; unit += 1) offsets.push(index)
+    normalized += piece
+    index += character.length
+  }
+  for (const term of terms) {
+    const needle = term.normalize('NFKC').toLowerCase()
+    if (needle.length === 0) continue
+    const at = normalized.indexOf(needle)
+    if (at < 0) continue
+    const start = offsets[at]
+    if (start === undefined) continue
+    const next = at + needle.length
+    return {start, end: next < offsets.length ? (offsets[next] ?? text.length) : text.length}
+  }
+  return undefined
+}
+
+/**
+ * Builds a single-line snippet around the first matched term. The snippet is
+ * verbatim source text: whitespace is collapsed, no markup is added or
+ * escaped, and truncation respects code points. Callers that render HTML must
+ * escape it.
+ */
+function snippetOf(text: string, terms: readonly string[]): string {
+  const match = rawMatch(text, terms) ?? normalizedMatch(text, terms)
+  const start = match === undefined ? 0 : pairSafeStart(text, Math.max(0, match.start - SNIPPET_CONTEXT))
+  const end =
+    match === undefined ? Math.min(text.length, SNIPPET_CONTEXT * 2) : pairSafeEnd(text, match.end + SNIPPET_CONTEXT)
   const characters = [...text.slice(start, end).replace(/\s+/gu, ' ').trim()]
   const cut = characters.length > SNIPPET_MAX ? characters.slice(0, SNIPPET_MAX) : characters
   const prefix = start > 0 ? '…' : ''
@@ -94,17 +139,8 @@ function snippetOf(text: string, terms: readonly string[]): string {
   return `${prefix}${cut.join('')}${suffix}`
 }
 
-function hitOf(
-  sources: ReadonlyMap<string, BmknowPayload['sources'][number]>,
-  documents: ReadonlyMap<string, BmknowPayload['documents'][number]>,
-  chunk: ChunkRef,
-  text: string,
-  score: number,
-  terms: string[]
-): SearchHit | undefined {
-  const source = sources.get(chunk.sourceId)
-  const document = documents.get(chunk.docId)
-  if (source === undefined || document === undefined || !source.enabled) return undefined
+function hitOf(candidate: Candidate, text: string): SearchHit {
+  const {chunk, source, document, score, terms} = candidate
   const hit: SearchHit = {
     chunkId: chunk.id,
     docId: chunk.docId,
@@ -127,8 +163,8 @@ function hitOf(
 
 /**
  * Searches the committed generation and maps each engine hit back to its
- * chunk, document and source. Disabled sources are removed after the engine
- * scan, and snippets come from the stored original text.
+ * chunk, document and source. Disabled sources are removed before any text is
+ * read, and only the requested page is read from Blob.
  *
  * @param options - Query, pagination, Blob/KV namespaces.
  * @returns The page, with `generation: null` before the first import.
@@ -146,7 +182,6 @@ export async function searchKnowledge(options: SearchOptions): Promise<SearchRes
   const chunks = new Map(payload.chunks.map(chunk => [chunk.id, chunk]))
   const sources = new Map(payload.sources.map(source => [source.id, source]))
   const documents = new Map(payload.documents.map(document => [document.id, document]))
-  const cache = new Map<string, string>()
   const engine = createIndex(ENGINE_CONFIG)
   try {
     await engine.open(payload.descriptor, loaded.engine)
@@ -156,24 +191,34 @@ export async function searchKnowledge(options: SearchOptions): Promise<SearchRes
       ...(options.operator === undefined ? {} : {operator: options.operator})
     }
     const response = await engine.search(request)
-    const hits: SearchHit[] = []
+    const candidates: Candidate[] = []
     for (const hit of response.hits) {
       const chunk = chunks.get(hit.docId)
-      if (chunk === undefined) continue
-      let text = cache.get(chunk.id)
-      if (text === undefined) {
-        text = await readChunkText(textStore, payload, chunk)
-        cache.set(chunk.id, text)
+      if (chunk === undefined) throw bmknowError('parse_error', 'search: engine hit is not in the manifest')
+      const source = sources.get(chunk.sourceId)
+      const document = documents.get(chunk.docId)
+      if (source === undefined || document === undefined) {
+        throw bmknowError('parse_error', 'search: hit metadata is missing')
       }
-      const mapped = hitOf(sources, documents, chunk, text, hit.score, hit.terms)
-      if (mapped !== undefined) hits.push(mapped)
+      if (!source.enabled) continue
+      candidates.push({chunk, source, document, score: hit.score, terms: hit.terms})
     }
-    const page = hits.slice(offset, offset + limit)
+    const page = candidates.slice(offset, offset + limit)
+    const cache = new Map<string, string>()
+    const hits: SearchHit[] = []
+    for (const candidate of page) {
+      let text = cache.get(candidate.chunk.hash)
+      if (text === undefined) {
+        text = await readChunkText(textStore, payload, candidate.chunk)
+        cache.set(candidate.chunk.hash, text)
+      }
+      hits.push(hitOf(candidate, text))
+    }
     return {
       generation: loaded.pointer.generation,
-      hits: page,
-      total: hits.length,
-      truncated: response.truncated || offset + page.length < hits.length
+      hits,
+      total: candidates.length,
+      truncated: response.truncated || offset + page.length < candidates.length
     }
   } finally {
     await engine.close()

@@ -99,6 +99,27 @@ describe('readDocument', () => {
     expect(result).toMatchObject({lineStart: 1, lineEnd: 1, text: 'one\n', truncated: true})
   })
 
+  it('does not spend the read budget on lines before the range', async () => {
+    const {blob, storage} = setup()
+    const text = '汉'.repeat(2799) + '\n' + '字'.repeat(4000) + '\n'
+    await importDoc(blob, storage, text, {chunk: {maxChars: 5600, overlap: 0}})
+    expect(await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 2, lineEnd: 2})).toMatchObject({
+      lineStart: 2,
+      lineEnd: 2,
+      text: '字'.repeat(4000),
+      truncated: false
+    })
+  })
+
+  it('truncates by code point without splitting surrogate pairs', async () => {
+    const {blob, storage} = setup()
+    await importDoc(blob, storage, '😀😀😀😀\n')
+    expect(await readDocument({blob, storage, docId: 'notes/a.md', maxChars: 2})).toMatchObject({
+      text: '😀😀',
+      truncated: true
+    })
+  })
+
   it('returns source and citation metadata', async () => {
     const {blob, storage} = setup()
     await importDoc(blob, storage, 'body\n', {

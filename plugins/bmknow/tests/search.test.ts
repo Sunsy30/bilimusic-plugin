@@ -1,5 +1,7 @@
 import {createMockBlobApi, createMockStorage} from '@bilimusic/plugin-testkit'
 import {describe, expect, it} from 'vitest'
+import {decodeBmknowEnvelope} from '../src/contracts/envelope.ts'
+import {createGenerationStore} from '../src/index/generation.ts'
 import {importSources, type ImportSourceInput} from '../src/index/import.ts'
 import {searchKnowledge} from '../src/index/search.ts'
 import {utf8Encode} from '../src/index/utf8.ts'
@@ -132,6 +134,46 @@ describe('searchKnowledge', () => {
     const result = await searchKnowledge({blob, storage, query: 'zzzz-no-match'})
     expect(result.hits).toEqual([])
     expect(result.truncated).toBe(false)
+  })
+
+  it('ignores damaged objects of disabled sources and unread hits', async () => {
+    const {blob, storage} = setup()
+    await importDocs(
+      [
+        {
+          source: source(),
+          documents: [document('a.md', 'alpha x'), document('b.md', 'alpha y'), document('c.md', 'alpha z')]
+        },
+        {source: source({id: 'off', title: 'Off', enabled: false}), documents: [document('d.md', 'alpha off')]}
+      ],
+      blob,
+      storage
+    )
+    const loaded = await createGenerationStore({blob, storage}).loadCurrent()
+    const payload = decodeBmknowEnvelope(loaded?.manifest ?? new Uint8Array(0))
+    const byId = new Map(payload.chunks.map(chunk => [chunk.id, chunk]))
+    const all = await searchKnowledge({blob, storage, query: 'alpha', limit: 50})
+    expect(all.hits).toHaveLength(3)
+    const disabled = payload.chunks.find(chunk => chunk.sourceId === 'off')
+    const unread = byId.get(all.hits[2]?.chunkId ?? '')
+    expect(disabled).toBeDefined()
+    expect(unread).toBeDefined()
+    for (const chunk of [disabled, unread]) {
+      if (chunk === undefined) continue
+      const key = `${payload.docStore.prefix}/${chunk.hash}.bin`
+      const objects = await blob.list({prefix: key})
+      const item = objects.items.find(entry => entry.key === key)
+      if (item !== undefined) await blob.delete({key, expected: item.revision})
+    }
+    const result = await searchKnowledge({blob, storage, query: 'alpha', limit: 1})
+    expect(result.hits.map(hit => hit.chunkId)).toEqual([all.hits[0]?.chunkId])
+  })
+
+  it('finds normalized terms in the original snippet text', async () => {
+    const {blob, storage} = setup()
+    await importDocs([{source: source(), documents: [document('a.md', 'ＡＢＣ\n\nbody\n')]}], blob, storage)
+    const result = await searchKnowledge({blob, storage, query: 'abc'})
+    expect(result.hits[0]?.snippet).toContain('ＡＢＣ')
   })
 
   it('rejects an invalid limit or offset', async () => {

@@ -28,7 +28,10 @@ export interface SearchHit {
   score: number
   /** Terms that matched, as produced by the tokenizer. */
   terms: string[]
-  /** Single-line plain-text window around the first match; never HTML. */
+  /**
+   * Single-line window around the first match, copied verbatim from the
+   * document. No markup is added or escaped, so a renderer must escape it.
+   */
   snippet: string
 }
 
@@ -64,6 +67,6 @@ export interface ReadResult {
   lineEnd: number
   /** Exact document text for the returned range, without added markup. */
   text: string
-  /** Whether the range or `maxChars` cut the document. */
+  /** Whether `maxChars` or incomplete chunk coverage cut the returned text. */
   truncated: boolean
 }

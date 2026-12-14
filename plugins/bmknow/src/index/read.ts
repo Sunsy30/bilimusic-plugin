@@ -1,11 +1,11 @@
 import {decodeBmknowEnvelope} from '../contracts/envelope.ts'
 import {bmknowError} from '../contracts/errors.ts'
 import type {ReadResult} from '../contracts/results.ts'
-import type {ChunkRef} from '../contracts/types.ts'
+import type {BmknowPayload, ChunkRef} from '../contracts/types.ts'
 import {chunkBlobRef} from './chunk-text.ts'
 import {createGenerationStore, type GenerationStoreOptions} from './generation.ts'
 import {createTextStore} from './text-store.ts'
-import {utf8Decode} from './utf8.ts'
+import {utf8Decode, utf8Length} from './utf8.ts'
 
 /** Characters returned when the caller does not choose a limit. */
 export const DEFAULT_READ_CHARS = 4000
@@ -40,6 +40,20 @@ function expectLine(value: number | undefined, fallback: number, field: string):
   return value
 }
 
+/**
+ * UTF-8 bytes occupied by the first `lines` lines of one chunk. Used to
+ * measure the read budget from the requested line instead of the chunk start.
+ */
+function prefixBytes(text: string, lines: number): number {
+  let index = 0
+  for (let line = 0; line < lines; line += 1) {
+    const next = text.indexOf('\n', index)
+    if (next < 0) return utf8Length(text)
+    index = next + 1
+  }
+  return utf8Length(text.slice(0, index))
+}
+
 function concat(parts: readonly Uint8Array[]): Uint8Array {
   const size = parts.reduce((total, part) => total + part.byteLength, 0)
   const bytes = new Uint8Array(size)
@@ -54,6 +68,49 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
 /** Sorts a document's chunks by byte offset instead of lexicographic id. */
 function orderedChunks(chunks: readonly ChunkRef[], docId: string): ChunkRef[] {
   return chunks.filter(chunk => chunk.docId === docId).sort((left, right) => left.byteStart - right.byteStart)
+}
+
+interface CoveredRead {
+  parts: Uint8Array[]
+  stopped: boolean
+}
+
+/**
+ * Reads the chunks covering the line range under a byte budget measured from
+ * the requested first line. A chunk may start before that line; its leading
+ * bytes do not consume the budget.
+ */
+async function readCovered(
+  store: ReturnType<typeof createTextStore>,
+  payload: BmknowPayload,
+  covered: readonly ChunkRef[],
+  first: ChunkRef,
+  last: ChunkRef,
+  lineStart: number,
+  maxChars: number
+): Promise<CoveredRead> {
+  // UTF-8 scalars are at most four bytes; the extra bytes absorb a chunk that
+  // crosses the budget, which is then truncated by code point.
+  const budget = maxChars * 4 + 4
+  const parts: Uint8Array[] = []
+  let bytes = 0
+  let skippedBytes = 0
+  let coveredEnd = first.byteStart
+  let stopped = false
+  for (const [position, chunk] of covered.entries()) {
+    if (bytes - skippedBytes >= budget) {
+      stopped = coveredEnd < last.byteEnd
+      break
+    }
+    const data = await store.read(chunkBlobRef(payload, chunk))
+    parts.push(data)
+    bytes += data.byteLength
+    if (position === 0 && lineStart > first.lineStart) {
+      skippedBytes = prefixBytes(utf8Decode(data), lineStart - first.lineStart)
+    }
+    coveredEnd = chunk.byteEnd
+  }
+  return {parts, stopped}
 }
 
 /**
@@ -92,22 +149,7 @@ export async function readDocument(options: ReadOptions): Promise<ReadResult> {
   }
 
   const textStore = createTextStore({blob: options.blob, generation: loaded.pointer.generation})
-  // UTF-8 scalars are at most four bytes; the extra bytes absorb a chunk that
-  // crosses the budget, which is then truncated by code point.
-  const budget = maxChars * 4 + 4
-  const parts: Uint8Array[] = []
-  let bytes = 0
-  let coveredEnd = first.byteStart
-  let stopped = false
-  for (const chunk of covered) {
-    if (bytes >= budget) {
-      stopped = coveredEnd < last.byteEnd
-      break
-    }
-    parts.push(await textStore.read(chunkBlobRef(payload, chunk)))
-    bytes += chunk.byteEnd - chunk.byteStart
-    coveredEnd = chunk.byteEnd
-  }
+  const {parts, stopped} = await readCovered(textStore, payload, covered, first, last, lineStart, maxChars)
 
   const lines = decodeText(parts).split('\n')
   const skip = lineStart - first.lineStart
