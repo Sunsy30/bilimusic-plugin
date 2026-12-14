@@ -48,6 +48,49 @@ describe('bmknow activation', () => {
     await kit.close()
   })
 
+  it('skips registration when the host reports mcp.serve unavailable', async () => {
+    const kit = createTestkit({
+      pluginId: PLUGIN_ID,
+      permissions: [
+        {name: 'views.open', scope: {renderers: ['standard']}},
+        {name: 'storage.blob'},
+        {name: 'mcp.serve', required: false}
+      ],
+      unavailablePermissions: ['mcp.serve']
+    })
+    await kit.activate(activate)
+    expect(kit.toolNames).toEqual([])
+    expect(kit.logs).toEqual([])
+    await kit.close()
+  })
+
+  it('keeps the plugin active when a tool registration is rejected', async () => {
+    const kit = createTestkit({
+      pluginId: PLUGIN_ID,
+      permissions: [
+        {name: 'views.open', scope: {renderers: ['standard']}},
+        {name: 'storage.blob'},
+        {name: 'mcp.serve', required: false}
+      ],
+      grantedPermissions: ['views.open', 'mcp.serve']
+    })
+    await kit.activate(activate)
+    expect(kit.toolNames).toEqual([])
+    expect(kit.logs).toEqual([
+      expect.objectContaining({
+        level: 'warning',
+        event: 'mcp.tool.registration_failed',
+        fields: expect.objectContaining({tool: 'sunsy30.bmknow.search'})
+      }),
+      expect.objectContaining({
+        level: 'warning',
+        event: 'mcp.tool.registration_failed',
+        fields: expect.objectContaining({tool: 'sunsy30.bmknow.read'})
+      })
+    ])
+    await kit.close()
+  })
+
   it('hides and rejects the tools when storage.blob is revoked', async () => {
     const kit = await activated()
     expect(kit.toolNames).toEqual(['sunsy30.bmknow.read', 'sunsy30.bmknow.search'])

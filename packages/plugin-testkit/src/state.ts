@@ -33,6 +33,8 @@ export interface MockStateOptions {
   contributes?: PluginManifest['contributes']
   /** Overrides the granted set; defaults to every declared permission. */
   grantedPermissions?: readonly PermissionName[]
+  /** Declared permissions whose capability the host reports as unavailable. */
+  unavailablePermissions?: readonly PermissionName[]
   platform?: Platform
   appVersion?: string
   hostApiVersion?: number
@@ -105,10 +107,23 @@ export function createMockState(options: MockStateOptions): MockState {
       })
     }
   }
+  const unavailable = new Set(options.unavailablePermissions ?? [])
+  for (const name of unavailable) {
+    if (!declared.has(name)) {
+      throw new PluginError('invalid_argument', `permission not declared in the manifest: ${name}`, {
+        field: 'unavailablePermissions'
+      })
+    }
+  }
   const capabilities = new Map<PermissionName, MockCapability>()
   for (const name of declared) {
     const granted = permissions.has(name)
-    capabilities.set(name, {granted, available: true})
+    const available = !unavailable.has(name)
+    capabilities.set(name, {
+      granted,
+      available,
+      ...(available ? {} : {reason: 'implementation_missing' as const})
+    })
   }
   const fields = [...(options.settings?.fields ?? [])]
   const values: Record<string, SettingValue> = {}

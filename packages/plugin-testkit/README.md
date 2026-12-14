@@ -39,7 +39,9 @@ console.assert(kit.toolNames.length === 0)
 (whose parameter is the wider `Sdk`) is still assignable to it.
 
 `createTestkit` accepts the manifest permissions, an optional
-`grantedPermissions` override (defaults to every declared permission), settings
+`grantedPermissions` override (defaults to every declared permission),
+`unavailablePermissions` for hosts that report a declared capability as
+`available: false` (reason `implementation_missing`), settings
 fields, platform/locale/limits and a mock clock. Only permissions the manifest
 declared can be granted: `grant` rejects others with `invalid_argument`,
 `host.requestPermission` answers `'denied'`, and `getInfo().capabilities`
