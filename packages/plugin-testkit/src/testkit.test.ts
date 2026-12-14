@@ -5,6 +5,7 @@ import {PluginError} from '@bilimusic/plugin-sdk'
 import type {Activate, Json, PermissionName, Sdk, SettingField} from '@bilimusic/plugin-sdk'
 import {afterEach, describe, expect, it} from 'vitest'
 import {
+  createMockMcp,
   createMockSdk,
   createMockState,
   createTestkit,
@@ -199,9 +200,34 @@ describe('createTestkit', () => {
     expect(kit.toolNames).toEqual([])
     expect(kit.mcp.has('author.music-tools.echo')).toBe(false)
     expect((await rejection(() => kit.callTool('author.music-tools.echo'))).code).toBe('not_found')
+    expect((await rejection(() => kit.sdk.mcp.registerTool(ECHO, () => null))).code).toBe('permission_denied')
 
     kit.grant('mcp.serve')
     expect(kit.toolNames).toEqual([])
+    await kit.sdk.mcp.registerTool(ECHO, () => null)
+    expect(kit.toolNames).toEqual(['author.music-tools.echo'])
+  })
+
+  it('gates listTools, callTool, has, size and unregisterTool on mcp.serve', async () => {
+    const granted = new Set<PermissionName>(['player.read', 'mcp.serve'])
+    const mcp = createMockMcp({pluginId: 'author.music-tools', granted: () => granted})
+    await mcp.registerTool(ECHO, () => null)
+    expect(mcp.has(ECHO.name)).toBe(true)
+    expect(mcp.size).toBe(1)
+
+    granted.delete('mcp.serve')
+    expect(mcp.listTools()).toEqual([])
+    expect(mcp.has(ECHO.name)).toBe(false)
+    expect(mcp.size).toBe(0)
+    expect((await rejection(() => mcp.callTool(ECHO.name))).code).toBe('not_found')
+    expect((await rejection(() => mcp.unregisterTool(ECHO.name))).code).toBe('permission_denied')
+    expect((await rejection(() => mcp.registerTool(ECHO, () => null))).code).toBe('permission_denied')
+
+    granted.add('mcp.serve')
+    expect(mcp.has(ECHO.name)).toBe(true)
+    expect(mcp.size).toBe(1)
+    await mcp.unregisterTool(ECHO.name)
+    expect(mcp.has(ECHO.name)).toBe(false)
   })
 
   it('only grants permissions the manifest declared', async () => {

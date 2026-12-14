@@ -98,7 +98,15 @@ export function validateToolDescriptor(descriptor: MockToolDescriptor, pluginId:
  * @returns Registry that validates names, descriptors and required permissions.
  */
 export function createMockMcp(options: {pluginId: string; granted: () => ReadonlySet<PermissionName>}): MockMcp {
-  const tools = new Map<string, {descriptor: MockToolDescriptor; handler: MockToolHandler}>()
+  const tools = new Map<string, ToolRecord>()
+  type ToolRecord = {descriptor: MockToolDescriptor; handler: MockToolHandler}
+  const visibleRecords = (): Array<[string, ToolRecord]> => {
+    const granted = options.granted()
+    if (!granted.has('mcp.serve')) return []
+    return [...tools.entries()].filter(([, record]) =>
+      (record.descriptor.requiredPermissions ?? []).every(name => granted.has(name))
+    )
+  }
   return {
     registerTool(descriptor: MockToolDescriptor, handler: MockToolHandler): Promise<MockToolRegistration> {
       return Promise.resolve().then(() => {
@@ -122,8 +130,13 @@ export function createMockMcp(options: {pluginId: string; granted: () => Readonl
     },
 
     unregisterTool(name: string): Promise<void> {
-      tools.delete(name)
-      return Promise.resolve()
+      try {
+        assertGranted(['mcp.serve'], options.granted())
+        tools.delete(name)
+        return Promise.resolve()
+      } catch (error) {
+        return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+      }
     },
 
     prune(): void {
@@ -161,11 +174,11 @@ export function createMockMcp(options: {pluginId: string; granted: () => Readonl
     },
 
     has(name: string): boolean {
-      return tools.has(name)
+      return visibleRecords().some(([candidate]) => candidate === name)
     },
 
     get size(): number {
-      return tools.size
+      return visibleRecords().length
     }
   }
 }

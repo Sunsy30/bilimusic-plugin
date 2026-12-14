@@ -97,8 +97,10 @@ The installed SDK is 1.7.0: `sdk.blob` and `sdk.mcp` are real, and the legacy
 positional `MockBlob` remains only for tests written before `sdk.blob`:
 
 - `MockMcp` models the D-31 tool descriptor, permission rules and the real
-  `registerTool` / `unregisterTool` signatures. Registration requires the
-  granted `mcp.serve` permission, and revoking it drops every registered tool. `MockToolRegistration` keeps
+  `registerTool` / `unregisterTool` signatures. Both require the granted
+  `mcp.serve` permission, and revoking it drops every registered tool;
+  `listTools`, `callTool`, `has` and `size` only see tools whose permissions
+  are granted. `MockToolRegistration` keeps
   `tool` and `dispose()` as test-only conveniences; the real SDK resolves to
   `{name}` only, so plugin code should not depend on them. `callTool`, `has`,
   `size` and `prune` are also testkit-only helpers.
