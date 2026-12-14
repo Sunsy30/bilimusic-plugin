@@ -26,14 +26,16 @@ export interface LoadedSources {
   revision: string | null
   /** Field-level problems for entries that were skipped; empty when intact. */
   problems: string[]
+  /** Whether explicit recovery may replace the stored envelope. Future schemas are left intact. */
+  recoverable: boolean
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function empty(revision: string | null, problems: string[] = []): LoadedSources {
-  return {sources: [], revision, problems}
+function empty(revision: string | null, problems: string[] = [], recoverable = false): LoadedSources {
+  return {sources: [], revision, problems, recoverable}
 }
 
 /**
@@ -43,17 +45,21 @@ function empty(revision: string | null, problems: string[] = []): LoadedSources 
  * the plugin usable and skip tool registration.
  *
  * @param storage - KV namespace holding {@link SOURCES_KEY}.
- * @returns The valid sources, the KV revision and any skipped-entry problems.
+ * @returns The valid sources, the KV revision, any skipped-entry problems, and
+ *   whether explicit recovery may replace the envelope (future schemas are
+ *   preserved instead).
  */
 export async function loadSources(storage: SourceStorage): Promise<LoadedSources> {
   const [item] = await storage.get([SOURCES_KEY])
   if (item === undefined) return empty(null)
   const value: unknown = item.value
-  if (!isRecord(value)) return empty(item.revision, ['sources: must be an object'])
+  const futureSchema = isRecord(value) && typeof value.schema === 'number' && value.schema !== SOURCES_SCHEMA
+  const damaged = (problems: string[]): LoadedSources => empty(item.revision, problems, !futureSchema)
+  if (!isRecord(value)) return damaged(['sources: must be an object'])
   if (value.schema !== SOURCES_SCHEMA) {
-    return empty(item.revision, [`sources.schema: expected ${String(SOURCES_SCHEMA)}`])
+    return damaged([`sources.schema: expected ${String(SOURCES_SCHEMA)}`])
   }
-  if (!Array.isArray(value.sources)) return empty(item.revision, ['sources: must be an array'])
+  if (!Array.isArray(value.sources)) return damaged(['sources: must be an array'])
 
   const sources: SourceConfig[] = []
   const problems: string[] = []
@@ -72,7 +78,7 @@ export async function loadSources(storage: SourceStorage): Promise<LoadedSources
       problems.push(error.message)
     }
   }
-  return {sources, revision: item.revision, problems}
+  return {sources, revision: item.revision, problems, recoverable: problems.length > 0}
 }
 
 /**
@@ -117,20 +123,21 @@ function mergeSource(
   sources: readonly SourceConfig[],
   source: SourceConfig,
   preserveEnabled: boolean
-): {sources: SourceConfig[]; index: number} {
+): {sources: SourceConfig[]} {
   const index = sources.findIndex(entry => entry.id === source.id)
   const existing = index < 0 ? undefined : sources[index]
   const next = preserveEnabled && existing !== undefined ? {...source, enabled: existing.enabled} : source
   const merged = sources.slice()
   if (index < 0) merged.push(next)
   else merged[index] = next
-  return {sources: merged, index}
+  return {sources: merged}
 }
 
 /**
  * Replaces the source with the same id or appends it. Saving is refused when
  * the stored envelope contains unreadable entries, because writing the valid
- * subset would discard data the user did not ask to remove.
+ * subset would discard data the user did not ask to remove. Future-schema
+ * envelopes are rejected with `unsupported_schema` and left untouched.
  *
  * The whole read-modify-write uses a single {@link loadSources} revision, so a
  * commit from another window between reading and writing surfaces as
@@ -149,6 +156,11 @@ export async function upsertSource(
 ): Promise<{sources: SourceConfig[]; revision: string}> {
   const loaded = await loadSources(storage)
   if (loaded.problems.length > 0) {
+    if (!loaded.recoverable) {
+      throw bmknowError('invalid_config', 'source config: stored schema is not supported', {
+        reason: 'unsupported_schema'
+      })
+    }
     throw bmknowError('invalid_config', 'source config: stored configuration is unreadable', {
       reason: 'unreadable_config'
     })
@@ -160,7 +172,8 @@ export async function upsertSource(
 /**
  * Explicitly recovers an unreadable configuration by dropping entries that
  * failed validation and saving the validated subset plus `source`, using the
- * revision from the same load for the compare-and-swap.
+ * revision from the same load for the compare-and-swap. Refuses intact
+ * envelopes (`not_recoverable`) and future schemas (`unsupported_schema`).
  *
  * @param storage - KV namespace holding {@link SOURCES_KEY}.
  * @param source - Validated source to persist alongside the readable entries.
@@ -171,6 +184,16 @@ export async function recoverSource(
   source: SourceConfig
 ): Promise<{sources: SourceConfig[]; revision: string}> {
   const loaded = await loadSources(storage)
+  if (loaded.problems.length === 0) {
+    throw bmknowError('invalid_config', 'source config: stored configuration is intact', {
+      reason: 'not_recoverable'
+    })
+  }
+  if (!loaded.recoverable) {
+    throw bmknowError('invalid_config', 'source config: stored schema is not supported', {
+      reason: 'unsupported_schema'
+    })
+  }
   const {sources} = mergeSource(loaded.sources, source, true)
   return saveSources(storage, sources, loaded.revision)
 }
