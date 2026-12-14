@@ -275,7 +275,7 @@ describe('importSources', () => {
     expect((await blob.list({prefix: 'bmknow/'})).items).toEqual([])
   })
 
-  it('refuses to reuse a generation id after a failed build', async () => {
+  it('discards a failed build so the same generation id can be rebuilt', async () => {
     const {blob, storage} = setup()
     const first = await importSources({
       generation: 'g1',
@@ -294,12 +294,26 @@ describe('importSources', () => {
         })
       )
     ).toBe('duplicate_id')
+    expect((await blob.list({prefix: 'bmknow/index/g2/'})).items).toEqual([])
+    expect((await createGenerationStore({blob, storage}).loadCurrent())?.pointer).toEqual(first.pointer)
+    const retry = await importSources({
+      generation: 'g2',
+      sources: [input([{path: 'a.md', bytes: bytes('three')}])],
+      blob,
+      storage
+    })
+    expect(retry.pointer.generation).toBe('g2')
+  })
+
+  it('refuses a generation directory that already has objects', async () => {
+    const {blob, storage} = setup()
+    await blob.put({key: 'bmknow/index/g1/build.lock', bytes: new Uint8Array(1)})
     expect(
       await codeOf(() =>
-        importSources({generation: 'g2', sources: [input([{path: 'a.md', bytes: bytes('three')}])], blob, storage})
+        importSources({generation: 'g1', sources: [input([{path: 'a.md', bytes: bytes('one')}])], blob, storage})
       )
     ).toBe('duplicate_id')
-    expect((await createGenerationStore({blob, storage}).loadCurrent())?.pointer).toEqual(first.pointer)
+    expect((await blob.list({prefix: 'bmknow/index/g1/'})).items).toHaveLength(1)
   })
 
   it('validates an HTTPS source without relying on the URL global', async () => {

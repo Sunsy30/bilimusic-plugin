@@ -189,6 +189,32 @@ async function reserveGeneration(blob: ImportOptions['blob'], generation: string
   }
 }
 
+const DISCARD_LIMIT = 1000
+
+/**
+ * Best-effort removal of a generation directory this build owns. The caller
+ * holds the create-only `build.lock`, so no other build can be writing here;
+ * deleting early returns quota instead of waiting for the grace window.
+ */
+async function discardGeneration(blob: ImportOptions['blob'], generation: string): Promise<void> {
+  const prefix = `${INDEX_PREFIX}${generation}/`
+  let cursor: string | undefined
+  let done = false
+  while (!done) {
+    const page = await blob.list({prefix, limit: DISCARD_LIMIT, ...(cursor === undefined ? {} : {cursor})})
+    for (const item of page.items) {
+      try {
+        await blob.delete({key: item.key, expected: item.revision})
+      } catch (error) {
+        const code = sdkCodeOf(error)
+        if (code !== 'blob_revision_conflict' && code !== 'not_found') throw error
+      }
+    }
+    done = page.next === undefined || page.next === cursor
+    cursor = page.next
+  }
+}
+
 /**
  * Builds a complete `bmknow/1` generation from imported documents. All
  * documents, the engine and the manifest are validated and encoded before a
@@ -240,25 +266,35 @@ export async function importSources(options: ImportOptions): Promise<ImportResul
 
   await reserveGeneration(options.blob, generation)
   let textBytes = 0
-  for (const {prepared} of preparedSources) {
-    for (const document of prepared) {
-      for (const chunk of document.chunks) {
-        const ref = await textStore.put({text: chunk.text, hash: chunk.ref.hash})
-        textBytes += ref.bytes
+  try {
+    for (const {prepared} of preparedSources) {
+      for (const document of prepared) {
+        for (const chunk of document.chunks) {
+          const ref = await textStore.put({text: chunk.text, hash: chunk.ref.hash})
+          textBytes += ref.bytes
+        }
       }
     }
-  }
-
-  const store = createGenerationStore({blob: options.blob, storage: options.storage, now})
-  const commit: Parameters<typeof store.commit>[0] = {generation, manifest, engine: engineBytes}
-  if (expectedRevision !== undefined) commit.expectedRevision = expectedRevision
-  const pointer = await store.commit(commit)
-  return {
-    pointer,
-    documents: documents.length,
-    chunks: chunks.length,
-    textBytes,
-    engineBytes: engineBytes.byteLength,
-    manifestBytes: manifest.byteLength
+    const store = createGenerationStore({blob: options.blob, storage: options.storage, now})
+    const commit: Parameters<typeof store.commit>[0] = {generation, manifest, engine: engineBytes}
+    if (expectedRevision !== undefined) commit.expectedRevision = expectedRevision
+    const pointer = await store.commit(commit)
+    return {
+      pointer,
+      documents: documents.length,
+      chunks: chunks.length,
+      textBytes,
+      engineBytes: engineBytes.byteLength,
+      manifestBytes: manifest.byteLength
+    }
+  } catch (error) {
+    // The build never switched the pointer; remove its own objects so quota
+    // comes back immediately and a fresh generation id is not needed later.
+    try {
+      await discardGeneration(options.blob, generation)
+    } catch {
+      // Keep the original failure; cleanup can still reclaim this generation.
+    }
+    throw error
   }
 }
