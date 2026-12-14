@@ -84,6 +84,15 @@ describe('source store', () => {
     expect(replaced.sources).toEqual([{...SOURCE, title: 'Renamed'}, OTHER])
   })
 
+  it('preserves the stored enabled flag only when asked', async () => {
+    const storage = createMockStorage()
+    await saveSources(storage, [{...SOURCE, enabled: false}], null)
+    const preserved = await upsertSource(storage, {...SOURCE, title: 'Renamed'}, {preserveEnabled: true})
+    expect(preserved.sources).toEqual([{...SOURCE, title: 'Renamed', enabled: false}])
+    const replaced = await upsertSource(storage, {...SOURCE, enabled: true})
+    expect(replaced.sources).toEqual([{...SOURCE, enabled: true}])
+  })
+
   it('refuses to upsert over a damaged envelope', async () => {
     const storage = createMockStorage()
     await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [SOURCE, {id: 'bad'}]} as never}})

@@ -90,6 +90,22 @@ describe('settings editor', () => {
     expect(entry?.value).toMatchObject({sources: [{id: DEFAULT_DRAFT.id, title: 'Renamed', enabled: false}]})
   })
 
+  it('refuses to overwrite a partially damaged stored configuration', async () => {
+    const {settings, storage} = editor()
+    const valid: SourceConfig = {
+      id: 'existing',
+      title: 'Existing',
+      kind: 'manual',
+      location: 'existing.md',
+      chunk: {maxChars: 800, overlap: 0},
+      enabled: true
+    }
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [valid, {id: 'bad'}]} as never}})
+    const state = await settings.submit()
+    expect(state.error).toBe('已存储的配置无法读取，未覆盖保存。')
+    expect(storage.snapshot().get(SOURCES_KEY)?.value).toMatchObject({sources: [valid, {id: 'bad'}]})
+  })
+
   it('reports a concurrent save as a retriable conflict', async () => {
     const storage = createMockStorage()
     const racing = {
@@ -103,6 +119,26 @@ describe('settings editor', () => {
     const state = await settings.submit()
     expect(state.error).toBe('配置已被其它窗口修改，请重试。')
     expect(state.output).toBe('')
+  })
+
+  it('reports a save that races between reading and writing as a conflict', async () => {
+    const storage = createMockStorage()
+    let raced = false
+    const racing = {
+      get: async (keys: Parameters<typeof storage.get>[0]) => {
+        const result = await storage.get(keys)
+        if (!raced) {
+          raced = true
+          await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: []}}})
+        }
+        return result
+      },
+      commit: (input: Parameters<typeof storage.commit>[0]) => storage.commit(input)
+    }
+    const settings = createSettings({storage: racing})
+    const state = await settings.submit()
+    expect(state.error).toBe('配置已被其它窗口修改，请重试。')
+    expect(storage.snapshot().get(SOURCES_KEY)?.value).toEqual({schema: 1, sources: []})
   })
 
   it('reports validation errors and clears stale output', async () => {
