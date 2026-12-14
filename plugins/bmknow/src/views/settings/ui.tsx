@@ -2,7 +2,7 @@ import {Button, Grid, Input, Stack, Tabs, Text} from '@bilimusic/plugin-ui/preac
 import {defineStandardView} from '@bilimusic/vite-bmplugin/view'
 import {DEFAULT_DRAFT, KIND_ITEMS, type SettingsState, type SourceDraft} from '../../settings/defaults.ts'
 
-const initial: SettingsState = {revision: 0, draft: {...DEFAULT_DRAFT}, error: '', output: ''}
+const initial: SettingsState = {revision: 0, draft: {...DEFAULT_DRAFT}, error: '', output: '', recoverable: false}
 
 function field(label: string, name: keyof SourceDraft, value: string, revision: number) {
   return (
@@ -23,7 +23,7 @@ export default defineStandardView<SettingsState>({
   title: '知识库设置',
   components: [Button, Grid, Input, Stack, Tabs, Text],
   ui: ({state}) => {
-    const {revision = 0, draft = DEFAULT_DRAFT, error = '', output = ''} = state ?? initial
+    const {revision = 0, draft = DEFAULT_DRAFT, error = '', output = '', recoverable = false} = state ?? initial
     return (
       <Stack direction="column" gap="medium" padding="medium">
         <Text value="知识库来源" />
@@ -44,9 +44,13 @@ export default defineStandardView<SettingsState>({
           tone="secondary"
         />
         {error.length > 0 ? <Text value={error} tone="danger" /> : null}
+        {recoverable ? (
+          <Text value="覆盖损坏配置会丢弃无法读取的已存条目，只保留可读取的来源和当前表单。" tone="secondary" />
+        ) : null}
         <Stack direction="row" gap="small">
           <Button label="保存配置" onPress={() => 'submit'} />
           <Button label="恢复默认" tone="secondary" onPress={() => 'reset'} />
+          {recoverable ? <Button label="覆盖损坏配置" tone="danger" onPress={() => 'overwrite'} /> : null}
         </Stack>
         {output.length > 0 ? <Text value={output} /> : null}
       </Stack>

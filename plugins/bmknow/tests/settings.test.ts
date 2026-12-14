@@ -102,7 +102,8 @@ describe('settings editor', () => {
     }
     await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [valid, {id: 'bad'}]} as never}})
     const state = await settings.submit()
-    expect(state.error).toBe('已存储的配置无法读取，未覆盖保存。')
+    expect(state.error).toBe('已存储的配置无法读取，未覆盖保存。可覆盖损坏配置以恢复。')
+    expect(state.recoverable).toBe(true)
     expect(storage.snapshot().get(SOURCES_KEY)?.value).toMatchObject({sources: [valid, {id: 'bad'}]})
   })
 
@@ -154,8 +155,53 @@ describe('settings editor', () => {
     const {settings, storage} = editor()
     await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: 'damaged'}}})
     const state = await settings.submit()
-    expect(state.error).toBe('已存储的配置无法读取，未覆盖保存。')
+    expect(state.error).toBe('已存储的配置无法读取，未覆盖保存。可覆盖损坏配置以恢复。')
+    expect(state.recoverable).toBe(true)
     expect(storage.snapshot().get(SOURCES_KEY)?.value).toEqual({schema: 1, sources: 'damaged'})
+  })
+
+  it('overwrites a damaged configuration, discarding unreadable entries', async () => {
+    const {settings, storage} = editor()
+    const valid: SourceConfig = {
+      id: 'existing',
+      title: 'Existing',
+      kind: 'manual',
+      location: 'existing.md',
+      chunk: {maxChars: 800, overlap: 0},
+      enabled: false
+    }
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [valid, {id: 'bad'}]} as never}})
+    settings.change({field: 'id', value: 'recovered'})
+    expect((await settings.submit()).recoverable).toBe(true)
+    const state = await settings.overwrite()
+    expect(state.error).toBe('')
+    expect(state.recoverable).toBe(false)
+    expect(state.output).toBe('已覆盖损坏配置并保存 recovered，共 2 个来源；重新激活插件后来源工具生效。')
+    expect(storage.snapshot().get(SOURCES_KEY)?.value).toEqual({
+      schema: 1,
+      sources: [
+        valid,
+        {
+          id: 'recovered',
+          title: DEFAULT_DRAFT.title,
+          kind: 'manual',
+          location: DEFAULT_DRAFT.location,
+          chunk: {maxChars: 1200, overlap: 120},
+          enabled: true
+        }
+      ]
+    })
+  })
+
+  it('keeps the recovery affordance after editing the draft', async () => {
+    const {settings, storage} = editor()
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: 'damaged'}}})
+    expect((await settings.submit()).recoverable).toBe(true)
+    const edited = settings.change({field: 'title', value: 'Fixed'})
+    expect(edited.recoverable).toBe(true)
+    expect(edited.error).toBe('')
+    const reset = settings.reset()
+    expect(reset.recoverable).toBe(false)
   })
 
   it('resets the draft and bumps the revision so cached inputs are rebuilt', async () => {

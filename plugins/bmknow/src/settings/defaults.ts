@@ -17,6 +17,8 @@ export type SettingsState = {
   draft: SourceDraft
   error: string
   output: string
+  /** True when the stored configuration is unreadable and can be explicitly overwritten. */
+  recoverable: boolean
 }
 
 /** Defaults shown before the backend answers and after a reset. */
