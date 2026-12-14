@@ -322,8 +322,8 @@ importers:
         specifier: 1.5.0
         version: 1.5.0
       '@bilimusic/plugin-ui':
-        specifier: 1.1.0
-        version: 1.1.0(preact@11.3.0)
+        specifier: 1.2.0
+        version: 1.2.0(preact@11.3.0)
       '@bilimusic/vite-bmplugin':
         specifier: workspace:*
         version: link:../vite-bmplugin
@@ -414,8 +414,8 @@ importers:
         version: 0.127.0
     devDependencies:
       '@bilimusic/plugin-ui':
-        specifier: 1.1.0
-        version: 1.1.0(preact@11.3.0)
+        specifier: 1.2.0
+        version: 1.2.0(preact@11.3.0)
       '@jridgewell/sourcemap-codec':
         specifier: ^1.6.0
         version: 1.6.0
@@ -441,8 +441,8 @@ importers:
         specifier: 1.5.0
         version: 1.5.0
       '@bilimusic/plugin-ui':
-        specifier: 1.1.0
-        version: 1.1.0(preact@11.3.0)
+        specifier: 1.2.0
+        version: 1.2.0(preact@11.3.0)
       '@bufbuild/protobuf':
         specifier: 2.17.0
         version: 2.17.0
@@ -508,8 +508,8 @@ packages:
     engines: {node: '>=22'}
     hasBin: true
 
-  '@bilimusic/plugin-ui@1.1.0':
-    resolution: {integrity: sha512-fE8g1ux0ZkowFE0jJ3ACOI8EXUltCNUq0D3S7IeIVCn6vBWDKo5RRQpH75NfIh4zPnPCxJSJ8SlIPLawMGWyMg==}
+  '@bilimusic/plugin-ui@1.2.0':
+    resolution: {integrity: sha512-yrwhq/ayjNw0VsK7BEqiGqSTIirB2tQd1KkTxaLnP6noYk0T2eoCxk6LGzCE2tFd2T5sV+Ve90mS1u4TaXwnTg==}
     peerDependencies:
       preact: ^11.0.0
     peerDependenciesMeta:
@@ -2593,7 +2593,7 @@ snapshots:
       saxes: 6.0.0
       svgpath: 2.6.0
 
-  '@bilimusic/plugin-ui@1.1.0(preact@11.3.0)':
+  '@bilimusic/plugin-ui@1.2.0(preact@11.3.0)':
     dependencies:
       '@remote-dom/polyfill': 1.7.0
     optionalDependencies:
