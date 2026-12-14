@@ -115,7 +115,7 @@ describe('KNOWLEDGE_TOOLS', () => {
 
 describe('tool registration shape', () => {
   it('registers and dispatches through the mock MCP registry', async () => {
-    const mcp = createMockMcp({pluginId: PLUGIN_ID, granted: () => new Set(['storage.blob'])})
+    const mcp = createMockMcp({pluginId: PLUGIN_ID, granted: () => new Set(['storage.blob', 'mcp.serve'])})
     const {blob, storage} = setup()
     await mcp.registerTool(SEARCH_TOOL, args => searchTool({blob, storage}, args))
     await mcp.registerTool(READ_TOOL, args => readTool({blob, storage}, args))

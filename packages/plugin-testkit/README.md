@@ -28,7 +28,10 @@ const activate: TestkitActivate = async sdk => {
   )
 }
 
-const kit = createTestkit({pluginId: 'music-tools', permissions: [{name: 'player.read'}]})
+const kit = createTestkit({
+  pluginId: 'music-tools',
+  permissions: [{name: 'player.read'}, {name: 'mcp.serve'}]
+})
 await kit.activate(activate)
 await kit.callTool('music-tools.echo', {text: '你好'}) // -> {echo: {text: '你好'}}
 await kit.close()
@@ -94,7 +97,8 @@ The installed SDK is 1.7.0: `sdk.blob` and `sdk.mcp` are real, and the legacy
 positional `MockBlob` remains only for tests written before `sdk.blob`:
 
 - `MockMcp` models the D-31 tool descriptor, permission rules and the real
-  `registerTool` / `unregisterTool` signatures. `MockToolRegistration` keeps
+  `registerTool` / `unregisterTool` signatures. Registration requires the
+  granted `mcp.serve` permission, and revoking it drops every registered tool. `MockToolRegistration` keeps
   `tool` and `dispose()` as test-only conveniences; the real SDK resolves to
   `{name}` only, so plugin code should not depend on them. `callTool`, `has`,
   `size` and `prune` are also testkit-only helpers.
