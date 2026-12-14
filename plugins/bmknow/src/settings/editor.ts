@@ -1,5 +1,5 @@
 import {SourceConfigError, validateSourceConfig, type SourceConfig} from '../sources/model.ts'
-import {upsertSource, type SourceStorage} from '../sources/store.ts'
+import {loadSources, upsertSource, type SourceStorage} from '../sources/store.ts'
 import {DEFAULT_DRAFT, DRAFT_FIELDS, type DraftField, type SettingsState, type SourceDraft} from './defaults.ts'
 
 /** One field edit sent by the view. */
@@ -80,6 +80,9 @@ export function createSettings({storage}: SettingsDeps) {
         return state(caught instanceof SourceConfigError ? caught.message : '配置无法校验')
       }
       try {
+        const loaded = await loadSources(storage)
+        const existing = loaded.sources.find(entry => entry.id === config.id)
+        if (existing !== undefined) config = {...config, enabled: existing.enabled}
         const saved = await upsertSource(storage, config)
         return state('', `已保存 ${config.id}，共 ${String(saved.sources.length)} 个来源；重新激活插件后来源工具生效。`)
       } catch (caught) {

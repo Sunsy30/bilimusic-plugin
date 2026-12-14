@@ -6,7 +6,7 @@ BiliMusic 知识库插件。当前已实现清单、标准页设置界面、来�
 
 - `bmplugin.config.ts`：插件身份 `sunsy30.bmknow`、平台、`views.open`、`storage.blob` 与可选的 `mcp.serve` 权限；`minAppVersion` 为 `0.6.2`。`mcp.serve` 声明为 `required: false`：当前宿主仍把 MCP 服务 gate 掉，必需权限会导致清单不可安装；设置页与索引不依赖 MCP，应继续可用。标准页不再手写清单条目，由 `src/views` 自动发现。
 - `src/views/settings/ui.tsx`：Standard UI 设置页，用 `defineStandardView` 声明标题与组件白名单，再用 `@bilimusic/plugin-ui` 的宿主组件拼装，不接触 DOM。
-- `src/settings/`：设置页的状态与校验；`editor.ts` 生成 `views.handle` 的 handlers，在插件后端运行。
+- `src/settings/`：设置页的状态与校验；`editor.ts` 生成 `views.handle` 的 handlers，在插件后端运行。提交时按 id upsert 到 `sources/config`，覆盖已有来源时保留其 `enabled` 标志；并发保存或已有配置损坏时给出可读错误且不覆盖原数据。
 - `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝；不依赖 `URL`，可在 QuickJS 与浏览器两种环境运行。
 - `src/tools/descriptor.ts`：D-31 形状的 `ToolDescriptor`（名称、标题、描述、JSON Schema、`risk`、`confirm`、`requiredPermissions`）与参数校验辅助函数；不依赖 SDK 运行时。
 - `src/tools/sources.ts`：`list-sources` / `describe-source` 的工具描述符与纯函数 handler；来源配置还没有持久化，所以暂不注册到宿主。

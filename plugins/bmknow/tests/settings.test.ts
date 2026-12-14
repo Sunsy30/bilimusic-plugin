@@ -2,6 +2,7 @@ import {createMockStorage} from '@bilimusic/plugin-testkit'
 import {describe, expect, it} from 'vitest'
 import {createSettings} from '../src/settings/editor.ts'
 import {DEFAULT_DRAFT} from '../src/settings/defaults.ts'
+import type {SourceConfig} from '../src/sources/model.ts'
 import {SOURCES_KEY} from '../src/sources/store.ts'
 
 function editor() {
@@ -69,6 +70,39 @@ describe('settings editor', () => {
     expect(state.output).toBe('已保存 manual-notes，共 1 个来源；重新激活插件后来源工具生效。')
     const entry = storage.snapshot().get(SOURCES_KEY)
     expect(entry?.value).toMatchObject({sources: [{id: 'manual-notes', title: 'Renamed'}]})
+  })
+
+  it('preserves the enabled flag when replacing an existing source', async () => {
+    const {settings, storage} = editor()
+    const disabled: SourceConfig = {
+      id: DEFAULT_DRAFT.id,
+      title: DEFAULT_DRAFT.title,
+      kind: 'manual',
+      location: DEFAULT_DRAFT.location,
+      chunk: {maxChars: 1200, overlap: 120},
+      enabled: false
+    }
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [disabled]} as never}})
+    settings.change({field: 'title', value: 'Renamed'})
+    const state = await settings.submit()
+    expect(state.error).toBe('')
+    const entry = storage.snapshot().get(SOURCES_KEY)
+    expect(entry?.value).toMatchObject({sources: [{id: DEFAULT_DRAFT.id, title: 'Renamed', enabled: false}]})
+  })
+
+  it('reports a concurrent save as a retriable conflict', async () => {
+    const storage = createMockStorage()
+    const racing = {
+      get: (keys: Parameters<typeof storage.get>[0]) => storage.get(keys),
+      commit: async (input: Parameters<typeof storage.commit>[0]) => {
+        await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: []}}})
+        return storage.commit(input)
+      }
+    }
+    const settings = createSettings({storage: racing})
+    const state = await settings.submit()
+    expect(state.error).toBe('配置已被其它窗口修改，请重试。')
+    expect(state.output).toBe('')
   })
 
   it('reports validation errors and clears stale output', async () => {
