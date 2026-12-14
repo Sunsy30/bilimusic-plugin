@@ -59,7 +59,7 @@ function expectPath(path: string): string {
     throw bmknowError('invalid_document', `document.path: must be at most ${String(MAX_DOCUMENT_PATH)} characters`)
   }
   if (trimmed.includes('\u0000')) throw bmknowError('invalid_document', 'document.path: must not contain NUL')
-  if (trimmed.startsWith('/') || trimmed.startsWith('\\') || /^[a-z]:[\\/]/iu.test(trimmed)) {
+  if (trimmed.startsWith('/') || trimmed.startsWith('\\') || /^[a-z]:/iu.test(trimmed)) {
     throw bmknowError('invalid_document', 'document.path: must be relative to the source')
   }
   if (trimmed.split(/[\\/]/u).includes('..')) {

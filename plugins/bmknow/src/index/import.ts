@@ -20,7 +20,13 @@ import {
   type PreparedChunk,
   type PreparedDocument
 } from './document.ts'
-import {createGenerationStore, generationKeys, INDEX_PREFIX, type GenerationPointer} from './generation.ts'
+import {
+  createGenerationStore,
+  generationKeys,
+  INDEX_PREFIX,
+  pointerNamesGeneration,
+  type GenerationPointer
+} from './generation.ts'
 import {sha256Hex} from './sha256.ts'
 import {sdkCodeOf, storageError} from './storage.ts'
 import {createTextStore} from './text-store.ts'
@@ -138,8 +144,8 @@ function prepareSources(inputs: readonly ImportSourceInput[]): PreparedSource[] 
   return preparedSources
 }
 
-function assertEnabledCap(preparedSources: readonly PreparedSource[]): void {
-  const enabled = preparedSources.reduce((count, entry) => count + (entry.input.source.enabled ? 1 : 0), 0)
+function assertEnabledCap(inputs: readonly ImportSourceInput[]): void {
+  const enabled = inputs.reduce((count, input) => count + (input.source.enabled ? 1 : 0), 0)
   if (enabled > MAX_ENABLED_SOURCES) {
     throw bmknowError('index_too_large', `sources: at most ${String(MAX_ENABLED_SOURCES)} may be enabled`)
   }
@@ -229,15 +235,17 @@ async function discardGeneration(blob: ImportOptions['blob'], generation: string
  */
 export async function importSources(options: ImportOptions): Promise<ImportResult> {
   if (options.sources.length === 0) throw bmknowError('invalid_document', 'sources: must not be empty')
+  const {blob, storage} = options
   const generation = options.generation
   const expectedRevision = options.expectedRevision
   const now = options.now ?? (() => Date.now())
   const importedAt = now()
   const keys = generationKeys(generation)
-  const textStore = createTextStore({blob: options.blob, generation})
+  const textStore = createTextStore({blob, generation})
 
+  // Reject an over-cap source set before decoding and chunking any document.
+  assertEnabledCap(options.sources)
   const preparedSources = prepareSources(options.sources)
-  assertEnabledCap(preparedSources)
   const {sources, documents, chunks, engineDocuments} = collectTables(preparedSources, importedAt)
 
   const engine = createIndex(ENGINE_CONFIG)
@@ -264,7 +272,7 @@ export async function importSources(options: ImportOptions): Promise<ImportResul
     await engine.close()
   }
 
-  await reserveGeneration(options.blob, generation)
+  await reserveGeneration(blob, generation)
   let textBytes = 0
   try {
     for (const {prepared} of preparedSources) {
@@ -275,9 +283,16 @@ export async function importSources(options: ImportOptions): Promise<ImportResul
         }
       }
     }
-    const store = createGenerationStore({blob: options.blob, storage: options.storage, now})
-    const commit: Parameters<typeof store.commit>[0] = {generation, manifest, engine: engineBytes}
-    if (expectedRevision !== undefined) commit.expectedRevision = expectedRevision
+  } catch (error) {
+    // The commit was never attempted, so the pointer cannot name this build.
+    await discardQuietly(blob, generation)
+    throw error
+  }
+
+  const store = createGenerationStore({blob, storage, now})
+  const commit: Parameters<typeof store.commit>[0] = {generation, manifest, engine: engineBytes}
+  if (expectedRevision !== undefined) commit.expectedRevision = expectedRevision
+  try {
     const pointer = await store.commit(commit)
     return {
       pointer,
@@ -288,13 +303,19 @@ export async function importSources(options: ImportOptions): Promise<ImportResul
       manifestBytes: manifest.byteLength
     }
   } catch (error) {
-    // The build never switched the pointer; remove its own objects so quota
-    // comes back immediately and a fresh generation id is not needed later.
-    try {
-      await discardGeneration(options.blob, generation)
-    } catch {
-      // Keep the original failure; cleanup can still reclaim this generation.
-    }
+    // A commit error is ambiguous: the host can apply the pointer and then
+    // fail to report success. Only reclaim the objects when the pointer
+    // provably stayed behind; otherwise the served index would lose its files.
+    if (!(await pointerNamesGeneration(storage, generation))) await discardQuietly(blob, generation)
     throw error
+  }
+}
+
+/** Removes this build's objects without masking the original failure. */
+async function discardQuietly(blob: ImportOptions['blob'], generation: string): Promise<void> {
+  try {
+    await discardGeneration(blob, generation)
+  } catch {
+    // Cleanup can still reclaim this generation once the grace window passes.
   }
 }

@@ -1,8 +1,15 @@
 import {createMockBlobApi, createMockStorage} from '@bilimusic/plugin-testkit'
+import {fromBinary} from '@bufbuild/protobuf'
+import {IndexEnvelopeSchema} from '@sunsy30-repo/bmfts/envelope'
 import {createIndex} from '@sunsy30-repo/bmfts-minisearch'
 import {describe, expect, it} from 'vitest'
 import {ENGINE_CONFIG} from '../src/contracts/descriptor.ts'
-import {decodeBmknowEnvelope, readBmknowEnvelopeHeader} from '../src/contracts/envelope.ts'
+import {
+  assertBmknowHeaderMatchesEngine,
+  decodeBmknowEnvelope,
+  readBmknowEnvelopeHeader,
+  type EnvelopeHeader
+} from '../src/contracts/envelope.ts'
 import {importSources, type ImportSourceInput} from '../src/index/import.ts'
 import {createGenerationStore, generationKeys} from '../src/index/generation.ts'
 import {sha256Hex} from '../src/index/sha256.ts'
@@ -204,6 +211,23 @@ describe('importSources', () => {
       terms: expect.any(Number)
     })
     expect(header.stats.terms).toBeGreaterThan(0)
+    const engineMessage = fromBinary(IndexEnvelopeSchema, loaded?.engine ?? new Uint8Array(0))
+    const engineHeader: EnvelopeHeader = {
+      format: engineMessage.format,
+      schemaVersion: engineMessage.schemaVersion,
+      engine: {
+        id: engineMessage.engine?.id ?? '',
+        version: engineMessage.engine?.version ?? ''
+      },
+      configHash: engineMessage.configHash,
+      tokenizerId: engineMessage.tokenizerId,
+      stats: {
+        documents: Number(engineMessage.stats?.documents ?? BigInt(0)),
+        terms: Number(engineMessage.stats?.terms ?? BigInt(0)),
+        bytes: Number(engineMessage.stats?.bytes ?? BigInt(0))
+      }
+    }
+    expect(() => assertBmknowHeaderMatchesEngine(header, engineHeader)).not.toThrow()
   })
 
   it('records the document language in the manifest', async () => {
@@ -419,6 +443,73 @@ describe('importSources', () => {
     const sources = [input([{path: 'a.md', bytes: bytes('one')}])]
     await importSources({generation: 'g1', sources, blob, storage})
     expect(await codeOf(() => importSources({generation: 'g1', sources, blob, storage}))).toBe('duplicate_id')
+  })
+
+  it('keeps the generation when a commit fails after applying the pointer', async () => {
+    const {blob, storage} = setup()
+    const flaky = {
+      get: storage.get,
+      commit: async (input: Parameters<typeof storage.commit>[0]) => {
+        await storage.commit(input)
+        throw new Error('response lost')
+      }
+    }
+    await expect(
+      importSources({
+        generation: 'g1',
+        sources: [input([{path: 'a.md', bytes: bytes(DOCUMENT)}])],
+        blob,
+        storage: flaky
+      })
+    ).rejects.toThrow('response lost')
+    expect((await createGenerationStore({blob, storage}).loadCurrent())?.pointer.generation).toBe('g1')
+    const keys = generationKeys('g1')
+    expect(await blob.stat({key: keys.engineKey})).not.toBeNull()
+    expect((await blob.list({prefix: 'bmknow/index/g1/doc/'})).items.length).toBeGreaterThan(0)
+  })
+
+  it('writes nothing when the manifest URL fails validation', async () => {
+    const {blob, storage} = setup()
+    const invalid = input([{path: 'a.md', bytes: bytes('body')}], {
+      id: 'web',
+      kind: 'http',
+      location: 'not a url'
+    })
+    expect(await codeOf(() => importSources({generation: 'g1', sources: [invalid], blob, storage}))).toBe('parse_error')
+    expect((await blob.list({prefix: 'bmknow/'})).items).toEqual([])
+    expect(await createGenerationStore({blob, storage}).loadCurrent()).toBeNull()
+  })
+
+  it('reclaims an interrupted claim so the id becomes reusable', async () => {
+    const {blob, storage} = setup()
+    await blob.put({key: 'bmknow/index/g0/build.lock', bytes: new Uint8Array(1), expected: null})
+    await createGenerationStore({blob, storage, now: () => Date.now() + 60_000}).cleanup({graceMs: 0})
+    expect((await blob.list({prefix: 'bmknow/index/g0/'})).items).toEqual([])
+    const result = await importSources({
+      generation: 'g0',
+      sources: [input([{path: 'a.md', bytes: bytes('body')}])],
+      blob,
+      storage
+    })
+    expect(result.pointer.generation).toBe('g0')
+  })
+
+  it('keeps chunk lookup fields in the engine store', async () => {
+    const {blob, storage} = setup()
+    await importSources({
+      generation: 'g1',
+      sources: [input([{path: 'a.md', bytes: bytes('中文字符与 English\n')}], {chunk: {maxChars: 6, overlap: 0}})],
+      blob,
+      storage
+    })
+    const loaded = await createGenerationStore({blob, storage}).loadCurrent()
+    const payload = decodeBmknowEnvelope(loaded?.manifest ?? new Uint8Array(0))
+    const engine = createIndex(ENGINE_CONFIG)
+    await engine.open(payload.descriptor, loaded?.engine ?? new Uint8Array(0))
+    const target = payload.chunks[0]?.id ?? ''
+    const response = await engine.search({query: '中文字符', filter: {chunkId: target}})
+    await engine.close()
+    expect(response.hits.map(hit => hit.docId)).toEqual([target])
   })
 
   it('rejects invalid UTF-8 before writing text objects', async () => {

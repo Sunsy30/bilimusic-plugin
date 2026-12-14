@@ -131,6 +131,8 @@ describe('prepareDocument', () => {
       '\\\\server\\share\\a.md',
       'C:/Users/a.md',
       'c:\\a.md',
+      'C:foo',
+      'c:',
       '../a.md',
       'docs/../../a.md'
     ]) {
