@@ -9,6 +9,8 @@ export interface StatusOptions extends Pick<GenerationStoreOptions, 'storage'> {
   blob: GenerationStoreOptions['blob'] & Pick<Sdk['blob'], 'usage'>
 }
 
+const ZERO_QUOTA: QuotaUsage = {limitBytes: 0, usedBytes: 0, objectCount: 0, physicalBytes: 0}
+
 function snapshot(quota: QuotaUsage): QuotaUsage {
   return {
     limitBytes: quota.limitBytes,
@@ -53,7 +55,12 @@ function errorStatus(quota: QuotaUsage, error: unknown): KnowledgeStatus {
  * @returns Status snapshot for the knowledge base.
  */
 export async function statusKnowledge(options: StatusOptions): Promise<KnowledgeStatus> {
-  const quota = await options.blob.usage()
+  let quota: QuotaUsage
+  try {
+    quota = await options.blob.usage()
+  } catch (error) {
+    return errorStatus(ZERO_QUOTA, error)
+  }
   let loaded: Awaited<ReturnType<ReturnType<typeof createGenerationStore>['loadCurrent']>>
   try {
     loaded = await createGenerationStore({blob: options.blob, storage: options.storage}).loadCurrent()

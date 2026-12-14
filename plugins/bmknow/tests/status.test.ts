@@ -123,6 +123,49 @@ describe('statusTool', () => {
     })
   })
 
+  it('reports a damaged manifest as an error state', async () => {
+    const {blob, storage} = setup()
+    await importSources({
+      generation: 'g1',
+      sources: [{source: source(), documents: [{path: 'a.md', bytes: utf8Encode('Body\n')}]}],
+      blob,
+      storage
+    })
+    await blob.put({key: 'bmknow/index/g1/manifest.bin', bytes: Uint8Array.from([1, 2, 3])})
+    const quota = await blob.usage()
+    expect(await statusTool({blob, storage}, {})).toMatchObject({
+      state: 'error',
+      generation: null,
+      quota,
+      tier: 'tier0'
+    })
+  })
+
+  it('reports a quota usage failure as an error state', async () => {
+    const {blob, storage} = setup()
+    const failing = {
+      ...blob,
+      usage: async () => {
+        throw new Error('quota unavailable')
+      }
+    }
+    expect(await statusTool({blob: failing, storage}, {})).toEqual({
+      state: 'error',
+      generation: null,
+      createdAt: null,
+      indexBytes: 0,
+      manifestBytes: 0,
+      engineBytes: 0,
+      docs: 0,
+      sources: 0,
+      enabledSources: 0,
+      chunks: 0,
+      quota: {limitBytes: 0, usedBytes: 0, objectCount: 0, physicalBytes: 0},
+      tier: 'tier0',
+      error: {code: 'parse_error', message: 'quota unavailable'}
+    })
+  })
+
   it('accepts no arguments and rejects malformed arguments', async () => {
     const {blob, storage} = setup()
     await expect(statusTool({blob, storage}, undefined)).resolves.toMatchObject({state: 'empty'})
