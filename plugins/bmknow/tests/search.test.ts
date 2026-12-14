@@ -171,7 +171,14 @@ describe('searchKnowledge', () => {
 
   it('finds normalized terms in the original snippet text', async () => {
     const {blob, storage} = setup()
-    await importDocs([{source: source(), documents: [document('a.md', 'ＡＢＣ\n\nbody\n')]}], blob, storage)
+    // More than the 120-unit no-match fallback window, in one chunk, so only
+    // the normalized match can center the snippet on the full-width text.
+    const text = 'x '.repeat(70) + 'ＡＢＣ\n'
+    await importDocs(
+      [{source: source({chunk: {maxChars: 8000, overlap: 0}}), documents: [document('a.md', text)]}],
+      blob,
+      storage
+    )
     const result = await searchKnowledge({blob, storage, query: 'abc'})
     expect(result.hits[0]?.snippet).toContain('ＡＢＣ')
   })

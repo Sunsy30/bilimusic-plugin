@@ -95,8 +95,9 @@ function rawMatch(text: string, terms: readonly string[]): Match | undefined {
  * Finds a term after applying the same NFKC + lowercase normalization the
  * tokenizer uses, and maps the normalized offsets back to the original text.
  * Normalization is applied per code point, which covers full/half-width forms
- * and case folding; composed forms spanning several code points may fall back
- * to the raw match.
+ * and case folding. Composed forms spanning several source code points are
+ * not aligned; a query that only matches those falls back to the raw match or
+ * the chunk head.
  */
 function normalizedMatch(text: string, terms: readonly string[]): Match | undefined {
   let normalized = ''
