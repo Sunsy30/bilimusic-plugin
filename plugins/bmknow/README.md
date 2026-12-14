@@ -1,6 +1,6 @@
 # bmknow
 
-BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、标准页设置界面、来源与分块配置的校验模型，以及以纯函数实现的工具面。索引与 MCP 注册等宿主 SDK 发布后再接线；blob 持久化随 SDK 1.5.0 可用，接线在后续 PR。
+BiliMusic 知识库插件。当前已实现清单、标准页设置界面、来源与分块配置校验、索引构建、检索命中映射与按行读取；MCP 工具注册等 SDK 1.6.0 发布后再接线。blob 持久化使用 SDK 1.5.0 的 `storage.blob`。
 
 ## 范围
 
@@ -16,6 +16,8 @@ BiliMusic 知识库插件骨架。本阶段只建立插件边界：清单、标�
 - `src/index/text-store.ts`：原文 chunk 按内容哈希写入 `bmknow/index/<generation>/doc/<sha256>.bin`，`docStore.prefix` 指向该目录（随代目录一起被 `cleanup` 删除）；读取校验大小与 SHA-256；窗口读取按字节偏移并按 `ref.bytes` 截断（chunk 末尾可能短于请求长度），窗口切片不重算整块哈希，需要完整性校验时用 `read`。并发创建冲突后会重新 `stat` 并校验大小，避免把错误的同尺寸对象当作本 chunk。`src/index/storage.ts` 统一把 SDK 存储错误映射为 `duplicate_id` / `storage_quota`。
 - `src/index/document.ts`：把一份 Markdown 字节准备成 manifest 条目。文档 id 为 `<sourceId>/<path>`（≤256），chunk id 为 `<docId>#<byteStart>`（≤320）；`path` 必须相对来源，绝对路径、Windows 盘符与 `..` 段会被拒绝。标题优先取显式值，其次首个围栏外的 ATX 标题，最后文件名，统一截到 200 个 UTF-16 单元。`overlapTail` 取前一个 chunk 末尾的 N 个码点且不拆代理对，只用于拼引擎文本，不改变连续区间。空文档、非法 UTF-8、超长路径/语言标签都报 `invalid_document`。
 - `src/index/import.ts`：一次完整构建。先校验并准备全部来源（空来源、非法 UTF-8、重复来源/文档路径、启用来源超过 20 都在这里失败），再在内存里建索引（引擎文档 id 就是 chunkId，字段为 title/headingPath/body，overlap 只进 body），序列化并编码 manifest；只有这些都成功后才认领代目录（目录已有对象或并发构建会以 `duplicate_id` 拒绝复用同一 generation id，`build.lock` 是创建型对象），写原文对象，最后通过代际仓库提交并切换指针。来源 `hash` 单个文档时就是文档哈希，多个文档时为排序后哈希以换行连接的 SHA-256；`version` 取导入时间文本；禁用的来源仍然导入，`enabled` 原样写入 manifest。提交失败后先读 `index/current`：只有指针既不是本代、历史里也没有本代时才删除本次认领的代目录（提交错误是二义的，宿主可能已落盘再报错；读指针失败按“可能已提交”处理，不删除）。已知的围栏冲突与写入失败会立即归还配额；若删除本身失败，`cleanup` 仍会兜底，该 generation id 在目录清空前不可复用。提交成功后 `build.lock` 保留为 1 字节对象，随代目录一起回收，仅用于认领阶段的互斥。引擎信封同样受 `MAX_INDEX_BYTES` 限制。
+- `src/index/search.ts`：从当前指针加载代，打开引擎并把每个 hit（引擎文档 id 即 chunkId）映射回 chunk、文档与来源。禁用来源在引擎扫描后过滤；最多扫描引擎契约上限 100 条，`limit` 默认 10、上限 50，`offset` 在过滤后分页，`truncated` 同时考虑引擎扫描与分页。`snippet` 从原文对象读取（校验大小与哈希），围绕第一个命中词取约 60 个码点、压成单行纯文本，截断不拆代理对。返回 `SearchHit` / `SearchResult`（`src/contracts/results.ts`），没有提交代时返回 `generation: null` 的空结果。
+- `src/index/read.ts`：按 1-based 行区间读取文档。按 `byteStart` 排序该文档的 chunk（manifest 按 id 排序，十进制 #偏移不是数值序），读取覆盖行区间的连续 chunk 字节、一次解码后按行裁剪，保留原始 CRLF；最多累计 `maxChars * 4 + 4` 字节，超出后按码点截断并置 `truncated`。`maxChars` 默认 4000、上限 8000；未知文档报 `invalid_document`，非法行区间与 `maxChars` 报 `invalid_config`，原文对象缺失/损坏报 `parse_error`。
 - 不调用 `sdk.mcp.registerTool`（SDK 1.5.0 尚无此 API）；contracts 只依赖 `bmfts` 的契约与信封、`@bufbuild/protobuf` 和 `@msgpack/msgpack`，不接触 Blob 或宿主。索引依赖 `@sunsy30-repo/bmfts-minisearch`。
 - 运行时约定：`@msgpack/msgpack` 与 `@bufbuild/protobuf` 在模块加载时使用 `TextEncoder`/`TextDecoder`，BiliMusic 的 QuickJS 后端由 `plugin_runtime/platform.js` 注入这两个类。宿主的 `TextEncoder` 只有 `encode`，而 msgpack 对超过 50 个 UTF-16 单元的字符串调用 `encodeInto`（manifest 里的 64 位哈希必然走到），所以 `src/contracts/environment.ts` 在缺失时补一个符合规范的 `encodeInto`；原生运行时已有该方法，不会安装。插件自己的 utf8/哈希实现仍是纯 JS。后端没有 WHATWG `URL`，所以来源与 manifest 的 HTTPS 校验共用 `src/sources/location.ts` 的无 `URL` 解析器，避免配置通过、导入时才失败。
 
