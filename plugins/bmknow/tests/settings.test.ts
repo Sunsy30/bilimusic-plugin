@@ -2,6 +2,7 @@ import {createMockStorage} from '@bilimusic/plugin-testkit'
 import {describe, expect, it} from 'vitest'
 import {createSettings} from '../src/settings/editor.ts'
 import {DEFAULT_DRAFT} from '../src/settings/defaults.ts'
+import type {SourceConfig} from '../src/sources/model.ts'
 import {SOURCES_KEY} from '../src/sources/store.ts'
 
 function editor() {
@@ -69,6 +70,75 @@ describe('settings editor', () => {
     expect(state.output).toBe('已保存 manual-notes，共 1 个来源；重新激活插件后来源工具生效。')
     const entry = storage.snapshot().get(SOURCES_KEY)
     expect(entry?.value).toMatchObject({sources: [{id: 'manual-notes', title: 'Renamed'}]})
+  })
+
+  it('preserves the enabled flag when replacing an existing source', async () => {
+    const {settings, storage} = editor()
+    const disabled: SourceConfig = {
+      id: DEFAULT_DRAFT.id,
+      title: DEFAULT_DRAFT.title,
+      kind: 'manual',
+      location: DEFAULT_DRAFT.location,
+      chunk: {maxChars: 1200, overlap: 120},
+      enabled: false
+    }
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [disabled]} as never}})
+    settings.change({field: 'title', value: 'Renamed'})
+    const state = await settings.submit()
+    expect(state.error).toBe('')
+    const entry = storage.snapshot().get(SOURCES_KEY)
+    expect(entry?.value).toMatchObject({sources: [{id: DEFAULT_DRAFT.id, title: 'Renamed', enabled: false}]})
+  })
+
+  it('refuses to overwrite a partially damaged stored configuration', async () => {
+    const {settings, storage} = editor()
+    const valid: SourceConfig = {
+      id: 'existing',
+      title: 'Existing',
+      kind: 'manual',
+      location: 'existing.md',
+      chunk: {maxChars: 800, overlap: 0},
+      enabled: true
+    }
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [valid, {id: 'bad'}]} as never}})
+    const state = await settings.submit()
+    expect(state.error).toBe('已存储的配置无法读取，未覆盖保存。')
+    expect(storage.snapshot().get(SOURCES_KEY)?.value).toMatchObject({sources: [valid, {id: 'bad'}]})
+  })
+
+  it('reports a concurrent save as a retriable conflict', async () => {
+    const storage = createMockStorage()
+    const racing = {
+      get: (keys: Parameters<typeof storage.get>[0]) => storage.get(keys),
+      commit: async (input: Parameters<typeof storage.commit>[0]) => {
+        await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: []}}})
+        return storage.commit(input)
+      }
+    }
+    const settings = createSettings({storage: racing})
+    const state = await settings.submit()
+    expect(state.error).toBe('配置已被其它窗口修改，请重试。')
+    expect(state.output).toBe('')
+  })
+
+  it('reports a save that races between reading and writing as a conflict', async () => {
+    const storage = createMockStorage()
+    let raced = false
+    const racing = {
+      get: async (keys: Parameters<typeof storage.get>[0]) => {
+        const result = await storage.get(keys)
+        if (!raced) {
+          raced = true
+          await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: []}}})
+        }
+        return result
+      },
+      commit: (input: Parameters<typeof storage.commit>[0]) => storage.commit(input)
+    }
+    const settings = createSettings({storage: racing})
+    const state = await settings.submit()
+    expect(state.error).toBe('配置已被其它窗口修改，请重试。')
+    expect(storage.snapshot().get(SOURCES_KEY)?.value).toEqual({schema: 1, sources: []})
   })
 
   it('reports validation errors and clears stale output', async () => {

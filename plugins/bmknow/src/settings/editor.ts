@@ -80,7 +80,7 @@ export function createSettings({storage}: SettingsDeps) {
         return state(caught instanceof SourceConfigError ? caught.message : '配置无法校验')
       }
       try {
-        const saved = await upsertSource(storage, config)
+        const saved = await upsertSource(storage, config, {preserveEnabled: true})
         return state('', `已保存 ${config.id}，共 ${String(saved.sources.length)} 个来源；重新激活插件后来源工具生效。`)
       } catch (caught) {
         return state(saveError(caught))

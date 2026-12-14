@@ -118,13 +118,20 @@ export async function saveSources(
  * the stored envelope contains unreadable entries, because writing the valid
  * subset would discard data the user did not ask to remove.
  *
+ * The whole read-modify-write uses a single {@link loadSources} revision, so a
+ * commit from another window between reading and writing surfaces as
+ * `config_mismatch` instead of being overwritten.
+ *
  * @param storage - KV namespace holding {@link SOURCES_KEY}.
  * @param source - Validated source to persist.
+ * @param options - Set `preserveEnabled` to keep the stored `enabled` flag when
+ * replacing an existing id.
  * @returns The saved list and its new KV revision.
  */
 export async function upsertSource(
   storage: SourceStorage,
-  source: SourceConfig
+  source: SourceConfig,
+  options: {preserveEnabled?: boolean} = {}
 ): Promise<{sources: SourceConfig[]; revision: string}> {
   const loaded = await loadSources(storage)
   if (loaded.problems.length > 0) {
@@ -133,8 +140,11 @@ export async function upsertSource(
     })
   }
   const index = loaded.sources.findIndex(entry => entry.id === source.id)
+  const existing = index < 0 ? undefined : loaded.sources[index]
+  const next =
+    options.preserveEnabled === true && existing !== undefined ? {...source, enabled: existing.enabled} : source
   const sources = loaded.sources.slice()
-  if (index < 0) sources.push(source)
-  else sources[index] = source
+  if (index < 0) sources.push(next)
+  else sources[index] = next
   return saveSources(storage, sources, loaded.revision)
 }

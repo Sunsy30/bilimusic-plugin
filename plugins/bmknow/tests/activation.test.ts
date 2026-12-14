@@ -167,6 +167,24 @@ describe('bmknow activation', () => {
     await kit.close()
   })
 
+  it('logs a warning and keeps the base tools when reading the configuration fails', async () => {
+    const kit = createTestkit({
+      pluginId: PLUGIN_ID,
+      permissions: [{name: 'views.open', scope: {renderers: ['standard']}}, {name: 'storage.blob'}, {name: 'mcp.serve'}]
+    })
+    kit.storage.get = () => Promise.reject(new Error('storage offline'))
+    await kit.activate(activate)
+    expect(kit.toolNames).toEqual(['sunsy30.bmknow.read', 'sunsy30.bmknow.search'])
+    expect(kit.logs).toEqual([
+      expect.objectContaining({
+        level: 'warning',
+        event: 'sources.config_unreadable',
+        fields: {message: 'storage offline'}
+      })
+    ])
+    await kit.close()
+  })
+
   it('keeps the KV-backed source tools when storage.blob is revoked', async () => {
     const kit = await activated({[SOURCES_KEY]: {schema: 1, sources: [SOURCE]}})
     expect(kit.toolNames).toHaveLength(4)
