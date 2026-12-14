@@ -22,7 +22,7 @@
     "plugin:build": "vite build --mode production",
     "test": "vitest run",
     "plugin:test": "vitest run",
-    "typecheck": "tsc -p tsconfig.views.json && tsc -p tsconfig.json",
+    "typecheck": "tsc -b",
     "plugin:publish": "vite-bmplugin publish"
   },
   "dependencies": {
