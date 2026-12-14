@@ -361,7 +361,24 @@ function publishTarball(entry: WorkspacePackage, tarball: string, skipExisting: 
     verifyRegistryDependencies(entry)
     return
   }
-  run('npm', ['publish', tarball, '--provenance', '--access', 'public', `--registry=${REGISTRY}`], process.cwd())
+  try {
+    run('npm', ['publish', tarball, '--provenance', '--access', 'public', `--registry=${REGISTRY}`], process.cwd())
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (!skipExisting || !/E409|cannot publish over/i.test(message)) throw error
+    // A rerun can race the same propagation window: the version exists, but the
+    // pre-check could not see it and npm rejected the upload. Accept it only if
+    // the registry later exposes the exact bytes we packed.
+    const existing = pollRegistryIntegrity(
+      integrity,
+      () => registryValue(entry.name, entry.version, 'dist.integrity'),
+      () => sleep(3000)
+    )
+    if (existing.status !== 'match') throw error
+    console.log(`✓ ${entry.name}@${entry.version} is already published with identical bytes; skipping npm publish`)
+    verifyRegistryDependencies(entry)
+    return
+  }
   const registry = pollRegistryIntegrity(
     integrity,
     () => registryValue(entry.name, entry.version, 'dist.integrity'),

@@ -182,7 +182,10 @@ function waitForRun(repository: string, workflow: string, sha: string, startedAt
 }
 
 function verifyPublished(name: string, version: string): void {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
+  // npm can acknowledge the publish before the version document is visible. Use
+  // the same multi-minute window as the package publish step: a short wait here
+  // would fail the train after the package workflow already succeeded.
+  for (let attempt = 0; attempt < 120; attempt += 1) {
     if (isPublished(name, version)) {
       console.log(`✓ ${name}@${version} is on npm`)
       return
