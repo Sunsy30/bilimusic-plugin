@@ -11,7 +11,7 @@ import {
   type EnvelopeHeader
 } from '../src/contracts/envelope.ts'
 import {importSources, type ImportSourceInput} from '../src/index/import.ts'
-import {createGenerationStore, generationKeys} from '../src/index/generation.ts'
+import {createGenerationStore, generationKeys, pointerNamesGeneration} from '../src/index/generation.ts'
 import {sha256Hex} from '../src/index/sha256.ts'
 import {createTextStore} from '../src/index/text-store.ts'
 import {utf8Encode} from '../src/index/utf8.ts'
@@ -510,6 +510,44 @@ describe('importSources', () => {
     const response = await engine.search({query: '中文字符', filter: {chunkId: target}})
     await engine.close()
     expect(response.hits.map(hit => hit.docId)).toEqual([target])
+  })
+
+  it('treats pointer history as committed and unreadable pointers as unknown', async () => {
+    const {blob, storage} = setup()
+    const sources = (path: string): ImportSourceInput[] => [input([{path, bytes: bytes(path)}])]
+    await importSources({generation: 'g1', sources: sources('a.md'), blob, storage})
+    await importSources({generation: 'g2', sources: sources('b.md'), blob, storage})
+    const current = await createGenerationStore({blob, storage}).loadCurrent()
+    expect(current?.pointer.previous).toContain('g1')
+    expect(await pointerNamesGeneration(storage, 'g1')).toBe(true)
+    expect(await pointerNamesGeneration(storage, 'g2')).toBe(true)
+    expect(await pointerNamesGeneration(storage, 'g3')).toBe(false)
+    const offline = {
+      get: () => Promise.reject(new Error('kv offline')),
+      commit: storage.commit
+    }
+    expect(await pointerNamesGeneration(offline, 'g3')).toBe(true)
+  })
+
+  it('discards its objects when writing text fails', async () => {
+    const {blob, storage} = setup()
+    const failing = {
+      ...blob,
+      put: (item: Parameters<typeof blob.put>[0]) => {
+        if (item.key.includes('/doc/')) return Promise.reject(new Error('blob offline'))
+        return blob.put(item)
+      }
+    }
+    await expect(
+      importSources({
+        generation: 'g1',
+        sources: [input([{path: 'a.md', bytes: bytes(DOCUMENT)}])],
+        blob: failing,
+        storage
+      })
+    ).rejects.toThrow('blob offline')
+    expect((await blob.list({prefix: 'bmknow/index/g1/'})).items).toEqual([])
+    expect(await createGenerationStore({blob, storage}).loadCurrent()).toBeNull()
   })
 
   it('rejects invalid UTF-8 before writing text objects', async () => {

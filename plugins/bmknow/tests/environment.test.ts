@@ -1,4 +1,4 @@
-import {afterEach, describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {installTextEncoderEncodeInto} from '../src/contracts/environment.ts'
 import {encodeBmknowPayload as encodeWithNativeEncoder} from '../src/contracts/payload.ts'
 import {validPayload} from './contract-fixtures.ts'
@@ -37,23 +37,42 @@ class HostTextEncoder {
   }
 }
 
+beforeEach(() => {
+  // Tests in this file install the shim on the shared class; start clean so
+  // each case observes the exact polyfill the host provides.
+  Reflect.deleteProperty(HostTextEncoder.prototype, 'encodeInto')
+})
+
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.resetModules()
 })
 
 describe('host TextEncoder compatibility', () => {
-  it('encodes a manifest through the host polyfill', async () => {
+  it('installs the shim when the codec module loads', async () => {
     const expected = encodeWithNativeEncoder(validPayload())
     vi.stubGlobal('TextEncoder', HostTextEncoder)
     vi.resetModules()
     expect('encodeInto' in HostTextEncoder.prototype).toBe(false)
     const {encodeBmknowPayload} = await import('../src/contracts/payload.ts')
-    // The fresh msgpack module built its shared encoder from the host class;
-    // loading the codec installed `encodeInto` on that class first.
+    // The codec's module body patches the global class before any encode.
     expect('encodeInto' in HostTextEncoder.prototype).toBe(true)
-    // Every hash is 64 characters, so msgpack takes its `encodeInto` path.
+    // Vitest may reuse a cached msgpack module here; the direct cases below
+    // prove the call semantics, including msgpack's subarray destination.
     expect(encodeBmknowPayload(validPayload())).toEqual(expected)
+  })
+
+  it('writes into a view at a non-zero offset like msgpack', () => {
+    vi.stubGlobal('TextEncoder', HostTextEncoder)
+    installTextEncoderEncodeInto()
+    const encoder = new TextEncoder()
+    const expected = new NativeTextEncoder().encode('a😀中z')
+    const buffer = new Uint8Array(expected.length + 5)
+    const view = buffer.subarray(3)
+    expect(encoder.encodeInto('a😀中z', view)).toEqual({read: 5, written: expected.length})
+    expect(view.subarray(0, expected.length)).toEqual(expected)
+    expect(view.subarray(expected.length)).toEqual(new Uint8Array(2))
+    expect(buffer.subarray(0, 3)).toEqual(new Uint8Array(3))
   })
 
   it('writes whole scalars and reports the consumed input', () => {

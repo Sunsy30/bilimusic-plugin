@@ -61,6 +61,9 @@ function readScalar(text: string, index: number): {code: number; units: number} 
 }
 
 function encodeInto(source: string, destination: Uint8Array): EncodeIntoResult {
+  if (!(destination instanceof Uint8Array)) {
+    throw new TypeError('encodeInto: destination must be a Uint8Array')
+  }
   const text = String(source)
   let read = 0
   let written = 0
@@ -84,6 +87,7 @@ export function installTextEncoderEncodeInto(): void {
   try {
     Object.defineProperty(TextEncoder.prototype, 'encodeInto', {
       configurable: true,
+      enumerable: true,
       writable: true,
       value: encodeInto
     })

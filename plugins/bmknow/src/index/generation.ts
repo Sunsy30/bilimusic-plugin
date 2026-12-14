@@ -214,6 +214,10 @@ async function readPointerFrom(
  * to report success. Callers must not delete a generation's objects unless
  * this returns `false`. An unreadable pointer counts as `true`.
  *
+ * This relies on the KV namespace ordering a read after a failed commit, as
+ * the desktop host's SQLite store does. A store without that guarantee can
+ * still lose the generation; `cleanup` is not a substitute for the check.
+ *
  * @param storage - KV namespace holding the pointer.
  * @param generation - Generation id written by the attempted commit.
  * @returns Whether the pointer references the generation.
