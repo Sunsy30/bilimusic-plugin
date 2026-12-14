@@ -49,8 +49,10 @@
    `pnpm install --frozen-lockfile`、`pnpm ci:full` 和
    `node scripts/release/npm-package.ts pack`，把同一个 tarball 上传为 artifact。
 4. `publish` job 需要 `npm-release` environment 审批，然后执行
-   `npm publish <tarball> --provenance --access public`，并核对 registry 的
-   `dist.integrity` 与本地 tarball 一致。
+   `npm publish <tarball> --provenance --access public`，并在 registry 暴露
+   `dist.integrity` 后核对它与本地 tarball 一致。npm 有时会先接受上传、稍后才
+   提供版本元数据；发布命令成功时不会因短暂的 `undefined` 失败，而是带着警告继续
+   创建 Release，`--skip-existing` 的补发也会在元数据出现后按相同字节跳过。
 5. 无论 npm publish 是否执行，最后都把该 tarball 挂到同名 GitHub Release，供直接下载安装。
 6. 从 `main` 触发（`workflow_dispatch`）的发布会把根 `README.md` 的安装命令同步到本次版本
    并提交到 `main`；tag 触发的发布只由 `ci:full` 里的 `pnpm check:readme` 校验，不改写分支。

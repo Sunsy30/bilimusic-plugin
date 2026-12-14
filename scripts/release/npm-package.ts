@@ -111,6 +111,31 @@ export function integrityOf(bytes: Uint8Array): string {
   return `sha512-${createHash('sha512').update(bytes).digest('base64')}`
 }
 
+/** The outcome of waiting for npm to expose a just-published tarball's integrity. */
+export type RegistryIntegrityState = {status: 'match'} | {status: 'mismatch'; published: string} | {status: 'pending'}
+
+/**
+ * Polls `dist.integrity` after `npm publish`. npm can acknowledge the upload before
+ * the registry serves the version metadata, so `undefined` means "not visible yet",
+ * not "published with different bytes". A different, defined integrity is a real
+ * mismatch and stops immediately; exhausting the attempts leaves the state pending
+ * so the caller can keep the successful publish instead of failing the release.
+ */
+export function pollRegistryIntegrity(
+  expected: string,
+  read: () => string | undefined,
+  wait: () => void,
+  attempts = 60
+): RegistryIntegrityState {
+  let published = read()
+  for (let attempt = 0; attempt < attempts && published === undefined; attempt += 1) {
+    wait()
+    published = read()
+  }
+  if (published === undefined) return {status: 'pending'}
+  return published === expected ? {status: 'match'} : {status: 'mismatch', published}
+}
+
 /** Workspace ranges that `pnpm pack` must rewrite before the tarball is publishable. */
 export function workspaceDependencies(manifest: Manifest): string[] {
   const names = new Set<string>()
@@ -336,18 +361,40 @@ function publishTarball(entry: WorkspacePackage, tarball: string, skipExisting: 
     verifyRegistryDependencies(entry)
     return
   }
-  run('npm', ['publish', tarball, '--provenance', '--access', 'public', `--registry=${REGISTRY}`], process.cwd())
-  // A first publish can take a minute or two to appear; poll before failing.
-  let verified = registryValue(entry.name, entry.version, 'dist.integrity')
-  for (let attempt = 0; attempt < 60 && verified !== integrity; attempt += 1) {
-    if (verified !== undefined) break
-    sleep(3000)
-    verified = registryValue(entry.name, entry.version, 'dist.integrity')
+  try {
+    run('npm', ['publish', tarball, '--provenance', '--access', 'public', `--registry=${REGISTRY}`], process.cwd())
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (!skipExisting || !/E409|cannot publish over/i.test(message)) throw error
+    // A rerun can race the same propagation window: the version exists, but the
+    // pre-check could not see it and npm rejected the upload. Accept it only if
+    // the registry later exposes the exact bytes we packed.
+    const existing = pollRegistryIntegrity(
+      integrity,
+      () => registryValue(entry.name, entry.version, 'dist.integrity'),
+      () => sleep(3000)
+    )
+    if (existing.status !== 'match') throw error
+    console.log(`✓ ${entry.name}@${entry.version} is already published with identical bytes; skipping npm publish`)
+    verifyRegistryDependencies(entry)
+    return
   }
-  if (verified !== integrity) {
-    throw new Error(`registry integrity ${String(verified)} does not match the packed tarball (${integrity})`)
+  const registry = pollRegistryIntegrity(
+    integrity,
+    () => registryValue(entry.name, entry.version, 'dist.integrity'),
+    () => sleep(3000)
+  )
+  if (registry.status === 'mismatch') {
+    throw new Error(`registry integrity ${registry.published} does not match the packed tarball (${integrity})`)
   }
-  console.log(`✓ published ${entry.name}@${entry.version}`)
+  if (registry.status === 'pending') {
+    console.warn(
+      `npm accepted ${entry.name}@${entry.version}, but dist.integrity is not visible yet; ` +
+        'continuing so the release can finish'
+    )
+  } else {
+    console.log(`✓ published ${entry.name}@${entry.version}`)
+  }
   verifyRegistryDependencies(entry)
 }
 
