@@ -198,6 +198,43 @@ function expectPointer(value: unknown): GenerationPointer {
   }
 }
 
+async function readPointerFrom(
+  storage: GenerationStoreOptions['storage']
+): Promise<{pointer: GenerationPointer; revision: string} | null> {
+  const [item] = await storage.get([POINTER_KEY])
+  if (item === undefined) return null
+  return {pointer: expectPointer(item.value), revision: item.revision}
+}
+
+/**
+ * Reports whether the current pointer already names `generation`, either as
+ * the served generation or in its committed history.
+ *
+ * A failed commit is ambiguous: the host may apply the pointer and then fail
+ * to report success. Callers must not delete a generation's objects unless
+ * this returns `false`. An unreadable pointer counts as `true`.
+ *
+ * This relies on the KV namespace ordering a read after a failed commit, as
+ * the desktop host's SQLite store does. A store without that guarantee can
+ * still lose the generation; `cleanup` is not a substitute for the check.
+ *
+ * @param storage - KV namespace holding the pointer.
+ * @param generation - Generation id written by the attempted commit.
+ * @returns Whether the pointer references the generation.
+ */
+export async function pointerNamesGeneration(
+  storage: GenerationStoreOptions['storage'],
+  generation: string
+): Promise<boolean> {
+  try {
+    const current = await readPointerFrom(storage)
+    if (current === null) return false
+    return current.pointer.generation === generation || current.pointer.previous.includes(generation)
+  } catch {
+    return true
+  }
+}
+
 interface GenerationEntry {
   revision: string
   updatedAt: number
@@ -284,11 +321,7 @@ export function createGenerationStore(options: GenerationStoreOptions): Generati
   const now = options.now ?? Date.now
   const {blob, storage} = options
 
-  const readPointer = async (): Promise<{pointer: GenerationPointer; revision: string} | null> => {
-    const [item] = await storage.get([POINTER_KEY])
-    if (item === undefined) return null
-    return {pointer: expectPointer(item.value), revision: item.revision}
-  }
+  const readPointer = (): Promise<{pointer: GenerationPointer; revision: string} | null> => readPointerFrom(storage)
 
   const readPair = async (pointer: GenerationPointer): Promise<LoadedGeneration | null> => {
     // Read one byte past the declared size so an oversized object fails the

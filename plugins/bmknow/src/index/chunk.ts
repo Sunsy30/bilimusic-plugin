@@ -70,8 +70,14 @@ export function countLines(text: string): number {
   return count
 }
 
-/** Clamps a heading title to the manifest limit without splitting a pair. */
-function clampTitle(title: string): string {
+/**
+ * Clamps a heading or document title to the manifest limit without splitting a
+ * surrogate pair.
+ *
+ * @param title - Candidate title.
+ * @returns The title, at most 200 UTF-16 code units.
+ */
+export function clampTitle(title: string): string {
   if (title.length <= MAX_HEADING_UNITS) return title
   let end = MAX_HEADING_UNITS
   const before = title.charCodeAt(end - 1)
@@ -135,6 +141,17 @@ function collectHeadings(text: string): Heading[] {
     if (heading !== undefined) headings.push({...heading, line: offset + 1})
   }
   return headings
+}
+
+/**
+ * Returns the first ATX heading outside fenced code, or `undefined` when the
+ * document has none. Used as the document title fallback.
+ *
+ * @param text - Markdown text.
+ * @returns The first heading title, already clamped.
+ */
+export function firstHeading(text: string): string | undefined {
+  return collectHeadings(text)[0]?.text
 }
 
 /**
