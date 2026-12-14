@@ -226,6 +226,10 @@ describe('scaffold generation', () => {
     expect(readme).toContain('src/views/<id>/ui.tsx')
     expect(readme).toContain('How discovery works')
     expect(readme).toContain('Merge priority')
+    expect(readme).toContain('## Preview the demo')
+    expect(readme).toContain('Standard pages are rendered by BiliMusic')
+    expect(readme).toContain('dist/plugin/production/')
+    expect(readme).toContain('.bmplugin')
   })
 
   it('writes the README commands with the selected package manager', async () => {
@@ -235,6 +239,8 @@ describe('scaffold generation', () => {
     expect(readme).toContain('npm test')
     expect(readme).toContain('plugin:publish')
     expect(readme).toContain('repository')
+    expect(readme).toContain('## Preview the demo')
+    expect(readme).toContain('/src/views/home/')
     expect(readme).not.toContain('pnpm')
   })
 

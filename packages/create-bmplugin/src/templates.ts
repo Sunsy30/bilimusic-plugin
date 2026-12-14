@@ -413,6 +413,24 @@ manifest.permissions in bmplugin.config.ts.
 - Add views under src/views/<id>/ with view.config.ts and index.html.
 - Add a command in src/commands/<id>.ts and import registerCommands from virtual:bmplugin/commands in src/main.ts.
 `
+  const preview = template.startsWith('standard-')
+    ? `
+## Preview the demo
+
+Standard pages are rendered by BiliMusic, so the Vite dev server cannot show this page on
+its own.
+
+    ${pm} run build
+    # install dist/plugin/production/${context.id}-0.1.0.bmplugin in BiliMusic
+    # then open the plugin settings page or the "Example view" entry
+`
+    : `
+## Preview the demo
+
+    ${pm} run dev
+    # open the URL Vite prints, then /src/views/home/
+    # for example http://localhost:5173/src/views/home/
+`
   return `# ${context.name}
 
 BiliMusic plugin scaffolded by create-bmplugin. Plugin identity lives in bmplugin.config.ts;
@@ -425,6 +443,7 @@ package.json only carries the npm identity and version.
 - ${pm} test / plugin:test - run the Vitest suite
 - ${pm} run typecheck - type-check sources and tests
 - ${pm} run plugin:publish - publish with vite-bmplugin
+${preview}
 
 ## Type checking
 
@@ -905,6 +924,12 @@ under packages/shared/.
 - pnpm run typecheck - type-check every plugin in order
 - pnpm test - run every plugin's Vitest suite
 - pnpm --filter ${names.example} run plugin:publish - publish one plugin
+
+## Preview the demo
+
+pnpm run dev starts every plugin's Vite dev server. Open the URL Vite prints for
+packages/example, then /src/views/home/ (for example
+http://localhost:5173/src/views/home/). Edits hot-reload in the browser.
 
 ## Type checking
 

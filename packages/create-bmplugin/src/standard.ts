@@ -197,6 +197,13 @@ the \`components\` arrays are unioned. \`package.json\` only supplies name and
 version; manifest.id defaults to the package name only when it already looks
 like \`author.tool\`, so keep setting it explicitly.
 
+## Preview the demo
+
+\`${pm} run build\` creates dist/plugin/production/${context.id}-0.1.0.bmplugin.
+Standard pages are rendered by BiliMusic, so the Vite dev server cannot show this view
+on its own. Install the archive in a 0.6.0+ host, then open the plugin settings page or
+the "Example view" entry.
+
 ## Try it
 
 1. \`${pm} run build\` and install the archive.

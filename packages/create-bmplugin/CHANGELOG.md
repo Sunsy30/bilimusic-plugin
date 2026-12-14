@@ -5,6 +5,13 @@ All notable changes to `create-bmplugin` are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The CLI ends with a template-aware guide: the next commands, how to open the
+  demo (browser preview for custom pages, build-and-install for standard pages),
+  useful commands and short editing tips. Generated READMEs gain a matching
+  "Preview the demo" section.
+
 ### Changed
 
 - Generated projects pin `@bilimusic/plugin-sdk` 1.7.0 and

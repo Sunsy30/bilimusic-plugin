@@ -10,7 +10,7 @@ import {hasExamples, projectFiles} from './templates.js'
 
 /** Defaults mirror @bilimusic/vite-bmplugin's conservative manifest defaults. */
 const DEFAULT_MIN_APP_VERSION = '0.5.2'
-const INITIAL_VERSION = '0.1.0'
+export const INITIAL_VERSION = '0.1.0'
 const ENTRY_FILE = 'code/main.js'
 const STANDARD_PREVIEW_VIEW = {
   id: 'home',
