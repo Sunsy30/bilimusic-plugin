@@ -1,23 +1,6 @@
 import {PLUGIN_ID} from '../plugin.ts'
 import type {SourceConfig} from '../sources/model.ts'
-
-/** Tool risk levels from D-31. */
-export type ToolRisk = 'read' | 'write' | 'destructive' | 'external'
-
-/** Confirmation policy from D-31. */
-export type ToolConfirm = 'never' | 'always' | 'risk'
-
-/** D-31 tool descriptor shape; registration waits for the MCP SDK surface. */
-export interface ToolDescriptor {
-  name: string
-  title?: string
-  description: string
-  inputSchema: Record<string, unknown>
-  outputSchema?: Record<string, unknown>
-  risk: ToolRisk
-  confirm: ToolConfirm
-  requiredPermissions: readonly string[]
-}
+import {expectArgs, expectOnly, ToolInputError, type ToolDescriptor} from './descriptor.ts'
 
 /** Summary returned by the read-only source tools. */
 export interface SourceSummary {
@@ -26,17 +9,6 @@ export interface SourceSummary {
   kind: SourceConfig['kind']
   enabled: boolean
   chunk: SourceConfig['chunk']
-}
-
-/** Invalid tool arguments, reported without depending on the SDK. */
-export class ToolInputError extends Error {
-  readonly field: string
-
-  constructor(field: string, message: string) {
-    super(`${field}: ${message}`)
-    this.name = 'ToolInputError'
-    this.field = field
-  }
 }
 
 const SOURCE_SUMMARY_SCHEMA = {
@@ -53,7 +25,7 @@ const SOURCE_SUMMARY_SCHEMA = {
       properties: {maxChars: {type: 'integer'}, overlap: {type: 'integer'}}
     }
   }
-} as const
+}
 
 /** Descriptors for tools implemented as pure functions below. Source reads
  * need `knowledge.read` once the host exposes it and the manifest declares it. */
@@ -99,13 +71,6 @@ function summarize(source: SourceConfig): SourceSummary {
   return {id: source.id, title: source.title, kind: source.kind, enabled: source.enabled, chunk: {...source.chunk}}
 }
 
-function expectArgs(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new ToolInputError('args', 'must be an object')
-  }
-  return value as Record<string, unknown>
-}
-
 /**
  * `list-sources` handler: stable id order, no mutation of the input.
  *
@@ -125,6 +90,7 @@ export function listSources(sources: readonly SourceConfig[]): {sources: SourceS
  */
 export function describeSource(sources: readonly SourceConfig[], args: unknown): SourceSummary {
   const record = expectArgs(args)
+  expectOnly(record, ['id'])
   if (typeof record.id !== 'string' || record.id.length === 0) {
     throw new ToolInputError('id', 'must be a non-empty string')
   }

@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import type {SourceConfig} from '../src/sources/model.ts'
-import {describeSource, listSources, SOURCE_TOOLS, ToolInputError} from '../src/tools/sources.ts'
+import {ToolInputError} from '../src/tools/descriptor.ts'
+import {describeSource, listSources, SOURCE_TOOLS} from '../src/tools/sources.ts'
 
 const SOURCES: SourceConfig[] = [
   {id: 'zeta', title: 'Zeta', kind: 'manual', location: 'z.md', chunk: {maxChars: 800, overlap: 80}, enabled: false},
@@ -66,5 +67,6 @@ describe('describeSource', () => {
     expect(fieldOf(() => describeSource(SOURCES, {id: ''}))).toBe('id')
     expect(fieldOf(() => describeSource(SOURCES, {id: 42}))).toBe('id')
     expect(fieldOf(() => describeSource(SOURCES, {id: 'missing'}))).toBe('id')
+    expect(fieldOf(() => describeSource(SOURCES, {id: 'alpha', extra: true}))).toBe('extra')
   })
 })
