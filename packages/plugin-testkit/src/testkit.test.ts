@@ -5,6 +5,7 @@ import {PluginError} from '@bilimusic/plugin-sdk'
 import type {Activate, Json, PermissionName, Sdk, SettingField} from '@bilimusic/plugin-sdk'
 import {afterEach, describe, expect, it} from 'vitest'
 import {
+  createMockMcp,
   createMockSdk,
   createMockState,
   createTestkit,
@@ -78,7 +79,10 @@ describe('createMockSdk', () => {
   })
 
   it('accepts a real Activate alongside a mock-typed callback', async () => {
-    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
+    const kit = createTestkit({
+      pluginId: 'author.music-tools',
+      permissions: [{name: 'player.read'}, {name: 'mcp.serve'}]
+    })
     const realActivate: Activate = async sdk => {
       await sdk.diagnostics.log('info', 'from-real-activate')
     }
@@ -100,7 +104,10 @@ describe('createMockSdk', () => {
 
 describe('createTestkit', () => {
   it('activates, registers and calls tools, then disposes them on deactivate', async () => {
-    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
+    const kit = createTestkit({
+      pluginId: 'author.music-tools',
+      permissions: [{name: 'player.read'}, {name: 'mcp.serve'}]
+    })
     expect(kit.active).toBe(false)
 
     await kit.activate(async sdk => {
@@ -121,7 +128,10 @@ describe('createTestkit', () => {
   })
 
   it('rolls back registrations when activation fails', async () => {
-    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
+    const kit = createTestkit({
+      pluginId: 'author.music-tools',
+      permissions: [{name: 'player.read'}, {name: 'mcp.serve'}]
+    })
     await expect(
       kit.activate(async sdk => {
         await sdk.mcp.registerTool(ECHO, () => null)
@@ -143,7 +153,10 @@ describe('createTestkit', () => {
   })
 
   it('drops tools on revocation and does not restore them on a later grant', async () => {
-    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
+    const kit = createTestkit({
+      pluginId: 'author.music-tools',
+      permissions: [{name: 'player.read'}, {name: 'mcp.serve'}]
+    })
     const seen: string[] = []
     await kit.activate(async sdk => {
       await sdk.mcp.registerTool(ECHO, () => null)
@@ -164,6 +177,57 @@ describe('createTestkit', () => {
     expect(seen).toEqual(['player.read:false', 'player.read:true'])
     expect(kit.toolNames).toEqual([])
     expect((await rejection(() => kit.callTool('author.music-tools.echo'))).code).toBe('not_found')
+  })
+
+  it('requires mcp.serve to register a tool', async () => {
+    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
+    const error = await rejection(() => kit.sdk.mcp.registerTool(ECHO, () => null))
+    expect(error.code).toBe('permission_denied')
+    expect(error.message).toContain('mcp.serve')
+  })
+
+  it('drops every tool when mcp.serve is revoked', async () => {
+    const kit = createTestkit({
+      pluginId: 'author.music-tools',
+      permissions: [{name: 'player.read'}, {name: 'mcp.serve'}]
+    })
+    await kit.activate(async sdk => {
+      await sdk.mcp.registerTool(ECHO, () => null)
+    })
+    expect(kit.toolNames).toEqual(['author.music-tools.echo'])
+
+    kit.revoke('mcp.serve')
+    expect(kit.toolNames).toEqual([])
+    expect(kit.mcp.has('author.music-tools.echo')).toBe(false)
+    expect((await rejection(() => kit.callTool('author.music-tools.echo'))).code).toBe('not_found')
+    expect((await rejection(() => kit.sdk.mcp.registerTool(ECHO, () => null))).code).toBe('permission_denied')
+
+    kit.grant('mcp.serve')
+    expect(kit.toolNames).toEqual([])
+    await kit.sdk.mcp.registerTool(ECHO, () => null)
+    expect(kit.toolNames).toEqual(['author.music-tools.echo'])
+  })
+
+  it('gates listTools, callTool, has, size and unregisterTool on mcp.serve', async () => {
+    const granted = new Set<PermissionName>(['player.read', 'mcp.serve'])
+    const mcp = createMockMcp({pluginId: 'author.music-tools', granted: () => granted})
+    await mcp.registerTool(ECHO, () => null)
+    expect(mcp.has(ECHO.name)).toBe(true)
+    expect(mcp.size).toBe(1)
+
+    granted.delete('mcp.serve')
+    expect(mcp.listTools()).toEqual([])
+    expect(mcp.has(ECHO.name)).toBe(false)
+    expect(mcp.size).toBe(0)
+    expect((await rejection(() => mcp.callTool(ECHO.name))).code).toBe('not_found')
+    expect((await rejection(() => mcp.unregisterTool(ECHO.name))).code).toBe('permission_denied')
+    expect((await rejection(() => mcp.registerTool(ECHO, () => null))).code).toBe('permission_denied')
+
+    granted.add('mcp.serve')
+    expect(mcp.has(ECHO.name)).toBe(true)
+    expect(mcp.size).toBe(1)
+    await mcp.unregisterTool(ECHO.name)
+    expect(mcp.has(ECHO.name)).toBe(false)
   })
 
   it('only grants permissions the manifest declared', async () => {
@@ -187,7 +251,10 @@ describe('createTestkit', () => {
   })
 
   it('fails activation when a tool requires an undeclared permission', async () => {
-    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
+    const kit = createTestkit({
+      pluginId: 'author.music-tools',
+      permissions: [{name: 'player.read'}, {name: 'mcp.serve'}]
+    })
     await expect(
       kit.activate(async sdk => {
         await sdk.mcp.registerTool({...ECHO, requiredPermissions: ['library.read']}, () => null)
@@ -197,7 +264,10 @@ describe('createTestkit', () => {
   })
 
   it('unregisters a tool idempotently', async () => {
-    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
+    const kit = createTestkit({
+      pluginId: 'author.music-tools',
+      permissions: [{name: 'player.read'}, {name: 'mcp.serve'}]
+    })
     await kit.activate(async sdk => {
       const registration = await sdk.mcp.registerTool(ECHO, () => null)
       expect(registration.name).toBe(ECHO.name)
@@ -209,7 +279,10 @@ describe('createTestkit', () => {
   })
 
   it('close() permanently shuts the testkit down', async () => {
-    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
+    const kit = createTestkit({
+      pluginId: 'author.music-tools',
+      permissions: [{name: 'player.read'}, {name: 'mcp.serve'}]
+    })
     await kit.activate(async sdk => {
       await sdk.mcp.registerTool(ECHO, () => null)
     })
@@ -224,8 +297,8 @@ describe('createTestkit', () => {
   it('refuses to register a tool whose permissions were not granted', async () => {
     const kit = createTestkit({
       pluginId: 'author.music-tools',
-      permissions: [{name: 'player.read'}],
-      grantedPermissions: []
+      permissions: [{name: 'player.read'}, {name: 'mcp.serve'}],
+      grantedPermissions: ['mcp.serve']
     })
     const error = await rejection(() => kit.sdk.mcp.registerTool(ECHO, () => null))
     expect(error.code).toBe('permission_denied')
@@ -233,7 +306,10 @@ describe('createTestkit', () => {
   })
 
   it('validates tool descriptors and rejects duplicate names', async () => {
-    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
+    const kit = createTestkit({
+      pluginId: 'author.music-tools',
+      permissions: [{name: 'player.read'}, {name: 'mcp.serve'}]
+    })
     expect(
       (await rejection(() => kit.sdk.mcp.registerTool({...ECHO, name: 'author.music-tools.1echo'}, () => null))).code
     ).toBe('invalid_argument')

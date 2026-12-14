@@ -36,7 +36,8 @@ export interface MockMcp {
   registerTool(descriptor: MockToolDescriptor, handler: MockToolHandler): Promise<MockToolRegistration>
   unregisterTool(name: string): Promise<void>
   /**
-   * Drops tools whose required permissions are no longer granted. The real host
+   * Drops every tool when `mcp.serve` is no longer granted, and otherwise the
+   * tools whose required permissions are no longer granted. The real host
    * unregisters an instance's tools when a permission is revoked; tools are not
    * restored by a later grant, the plugin has to register them again.
    */
@@ -97,11 +98,20 @@ export function validateToolDescriptor(descriptor: MockToolDescriptor, pluginId:
  * @returns Registry that validates names, descriptors and required permissions.
  */
 export function createMockMcp(options: {pluginId: string; granted: () => ReadonlySet<PermissionName>}): MockMcp {
-  const tools = new Map<string, {descriptor: MockToolDescriptor; handler: MockToolHandler}>()
+  const tools = new Map<string, ToolRecord>()
+  type ToolRecord = {descriptor: MockToolDescriptor; handler: MockToolHandler}
+  const visibleRecords = (): Array<[string, ToolRecord]> => {
+    const granted = options.granted()
+    if (!granted.has('mcp.serve')) return []
+    return [...tools.entries()].filter(([, record]) =>
+      (record.descriptor.requiredPermissions ?? []).every(name => granted.has(name))
+    )
+  }
   return {
     registerTool(descriptor: MockToolDescriptor, handler: MockToolHandler): Promise<MockToolRegistration> {
       return Promise.resolve().then(() => {
         validateToolDescriptor(descriptor, options.pluginId)
+        assertGranted(['mcp.serve'], options.granted())
         assertGranted(descriptor.requiredPermissions ?? [], options.granted())
         if (tools.has(descriptor.name)) {
           throw new PluginError('conflict', `tool already registered: ${descriptor.name}`, {field: 'name'})
@@ -120,12 +130,21 @@ export function createMockMcp(options: {pluginId: string; granted: () => Readonl
     },
 
     unregisterTool(name: string): Promise<void> {
-      tools.delete(name)
-      return Promise.resolve()
+      try {
+        assertGranted(['mcp.serve'], options.granted())
+        tools.delete(name)
+        return Promise.resolve()
+      } catch (error) {
+        return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+      }
     },
 
     prune(): void {
       const granted = options.granted()
+      if (!granted.has('mcp.serve')) {
+        tools.clear()
+        return
+      }
       for (const [name, record] of tools) {
         if (!(record.descriptor.requiredPermissions ?? []).every(permission => granted.has(permission))) {
           tools.delete(name)
@@ -135,6 +154,7 @@ export function createMockMcp(options: {pluginId: string; granted: () => Readonl
 
     listTools(): readonly MockToolDescriptor[] {
       const granted = options.granted()
+      if (!granted.has('mcp.serve')) return []
       return [...tools.values()]
         .map(record => record.descriptor)
         .filter(descriptor => (descriptor.requiredPermissions ?? []).every(name => granted.has(name)))
@@ -143,6 +163,9 @@ export function createMockMcp(options: {pluginId: string; granted: () => Readonl
 
     callTool(name: string, args: Json = null): Promise<Json> {
       return Promise.resolve().then(() => {
+        if (!options.granted().has('mcp.serve')) {
+          throw new PluginError('not_found', `unknown tool: ${name}`, {field: 'name'})
+        }
         const record = tools.get(name)
         if (record === undefined) throw new PluginError('not_found', `unknown tool: ${name}`, {field: 'name'})
         assertGranted(record.descriptor.requiredPermissions ?? [], options.granted())
@@ -151,11 +174,11 @@ export function createMockMcp(options: {pluginId: string; granted: () => Readonl
     },
 
     has(name: string): boolean {
-      return tools.has(name)
+      return visibleRecords().some(([candidate]) => candidate === name)
     },
 
     get size(): number {
-      return tools.size
+      return visibleRecords().length
     }
   }
 }
