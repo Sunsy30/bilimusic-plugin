@@ -107,6 +107,11 @@ export function describeSource(sources: readonly SourceConfig[], args: unknown):
 async function loadIntact(storage: SourceStorage): Promise<SourceConfig[]> {
   const loaded = await loadSources(storage)
   if (loaded.problems.length > 0) {
+    if (!loaded.recoverable) {
+      throw bmknowError('invalid_config', 'source config: stored schema is not supported', {
+        reason: 'unsupported_schema'
+      })
+    }
     throw bmknowError('invalid_config', 'source config: stored configuration is unreadable', {
       reason: 'unreadable_config'
     })
