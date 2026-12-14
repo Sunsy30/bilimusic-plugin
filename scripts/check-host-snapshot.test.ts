@@ -22,6 +22,20 @@ function copy(installed: InstalledSdk): InstalledSdk {
   return structuredClone(installed)
 }
 
+function withPendingProbe(kind: 'sdkNamespace' | 'packageText', value: string): Snapshot {
+  return {
+    ...snapshot(),
+    notYetInSdk: [
+      {
+        id: 'TEST-01',
+        api: 'future.registerTool',
+        reason: 'not in the installed SDK',
+        probes: [{kind, value}]
+      }
+    ]
+  }
+}
+
 function report(problems: string[]): string {
   return problems.join('\n')
 }
@@ -87,17 +101,17 @@ describe('host SDK snapshot', () => {
 
   it('fails when a notYetInSdk namespace arrives and says how to resolve it', () => {
     const changed = copy(installed)
-    changed.namespaces = [...changed.namespaces, 'mcp'].sort((left, right) => left.localeCompare(right))
-    const problems = report(validateSnapshot(snapshot(), changed, TOOLCHAIN_PINS))
-    expect(problems).toContain('mcp.registerTool')
+    changed.namespaces = [...changed.namespaces, 'future'].sort((left, right) => left.localeCompare(right))
+    const problems = report(validateSnapshot(withPendingProbe('sdkNamespace', 'future'), changed, TOOLCHAIN_PINS))
+    expect(problems).toContain('future.registerTool')
     expect(problems).toContain('delete this entry and raise the snapshot version')
   })
 
   it('fails when a notYetInSdk symbol appears in the package files', () => {
     const changed = copy(installed)
-    changed.packageText += '\nexport const registertool = () => {}'
-    const problems = report(validateSnapshot(snapshot(), changed, TOOLCHAIN_PINS))
-    expect(problems).toContain('mcp.registerTool')
+    changed.packageText += '\nexport const futuretool = () => {}'
+    const problems = report(validateSnapshot(withPendingProbe('packageText', 'futureTool'), changed, TOOLCHAIN_PINS))
+    expect(problems).toContain('future.registerTool')
     expect(problems).toContain('delete this entry and raise the snapshot version')
   })
 

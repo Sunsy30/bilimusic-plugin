@@ -57,7 +57,7 @@ callable. `close()` deactivates and permanently rejects every later call.
   `expected` checks; values must be JSON.
 - `mcp`: tool registration with D-31 descriptor validation, `<pluginId>.<tool>`
   names, required-permission checks and disposal on deactivate.
-- `blob`: SDK 1.5.0-shaped `sdk.blob` with 256-byte keys, 1 MiB call caps,
+- `blob`: SDK 1.7.0-shaped `sdk.blob` with 256-byte keys, 1 MiB call caps,
   revision checks, pinned read leases (one 1 MiB block per `read`), continuous-
   offset uploads, paged listing, quota accounting and `storage.changed`
   notifications. Operations require `storage.blob`; deactivation and revoking
@@ -85,13 +85,12 @@ when accessed, so a test never silently exercises a missing mock.
 
 ## Transitional pieces
 
-The installed SDK is 1.5.0: `sdk.blob` is real, while MCP still waits for SDK
-1.6.0. `sdk.mcp` is a stand-in for the planned surface, and the legacy
+The installed SDK is 1.7.0: `sdk.blob` and `sdk.mcp` are real, and the legacy
 positional `MockBlob` remains only for tests written before `sdk.blob`:
 
-- `MockMcp` models the D-31 tool descriptor and permission rules. When MCP-03
-  ships, this mock will be aligned with the real signatures only; the intent is
-  that plugin tests written against it keep working.
+- `MockMcp` models the D-31 tool descriptor, permission rules and the real
+  `registerTool` / `unregisterTool` signatures; plugin tests written against it
+  keep working against `Sdk`.
 - `MockBlob` (`kit.blob`) is the old `put(key, bytes)` helper with its own
   180-byte key limit and store. New tests should drive `sdk.blob`; `kit.blobApi`
   exposes the same object for direct assertions.

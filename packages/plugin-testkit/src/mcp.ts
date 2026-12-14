@@ -1,5 +1,5 @@
 import {PluginError} from '@bilimusic/plugin-sdk'
-import type {Json, PermissionName} from '@bilimusic/plugin-sdk'
+import type {Json, PermissionName, ToolCallContext} from '@bilimusic/plugin-sdk'
 import {isToolName} from './ids.js'
 import {assertGranted, isPermissionName} from './permissions.js'
 
@@ -9,7 +9,7 @@ export type ToolRisk = 'read' | 'write' | 'destructive' | 'external'
 /** Confirmation policy from D-31. */
 export type ToolConfirm = 'never' | 'always' | 'risk'
 
-/** Tool descriptor accepted by `sdk.mcp.registerTool` (MCP-03 shape). */
+/** Tool descriptor accepted by `sdk.mcp.registerTool` (D-31 shape). */
 export interface MockToolDescriptor {
   name: string
   title?: string
@@ -22,20 +22,19 @@ export interface MockToolDescriptor {
 }
 
 /** Handler invoked by `callTool`. */
-export type MockToolHandler = (
-  args: Json,
-  context: {readonly signal: AbortSignal; readonly tool: string}
-) => Json | Promise<Json>
+export type MockToolHandler = (args: Json, context: ToolCallContext) => Json | Promise<Json>
 
 /** Handle returned by `registerTool`; disposing removes the tool. */
 export interface MockToolRegistration {
+  readonly name: string
   readonly tool: string
   dispose(): Promise<void>
 }
 
-/** In-memory stand-in for `sdk.mcp` until MCP-03 publishes the real API. */
+/** In-memory registry implementing the SDK 1.7.0 `sdk.mcp` surface. */
 export interface MockMcp {
   registerTool(descriptor: MockToolDescriptor, handler: MockToolHandler): Promise<MockToolRegistration>
+  unregisterTool(name: string): Promise<void>
   listTools(): readonly MockToolDescriptor[]
   callTool(name: string, args?: Json): Promise<Json>
   has(name: string): boolean
@@ -103,12 +102,18 @@ export function createMockMcp(options: {pluginId: string; granted: () => Readonl
       const record = {descriptor, handler}
       tools.set(descriptor.name, record)
       return Promise.resolve({
+        name: descriptor.name,
         tool: descriptor.name,
         dispose: (): Promise<void> => {
           if (tools.get(descriptor.name) === record) tools.delete(descriptor.name)
           return Promise.resolve()
         }
       })
+    },
+
+    unregisterTool(name: string): Promise<void> {
+      tools.delete(name)
+      return Promise.resolve()
     },
 
     listTools(): readonly MockToolDescriptor[] {
@@ -123,8 +128,7 @@ export function createMockMcp(options: {pluginId: string; granted: () => Readonl
       const record = tools.get(name)
       if (record === undefined) throw new PluginError('not_found', `unknown tool: ${name}`, {field: 'name'})
       assertGranted(record.descriptor.requiredPermissions ?? [], options.granted())
-      const controller = new AbortController()
-      return Promise.resolve(record.handler(args, {signal: controller.signal, tool: name}))
+      return Promise.resolve(record.handler(args, {name}))
     },
 
     has(name: string): boolean {

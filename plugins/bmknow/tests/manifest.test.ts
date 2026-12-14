@@ -26,7 +26,12 @@ describe('plugin package', () => {
     const archive = readPluginArchive(bytes)
     expect(archive.manifest.format).toBe('bmplugin/1')
     expect(archive.manifest.id).toBe('sunsy30.bmknow')
-    expect(archive.manifest.permissions).toEqual([{name: 'views.open', scope: {renderers: ['standard']}}])
+    expect(archive.manifest.minAppVersion).toBe('0.6.2')
+    expect(archive.manifest.permissions).toEqual([
+      {name: 'views.open', scope: {renderers: ['standard']}},
+      {name: 'storage.blob'},
+      {name: 'mcp.serve'}
+    ])
     expect(archive.manifest.contributes?.views).toMatchObject([
       {
         id: 'settings',

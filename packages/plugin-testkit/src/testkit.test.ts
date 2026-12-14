@@ -195,6 +195,18 @@ describe('createTestkit', () => {
     expect(kit.active).toBe(false)
   })
 
+  it('unregisters a tool idempotently', async () => {
+    const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
+    await kit.activate(async sdk => {
+      const registration = await sdk.mcp.registerTool(ECHO, () => null)
+      expect(registration.name).toBe(ECHO.name)
+    })
+    await kit.sdk.mcp.unregisterTool(ECHO.name)
+    expect(kit.toolNames).toEqual([])
+    await expect(kit.sdk.mcp.unregisterTool(ECHO.name)).resolves.toBeUndefined()
+    await kit.close()
+  })
+
   it('close() permanently shuts the testkit down', async () => {
     const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
     await kit.activate(async sdk => {
