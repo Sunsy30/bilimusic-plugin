@@ -5,12 +5,28 @@ All notable changes to `create-bmplugin` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
+### Added
+
+- Generated projects include annotated examples: a command, a theme, an icon
+  theme, activation events, configuration fields and, for standard-preact, an
+  interactive example view. Standard-preact always includes them, React, Vue,
+  Svelte and vanilla-ts include them unless `--minimal` is set, and the monorepo
+  ships an example plugin; view-only stays small. Titles read "Example ..." and
+  the examples build and appear immediately, so a new project can be explored and
+  edited in place.
+- Generated READMEs and sources explain automatic discovery, merge priority and
+  where to start editing; generated JSDoc also calls out the QuickJS constraints
+  that apply at runtime.
+
 ### Changed
 
-- Generated projects pin `@bilimusic/plugin-sdk` 1.5.0 and `@bilimusic/plugin-tools`
-  1.3.0. The newer SDK adds plugin-private blob storage (`sdk.blob`) and the
-  `storage.blob` / `mcp.serve` permissions, so templates type-check against the
-  APIs published with BiliMusic 0.6.0.
+- The standard-preact template pins `@bilimusic/plugin-ui` 1.2.0; all generated
+  projects pin `@bilimusic/vite-bmplugin` 0.3.0, `@bilimusic/plugin-sdk` 1.5.0
+  and `@bilimusic/plugin-tools` 1.3.0. The newer SDK adds plugin-private blob
+  storage (`sdk.blob`) and the `storage.blob` / `mcp.serve` permissions, so
+  templates type-check against the APIs published with BiliMusic 0.6.0.
 
 ## [0.2.0] - 2026-12-13
 

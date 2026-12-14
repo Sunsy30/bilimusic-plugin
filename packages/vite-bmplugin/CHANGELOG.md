@@ -6,13 +6,18 @@ written for plugin authors rather than for the monorepo.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### Added
 
-- Source maps for the backend entry, WebView views and standard pages. Development
-  builds emit `.map` files next to each module so stack frames resolve to `src/`;
-  production builds omit them unless `sourcemap: true` is passed, in which case the
-  maps are packaged and counted in the upload size. `sources` are package-relative
-  and carry the original text in `sourcesContent`.
+- Source maps for the backend entry, WebView views and standard pages, following
+  Vite's `build.sourcemap` setting, where any value other than `false` enables
+  maps. With neither `sourcemap` nor `build.sourcemap` set,
+  development builds emit `.map` files next to each module so stack frames resolve
+  to `src/`, while production builds omit them. An explicit `sourcemap` option
+  takes precedence; maps requested for production are packaged and counted in the
+  upload size. `sources` are package-relative and carry the original text in
+  `sourcesContent`.
 
 ### Changed
 
@@ -22,6 +27,9 @@ written for plugin authors rather than for the monorepo.
   manifest is built, and the generated types name the standard view entry
   (`StandardViewContribution`) and the host component union (`HostComponentName`)
   instead of inline `Extract<...>` casts.
+- The README and public API JSDoc document automatic discovery, default values,
+  configuration-file candidates and merge priority, so editor hover and the package
+  page explain how a project is assembled.
 
 ## [0.2.0] - 2026-12-13
 
