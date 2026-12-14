@@ -3,6 +3,7 @@ import {
   integrityOf,
   isSemver,
   parseReleaseTag,
+  pollRegistryIntegrity,
   releaseTagName,
   renderReadme,
   repositorySlug,
@@ -54,6 +55,69 @@ describe('release tags', () => {
     expect(() => verifyReleaseTag('@bilimusic/vite-bmplugin', '0.1.0', 'bmfts-v0.3.0')).toThrow(
       'expected tag vite-bmplugin-v0.1.0'
     )
+  })
+})
+
+describe('registry integrity polling', () => {
+  it('returns a match without waiting when the registry already exposes it', () => {
+    let waits = 0
+    expect(
+      pollRegistryIntegrity(
+        'sha512-ok',
+        () => 'sha512-ok',
+        () => {
+          waits += 1
+        }
+      )
+    ).toEqual({
+      status: 'match'
+    })
+    expect(waits).toBe(0)
+  })
+
+  it('waits through undefined metadata until the value propagates', () => {
+    const reads: (string | undefined)[] = [undefined, undefined, 'sha512-ok']
+    let waits = 0
+    expect(
+      pollRegistryIntegrity(
+        'sha512-ok',
+        () => reads.shift(),
+        () => {
+          waits += 1
+        },
+        5
+      )
+    ).toEqual({status: 'match'})
+    expect(waits).toBe(2)
+  })
+
+  it('fails a real mismatch without waiting', () => {
+    let waits = 0
+    expect(
+      pollRegistryIntegrity(
+        'sha512-ok',
+        () => 'sha512-other',
+        () => {
+          waits += 1
+        }
+      )
+    ).toEqual({status: 'mismatch', published: 'sha512-other'})
+    expect(waits).toBe(0)
+  })
+
+  it('reports pending after the propagation attempts run out', () => {
+    let waits = 0
+    expect(
+      pollRegistryIntegrity(
+        'sha512-ok',
+        () => undefined,
+        () => {
+          waits += 1
+        },
+        3
+      )
+    ).toEqual({status: 'pending'})
+    expect(waits).toBe(3)
   })
 })
 
