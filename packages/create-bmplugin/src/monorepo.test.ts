@@ -169,6 +169,7 @@ describe('monorepo template', () => {
         'packages/example/tsconfig.views.json',
         'packages/example/tsconfig.node.json',
         'packages/example/bmplugin.config.ts',
+        'packages/example/src/views/home/main.ts',
         'packages/example/src/views/home/main.svelte',
         'packages/example/svelte.config.js',
         'packages/example/tests/manifest.test.ts',

@@ -108,16 +108,16 @@ CLI 结束时会按模板打印下一步、查看 demo 的顺序和常用命令�
 ```sh
 pnpm install
 pnpm run dev          # 自定义页：打开 Vite 地址下的 /src/views/home/
-pnpm test
+pnpm run test
 pnpm run typecheck
 pnpm run build        # 标准页：生成 .bmplugin 后在 BiliMusic 安装
 ```
 
 自定义页（svelte、react、vue、vanilla-ts、view-only）可以直接在浏览器里看 demo；
 标准页由宿主渲染，Vite dev server 单独打开看不到页面，需要构建 `.bmplugin` 后在
-BiliMusic 里安装并打开设置页（非 minimal 模板还会生成 "Example view" 等示例）。
+BiliMusic 里安装并打开设置页。示例会按模板生成：标准模板始终带示例，svelte、react、vue、vanilla-ts 在非 minimal 时带示例，view-only 保持最小。
 monorepo 项目在根目录执行 `pnpm install`，随后 `pnpm run dev`、`pnpm run build`、
-`pnpm run typecheck` 与 `pnpm test` 会通过 `scripts/plugins.mjs` 与根 `vitest.config.mts`
+`pnpm run typecheck` 与 `pnpm run test` 会通过 `scripts/plugins.mjs` 与根 `vitest.config.mts`
 覆盖 `packages/*` 中带 `bmplugin.config.ts` 的插件；`pnpm run dev` 会并行启动每个示例插件，
 打开对应 Vite 地址下的 `/src/views/home/`。
 

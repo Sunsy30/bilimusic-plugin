@@ -1,15 +1,17 @@
 import {relative} from 'node:path'
-import {INITIAL_VERSION} from './generate.js'
+import {INITIAL_VERSION} from './pins.js'
 import type {ResolvedOptions} from './options.js'
 
 function command(pm: string, script: string, args = ''): string {
   return `${pm} run ${script}${args}`
 }
 
+const NEEDS_QUOTES = /[\s&()'$`"!;]/u
+
 function cdCommand(directory: string, cwd: string): string | undefined {
   const path = relative(cwd, directory) || '.'
   if (path === '.') return undefined
-  const shown = path.includes(' ') ? `"${path}"` : path
+  const shown = NEEDS_QUOTES.test(path) ? `"${path}"` : path
   return `cd ${shown}`
 }
 
@@ -55,9 +57,13 @@ function usefulCommands(options: ResolvedOptions): string[] {
   const width = 26
   const lines = [
     'Useful commands:',
-    fit(`${pm} test`, 'run the Vitest suite', width),
+    fit(command(pm, 'test'), 'run the Vitest suite', width),
     fit(command(pm, 'typecheck'), 'check backend, views and Node tooling', width),
-    fit(command(pm, 'build'), 'build the .bmplugin package', width)
+    fit(
+      command(pm, 'build'),
+      options.template === 'monorepo' ? 'build every plugin package' : 'build the .bmplugin package',
+      width
+    )
   ]
   if (options.template !== 'monorepo') {
     lines.push(fit(command(pm, 'plugin:publish'), 'publish when you are ready', width))
@@ -77,7 +83,7 @@ function tips(options: ResolvedOptions): string[] {
   } else if (options.template === 'monorepo') {
     lines.push(
       '  - Every package under packages/ with bmplugin.config.ts is discovered by',
-      '    scripts/plugins.mjs; packages/shared is a plain workspace package.',
+      '    scripts/plugins.mjs; packages/shared/* are plain workspace packages.',
       '  - bmplugin.config.ts in each plugin owns its id, permissions and marketplace copy.'
     )
   } else {

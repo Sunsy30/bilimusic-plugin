@@ -32,6 +32,9 @@ export const FRAMEWORK_PINS = {
   svelteCheck: '4.7.9'
 } as const
 
+/** Initial version written into every generated package.json and artifact name. */
+export const INITIAL_VERSION = '0.1.0'
+
 /** Default platforms for plugins that ship executable code. */
 export const DEFAULT_PLATFORMS = ['windows', 'macos', 'linux'] as const
 

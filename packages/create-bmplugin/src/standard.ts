@@ -1,4 +1,4 @@
-import {TOOLCHAIN_PINS} from './pins.js'
+import {INITIAL_VERSION, TOOLCHAIN_PINS} from './pins.js'
 import type {FileContent, TemplateContext} from './templates.js'
 
 export const standardTemplates = [
@@ -152,7 +152,7 @@ dist/plugin/production/*.bmplugin in a host with standard-page support (0.6.0+).
 
 - \`${pm} run dev\` - build in watch mode
 - \`${pm} run build\` / \`${pm} run plugin:build\` - create the production archive
-- \`${pm} test\` / \`${pm} run plugin:test\` - run the Vitest suite
+- \`${pm} run test\` / \`${pm} run plugin:test\` - run the Vitest suite
 - \`${pm} run typecheck\` - type-check the backend, view and Node projects
 - \`${pm} run plugin:publish\` - publish with vite-bmplugin
 
@@ -199,7 +199,7 @@ like \`author.tool\`, so keep setting it explicitly.
 
 ## Preview the demo
 
-\`${pm} run build\` creates dist/plugin/production/${context.id}-0.1.0.bmplugin.
+\`${pm} run build\` creates dist/plugin/production/${context.id}-${INITIAL_VERSION}.bmplugin.
 Standard pages are rendered by BiliMusic, so the Vite dev server cannot show this view
 on its own. Install the archive in a 0.6.0+ host, then open the plugin settings page or
 the "Example view" entry.
@@ -242,7 +242,7 @@ export function standardFiles(files: Map<string, FileContent>, _name: StandardNa
     JSON.stringify(
       {
         name: context.name,
-        version: '0.1.0',
+        version: INITIAL_VERSION,
         private: true,
         type: 'module',
         packageManager: context.packageManagerField,

@@ -47,8 +47,9 @@ describe('completion message', () => {
     expect(text).toContain('pnpm run build')
   })
 
-  it('quotes a target path with spaces and omits cd for the current directory', () => {
+  it('quotes a target path with spaces or shell characters and omits cd for the current directory', () => {
     expect(message({targetDir: '/work/My Plugin'})).toContain('cd "My Plugin"')
+    expect(message({targetDir: '/work/R&D'})).toContain('cd "R&D"')
     expect(message({targetDir: '/work'})).not.toContain('cd ')
   })
 
@@ -56,7 +57,24 @@ describe('completion message', () => {
     const text = message({template: 'monorepo'})
     expect(text).toContain('pnpm run dev')
     expect(text).toContain('packages/example')
+    expect(text).toContain('build every plugin package')
+    expect(text).toContain('packages/shared/*')
     expect(text).not.toContain('plugin:publish')
+  })
+
+  it('covers the view-only template without suggesting examples', () => {
+    const text = message({template: 'view-only'})
+    expect(text).toContain('pnpm run dev')
+    expect(text).toContain('/src/views/home/')
+    expect(text).not.toContain('example command, theme, icon theme')
+    expect(text).toContain('add commands, themes and icons')
+  })
+
+  it('runs the test script through bun instead of the built-in runner', () => {
+    const text = message({packageManager: 'bun'})
+    expect(text).toContain('bun run test')
+    expect(text).not.toContain('  bun test')
+    expect(text).toContain('bun run build')
   })
 
   it('keeps the examples advice out of minimal projects', () => {
