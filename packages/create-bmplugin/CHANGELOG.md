@@ -9,11 +9,13 @@ All notable changes to `create-bmplugin` are documented here. The format follows
 
 ### Added
 
-- Every template except the minimal and view-only variants generates annotated
-  examples: a command, a theme, an icon theme, activation events and configuration
-  fields, plus an interactive example view in the standard-preact template. Titles
-  read "Example ..." and the examples build and appear immediately, so a new
-  project can be explored and edited in place.
+- Generated projects include annotated examples: a command, a theme, an icon
+  theme, activation events, configuration fields and, for standard-preact, an
+  interactive example view. Standard-preact always includes them, React, Vue,
+  Svelte and vanilla-ts include them unless `--minimal` is set, and the monorepo
+  ships an example plugin; view-only stays small. Titles read "Example ..." and
+  the examples build and appear immediately, so a new project can be explored and
+  edited in place.
 - Generated READMEs and sources explain automatic discovery, merge priority and
   where to start editing; generated JSDoc also calls out the QuickJS constraints
   that apply at runtime.

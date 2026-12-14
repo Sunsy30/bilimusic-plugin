@@ -11,7 +11,8 @@ written for plugin authors rather than for the monorepo.
 ### Added
 
 - Source maps for the backend entry, WebView views and standard pages, following
-  Vite's `build.sourcemap`. With neither `sourcemap` nor `build.sourcemap` set,
+  Vite's `build.sourcemap` setting, where any value other than `false` enables
+  maps. With neither `sourcemap` nor `build.sourcemap` set,
   development builds emit `.map` files next to each module so stack frames resolve
   to `src/`, while production builds omit them. An explicit `sourcemap` option
   takes precedence; maps requested for production are packaged and counted in the
