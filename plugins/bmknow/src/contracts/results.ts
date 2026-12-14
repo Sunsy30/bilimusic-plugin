@@ -1,5 +1,5 @@
 /** One search hit mapped from an engine chunk to its source and document. */
-export interface SearchHit {
+export type SearchHit = {
   /** Chunk id; also the engine document id. */
   chunkId: string
   /** Document that owns the chunk. */
@@ -36,7 +36,7 @@ export interface SearchHit {
 }
 
 /** Result of one knowledge search. */
-export interface SearchResult {
+export type SearchResult = {
   /** Generation that served the result, or `null` when no index exists. */
   generation: string | null
   /** Page of hits in engine order after disabled sources are removed. */
@@ -48,7 +48,7 @@ export interface SearchResult {
 }
 
 /** Result of reading a line range from one document. */
-export interface ReadResult {
+export type ReadResult = {
   /** Generation that served the document. */
   generation: string
   /** Requested document id. */

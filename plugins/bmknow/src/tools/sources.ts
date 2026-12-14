@@ -1,6 +1,6 @@
 import {PLUGIN_ID} from '../plugin.ts'
 import type {SourceConfig} from '../sources/model.ts'
-import {expectArgs, ToolInputError, type ToolDescriptor} from './descriptor.ts'
+import {expectArgs, expectOnly, ToolInputError, type ToolDescriptor} from './descriptor.ts'
 
 /** Summary returned by the read-only source tools. */
 export interface SourceSummary {
@@ -90,6 +90,7 @@ export function listSources(sources: readonly SourceConfig[]): {sources: SourceS
  */
 export function describeSource(sources: readonly SourceConfig[], args: unknown): SourceSummary {
   const record = expectArgs(args)
+  expectOnly(record, ['id'])
   if (typeof record.id !== 'string' || record.id.length === 0) {
     throw new ToolInputError('id', 'must be a non-empty string')
   }

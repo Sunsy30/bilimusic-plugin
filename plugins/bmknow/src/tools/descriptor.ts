@@ -15,7 +15,7 @@ export interface ToolDescriptor {
   outputSchema?: Record<string, Json>
   risk: ToolRisk
   confirm: ToolConfirm
-  requiredPermissions: readonly PermissionName[]
+  requiredPermissions: PermissionName[]
 }
 
 /** Invalid tool arguments, reported without depending on the SDK. */
@@ -37,6 +37,16 @@ export function expectArgs(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
+/**
+ * Rejects fields the tool does not read, so a misspelled argument fails
+ * instead of silently falling back to a default.
+ */
+export function expectOnly(record: Record<string, unknown>, fields: readonly string[]): void {
+  for (const key of Object.keys(record)) {
+    if (!fields.includes(key)) throw new ToolInputError(key, 'is not a valid argument')
+  }
+}
+
 /** Reads a required non-empty string field. */
 export function expectString(record: Record<string, unknown>, field: string): string {
   const value = record[field]
@@ -52,21 +62,6 @@ export function optionalInteger(record: Record<string, unknown>, field: string):
   if (value === undefined) return undefined
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
     throw new ToolInputError(field, 'must be an integer')
-  }
-  return value
-}
-
-/** Reads a required integer field within an inclusive range. */
-export function expectInteger(
-  record: Record<string, unknown>,
-  field: string,
-  minimum: number,
-  maximum = Number.MAX_SAFE_INTEGER
-): number {
-  const value = optionalInteger(record, field)
-  if (value === undefined) throw new ToolInputError(field, 'is required')
-  if (value < minimum || value > maximum) {
-    throw new ToolInputError(field, `must be between ${String(minimum)} and ${String(maximum)}`)
   }
   return value
 }

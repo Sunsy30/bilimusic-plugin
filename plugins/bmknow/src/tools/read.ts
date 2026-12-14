@@ -1,7 +1,7 @@
 import type {ReadResult} from '../contracts/results.ts'
 import {DEFAULT_READ_CHARS, MAX_READ_CHARS, readDocument, type ReadOptions} from '../index/read.ts'
 import {PLUGIN_ID} from '../plugin.ts'
-import {expectArgs, expectString, optionalRangedInteger, type ToolDescriptor} from './descriptor.ts'
+import {expectArgs, expectOnly, expectString, optionalRangedInteger, type ToolDescriptor} from './descriptor.ts'
 
 /** Read-only line-range access to one indexed document. */
 export const READ_TOOL: ToolDescriptor = {
@@ -55,6 +55,7 @@ export const READ_TOOL: ToolDescriptor = {
  */
 export async function readTool(deps: Pick<ReadOptions, 'blob' | 'storage'>, args: unknown): Promise<ReadResult> {
   const record = expectArgs(args)
+  expectOnly(record, ['docId', 'lineStart', 'lineEnd', 'maxChars'])
   const docId = expectString(record, 'docId')
   const lineStart = optionalRangedInteger(record, 'lineStart', 1)
   const lineEnd = optionalRangedInteger(record, 'lineEnd', 1)

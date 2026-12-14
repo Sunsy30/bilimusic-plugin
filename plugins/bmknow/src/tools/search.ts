@@ -1,7 +1,15 @@
+import {MAX_QUERY_LENGTH} from '@sunsy30-repo/bmfts-minisearch'
 import type {SearchResult} from '../contracts/results.ts'
 import {DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT, searchKnowledge, type SearchOptions} from '../index/search.ts'
 import {PLUGIN_ID} from '../plugin.ts'
-import {expectArgs, expectString, optionalRangedInteger, ToolInputError, type ToolDescriptor} from './descriptor.ts'
+import {
+  expectArgs,
+  expectOnly,
+  expectString,
+  optionalRangedInteger,
+  ToolInputError,
+  type ToolDescriptor
+} from './descriptor.ts'
 
 const HIT_SCHEMA = {
   type: 'object',
@@ -49,7 +57,12 @@ export const SEARCH_TOOL: ToolDescriptor = {
     additionalProperties: false,
     required: ['query'],
     properties: {
-      query: {type: 'string', minLength: 1, description: 'Keywords or phrase to search for.'},
+      query: {
+        type: 'string',
+        minLength: 1,
+        maxLength: MAX_QUERY_LENGTH,
+        description: 'Keywords or phrase to search for.'
+      },
       limit: {type: 'integer', minimum: 1, maximum: MAX_SEARCH_LIMIT, default: DEFAULT_SEARCH_LIMIT},
       offset: {type: 'integer', minimum: 0, default: 0, description: 'Hits to skip after filtering.'},
       operator: {type: 'string', enum: ['OR', 'AND'], default: 'OR'}
@@ -70,6 +83,15 @@ export const SEARCH_TOOL: ToolDescriptor = {
   requiredPermissions: []
 }
 
+function expectQuery(record: Record<string, unknown>): string {
+  const query = expectString(record, 'query')
+  if (query.trim().length === 0) throw new ToolInputError('query', 'must not be blank')
+  if (query.length > MAX_QUERY_LENGTH) {
+    throw new ToolInputError('query', `must not exceed ${String(MAX_QUERY_LENGTH)} UTF-16 code units`)
+  }
+  return query
+}
+
 function expectOperator(value: unknown): 'OR' | 'AND' | undefined {
   if (value === undefined) return undefined
   if (value !== 'OR' && value !== 'AND') throw new ToolInputError('operator', 'must be OR or AND')
@@ -85,7 +107,8 @@ function expectOperator(value: unknown): 'OR' | 'AND' | undefined {
  */
 export async function searchTool(deps: Pick<SearchOptions, 'blob' | 'storage'>, args: unknown): Promise<SearchResult> {
   const record = expectArgs(args)
-  const query = expectString(record, 'query')
+  expectOnly(record, ['query', 'limit', 'offset', 'operator'])
+  const query = expectQuery(record)
   const limit = optionalRangedInteger(record, 'limit', 1, MAX_SEARCH_LIMIT)
   const offset = optionalRangedInteger(record, 'offset', 0)
   const operator = expectOperator(record.operator)

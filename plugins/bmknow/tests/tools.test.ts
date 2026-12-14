@@ -67,5 +67,6 @@ describe('describeSource', () => {
     expect(fieldOf(() => describeSource(SOURCES, {id: ''}))).toBe('id')
     expect(fieldOf(() => describeSource(SOURCES, {id: 42}))).toBe('id')
     expect(fieldOf(() => describeSource(SOURCES, {id: 'missing'}))).toBe('id')
+    expect(fieldOf(() => describeSource(SOURCES, {id: 'alpha', extra: true}))).toBe('extra')
   })
 })
