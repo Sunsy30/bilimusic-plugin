@@ -199,6 +199,7 @@ export function createMockSdk(state: MockState): MockSdk {
         return registration
       }),
     unregisterTool: name => state.mcp.unregisterTool(name),
+    prune: () => state.mcp.prune(),
     listTools: () => state.mcp.listTools(),
 
     callTool: (name, args) => state.mcp.callTool(name, args),

@@ -134,6 +134,7 @@ export function createTestkit(options: TestkitOptions): Testkit {
       if (state.permissions.delete(name)) sdk.content.clear()
       if (name === 'storage.blob') sdk.blob.releaseTransient()
       refreshCapabilities(state)
+      sdk.mcp.prune()
       state.events.emit('permissionChanged', {name, granted: false, available: true})
     }
   }

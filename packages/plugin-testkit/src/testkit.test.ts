@@ -39,7 +39,7 @@ afterEach(async () => {
   await Promise.all(cleanups.splice(0).map(directory => rm(directory, {recursive: true, force: true})))
 })
 
-/** The mock registry throws synchronously; await callers see the same failure. */
+/** The mock registry may fail synchronously or through a rejected promise. */
 async function rejection(operation: () => unknown): Promise<PluginError> {
   try {
     await Promise.resolve().then(operation)
@@ -142,7 +142,7 @@ describe('createTestkit', () => {
     expect((await rejection(() => kit.activate(() => undefined))).code).toBe('conflict')
   })
 
-  it('rejects unknown tools and permission changes hide tools that lose access', async () => {
+  it('drops tools on revocation and does not restore them on a later grant', async () => {
     const kit = createTestkit({pluginId: 'author.music-tools', permissions: [{name: 'player.read'}]})
     const seen: string[] = []
     await kit.activate(async sdk => {
@@ -157,12 +157,13 @@ describe('createTestkit', () => {
     kit.revoke('player.read')
     expect(seen).toEqual(['player.read:false'])
     expect(kit.toolNames).toEqual([])
-    expect((await rejection(() => kit.callTool('author.music-tools.echo'))).code).toBe('permission_denied')
+    expect(kit.mcp.has('author.music-tools.echo')).toBe(false)
+    expect((await rejection(() => kit.callTool('author.music-tools.echo'))).code).toBe('not_found')
 
     kit.grant('player.read')
     expect(seen).toEqual(['player.read:false', 'player.read:true'])
-    expect(kit.toolNames).toEqual(['author.music-tools.echo'])
-    await expect(kit.callTool('author.music-tools.echo')).resolves.toBeNull()
+    expect(kit.toolNames).toEqual([])
+    expect((await rejection(() => kit.callTool('author.music-tools.echo'))).code).toBe('not_found')
   })
 
   it('only grants permissions the manifest declared', async () => {

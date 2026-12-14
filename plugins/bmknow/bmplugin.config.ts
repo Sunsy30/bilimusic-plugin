@@ -6,7 +6,14 @@ export default defineBmpluginConfig({
     id: PLUGIN_ID,
     platforms: ['windows', 'macos', 'linux'],
     minAppVersion: '0.6.2',
-    permissions: [{name: 'views.open', scope: {renderers: ['standard']}}, {name: 'storage.blob'}, {name: 'mcp.serve'}]
+    permissions: [
+      {name: 'views.open', scope: {renderers: ['standard']}},
+      {name: 'storage.blob'},
+      // The host still gates the MCP service off. Keeping the permission
+      // optional lets bmknow install and activate, and `main.ts` registers the
+      // tools only when the host reports the capability as available.
+      {name: 'mcp.serve', required: false}
+    ]
   },
   marketplace: {
     name: 'bmknow',

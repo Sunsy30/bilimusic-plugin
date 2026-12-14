@@ -35,6 +35,12 @@ export interface MockToolRegistration {
 export interface MockMcp {
   registerTool(descriptor: MockToolDescriptor, handler: MockToolHandler): Promise<MockToolRegistration>
   unregisterTool(name: string): Promise<void>
+  /**
+   * Drops tools whose required permissions are no longer granted. The real host
+   * unregisters an instance's tools when a permission is revoked; tools are not
+   * restored by a later grant, the plugin has to register them again.
+   */
+  prune(): void
   listTools(): readonly MockToolDescriptor[]
   callTool(name: string, args?: Json): Promise<Json>
   has(name: string): boolean
@@ -94,19 +100,21 @@ export function createMockMcp(options: {pluginId: string; granted: () => Readonl
   const tools = new Map<string, {descriptor: MockToolDescriptor; handler: MockToolHandler}>()
   return {
     registerTool(descriptor: MockToolDescriptor, handler: MockToolHandler): Promise<MockToolRegistration> {
-      validateToolDescriptor(descriptor, options.pluginId)
-      assertGranted(descriptor.requiredPermissions ?? [], options.granted())
-      if (tools.has(descriptor.name)) {
-        throw new PluginError('conflict', `tool already registered: ${descriptor.name}`, {field: 'name'})
-      }
-      const record = {descriptor, handler}
-      tools.set(descriptor.name, record)
-      return Promise.resolve({
-        name: descriptor.name,
-        tool: descriptor.name,
-        dispose: (): Promise<void> => {
-          if (tools.get(descriptor.name) === record) tools.delete(descriptor.name)
-          return Promise.resolve()
+      return Promise.resolve().then(() => {
+        validateToolDescriptor(descriptor, options.pluginId)
+        assertGranted(descriptor.requiredPermissions ?? [], options.granted())
+        if (tools.has(descriptor.name)) {
+          throw new PluginError('conflict', `tool already registered: ${descriptor.name}`, {field: 'name'})
+        }
+        const record = {descriptor, handler}
+        tools.set(descriptor.name, record)
+        return {
+          name: descriptor.name,
+          tool: descriptor.name,
+          dispose: (): Promise<void> => {
+            if (tools.get(descriptor.name) === record) tools.delete(descriptor.name)
+            return Promise.resolve()
+          }
         }
       })
     },
@@ -114,6 +122,15 @@ export function createMockMcp(options: {pluginId: string; granted: () => Readonl
     unregisterTool(name: string): Promise<void> {
       tools.delete(name)
       return Promise.resolve()
+    },
+
+    prune(): void {
+      const granted = options.granted()
+      for (const [name, record] of tools) {
+        if (!(record.descriptor.requiredPermissions ?? []).every(permission => granted.has(permission))) {
+          tools.delete(name)
+        }
+      }
     },
 
     listTools(): readonly MockToolDescriptor[] {
@@ -125,10 +142,12 @@ export function createMockMcp(options: {pluginId: string; granted: () => Readonl
     },
 
     callTool(name: string, args: Json = null): Promise<Json> {
-      const record = tools.get(name)
-      if (record === undefined) throw new PluginError('not_found', `unknown tool: ${name}`, {field: 'name'})
-      assertGranted(record.descriptor.requiredPermissions ?? [], options.granted())
-      return Promise.resolve(record.handler(args, {name}))
+      return Promise.resolve().then(() => {
+        const record = tools.get(name)
+        if (record === undefined) throw new PluginError('not_found', `unknown tool: ${name}`, {field: 'name'})
+        assertGranted(record.descriptor.requiredPermissions ?? [], options.granted())
+        return record.handler(args, {name})
+      })
     },
 
     has(name: string): boolean {

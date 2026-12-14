@@ -32,15 +32,29 @@ describe('bmknow activation', () => {
     expect(kit.toolNames).toEqual([])
   })
 
+  it('activates and keeps settings usable when the host gates MCP off', async () => {
+    const kit = createTestkit({
+      pluginId: PLUGIN_ID,
+      permissions: [
+        {name: 'views.open', scope: {renderers: ['standard']}},
+        {name: 'storage.blob'},
+        {name: 'mcp.serve', required: false}
+      ],
+      grantedPermissions: ['views.open', 'storage.blob']
+    })
+    await kit.activate(activate)
+    expect(kit.toolNames).toEqual([])
+    await kit.deactivate()
+    await kit.close()
+  })
+
   it('hides and rejects the tools when storage.blob is revoked', async () => {
     const kit = await activated()
     expect(kit.toolNames).toEqual(['sunsy30.bmknow.read', 'sunsy30.bmknow.search'])
     kit.revoke('storage.blob')
     expect(kit.toolNames).toEqual([])
-    await expect(
-      Promise.resolve().then(() => kit.callTool('sunsy30.bmknow.search', {query: 'alpha'}))
-    ).rejects.toMatchObject({
-      code: 'permission_denied'
+    await expect(kit.callTool('sunsy30.bmknow.search', {query: 'alpha'})).rejects.toMatchObject({
+      code: 'not_found'
     })
     await kit.close()
   })
