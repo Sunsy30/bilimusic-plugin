@@ -113,6 +113,20 @@ export async function saveSources(
   }
 }
 
+function mergeSource(
+  sources: readonly SourceConfig[],
+  source: SourceConfig,
+  preserveEnabled: boolean
+): {sources: SourceConfig[]; index: number} {
+  const index = sources.findIndex(entry => entry.id === source.id)
+  const existing = index < 0 ? undefined : sources[index]
+  const next = preserveEnabled && existing !== undefined ? {...source, enabled: existing.enabled} : source
+  const merged = sources.slice()
+  if (index < 0) merged.push(next)
+  else merged[index] = next
+  return {sources: merged, index}
+}
+
 /**
  * Replaces the source with the same id or appends it. Saving is refused when
  * the stored envelope contains unreadable entries, because writing the valid
@@ -139,12 +153,24 @@ export async function upsertSource(
       reason: 'unreadable_config'
     })
   }
-  const index = loaded.sources.findIndex(entry => entry.id === source.id)
-  const existing = index < 0 ? undefined : loaded.sources[index]
-  const next =
-    options.preserveEnabled === true && existing !== undefined ? {...source, enabled: existing.enabled} : source
-  const sources = loaded.sources.slice()
-  if (index < 0) sources.push(next)
-  else sources[index] = next
+  const {sources} = mergeSource(loaded.sources, source, options.preserveEnabled === true)
+  return saveSources(storage, sources, loaded.revision)
+}
+
+/**
+ * Explicitly recovers an unreadable configuration by dropping entries that
+ * failed validation and saving the validated subset plus `source`, using the
+ * revision from the same load for the compare-and-swap.
+ *
+ * @param storage - KV namespace holding {@link SOURCES_KEY}.
+ * @param source - Validated source to persist alongside the readable entries.
+ * @returns The saved list and its new KV revision.
+ */
+export async function recoverSource(
+  storage: SourceStorage,
+  source: SourceConfig
+): Promise<{sources: SourceConfig[]; revision: string}> {
+  const loaded = await loadSources(storage)
+  const {sources} = mergeSource(loaded.sources, source, true)
   return saveSources(storage, sources, loaded.revision)
 }

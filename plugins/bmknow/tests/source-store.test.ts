@@ -1,7 +1,7 @@
 import {createMockStorage} from '@bilimusic/plugin-testkit'
 import {describe, expect, it} from 'vitest'
 import type {SourceConfig} from '../src/sources/model.ts'
-import {loadSources, saveSources, SOURCES_KEY, upsertSource} from '../src/sources/store.ts'
+import {loadSources, recoverSource, saveSources, SOURCES_KEY, upsertSource} from '../src/sources/store.ts'
 
 const SOURCE: SourceConfig = {
   id: 'notes',
@@ -91,6 +91,15 @@ describe('source store', () => {
     expect(preserved.sources).toEqual([{...SOURCE, title: 'Renamed', enabled: false}])
     const replaced = await upsertSource(storage, {...SOURCE, enabled: true})
     expect(replaced.sources).toEqual([{...SOURCE, enabled: true}])
+  })
+
+  it('recovers a damaged envelope from its readable entries', async () => {
+    const storage = createMockStorage()
+    const disabled = {...SOURCE, enabled: false}
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [disabled, {id: 'bad'}]} as never}})
+    const recovered = await recoverSource(storage, {...SOURCE, title: 'Renamed'})
+    expect(recovered.sources).toEqual([{...SOURCE, title: 'Renamed', enabled: false}])
+    await expect(loadSources(storage)).resolves.toMatchObject({problems: [], revision: recovered.revision})
   })
 
   it('refuses to upsert over a damaged envelope', async () => {

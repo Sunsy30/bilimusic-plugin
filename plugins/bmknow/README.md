@@ -6,7 +6,7 @@ BiliMusic 知识库插件。当前已实现清单、标准页设置界面、来�
 
 - `bmplugin.config.ts`：插件身份 `sunsy30.bmknow`、平台、`views.open`、`storage.blob` 与可选的 `mcp.serve` 权限；`minAppVersion` 为 `0.6.2`。`mcp.serve` 声明为 `required: false`：当前宿主仍把 MCP 服务 gate 掉，必需权限会导致清单不可安装；设置页与索引不依赖 MCP，应继续可用。标准页不再手写清单条目，由 `src/views` 自动发现。
 - `src/views/settings/ui.tsx`：Standard UI 设置页，用 `defineStandardView` 声明标题与组件白名单，再用 `@bilimusic/plugin-ui` 的宿主组件拼装，不接触 DOM。
-- `src/settings/`：设置页的状态与校验；`editor.ts` 生成 `views.handle` 的 handlers，在插件后端运行。提交时按 id upsert 到 `sources/config`，覆盖已有来源时保留其 `enabled` 标志；并发保存或已有配置损坏时给出可读错误且不覆盖原数据。
+- `src/settings/`：设置页的状态与校验；`editor.ts` 生成 `views.handle` 的 handlers，在插件后端运行。提交时按 id upsert 到 `sources/config`，覆盖已有来源时保留其 `enabled` 标志；并发保存或已有配置损坏时给出可读错误且不覆盖原数据，损坏时页面提供“覆盖损坏配置”按钮，显式丢弃不可读条目后保存可读取的来源与当前表单（同样使用单次读取的 revision 做 CAS）。
 - `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝；不依赖 `URL`，可在 QuickJS 与浏览器两种环境运行。
 - `src/tools/descriptor.ts`：D-31 形状的 `ToolDescriptor`（名称、标题、描述、JSON Schema、`risk`、`confirm`、`requiredPermissions`）与参数校验辅助函数；不依赖 SDK 运行时。
 - `src/tools/sources.ts`：`list-sources` / `describe-source` 的工具描述符与纯函数 handler，每次调用从 `sources/config` 读取；配置存在且完好时在激活阶段随其余工具一并注册。
@@ -46,4 +46,5 @@ BiliMusic 知识库插件。当前已实现清单、标准页设置界面、来�
 3. 窄窗口下确认表单可用、无横向滚动。
 4. 提交 `id = Manual`、`http://` 地址或 `overlap > maxChars / 2`，确认错误可见；修正后点“保存配置”，确认提示已保存，并在重新激活后于 MCP 客户端看到 `list-sources` / `describe-source`。
 5. 点“恢复默认”，确认输入框回到默认值（依赖 `revision` 重建节点）。
-6. 在已启用 MCP 服务并授予 `mcp.serve` 的宿主上，于 MCP 客户端确认能看到 `sunsy30.bmknow.search` 与 `sunsy30.bmknow.read`，调用 `search` 返回当前代索引的命中；保存过来源配置时还应看到 `sunsy30.bmknow.list-sources` 与 `sunsy30.bmknow.describe-source`，其返回与设置页保存的内容一致。未启用 MCP 的宿主不显示这些工具，但设置页仍可用。
+6. 在 KV 中写入损坏的 `sources/config` 后点“保存配置”，确认错误提示与“覆盖损坏配置”按钮出现，覆盖后只保留可读来源与当前表单且错误消失。
+7. 在已启用 MCP 服务并授予 `mcp.serve` 的宿主上，于 MCP 客户端确认能看到 `sunsy30.bmknow.search` 与 `sunsy30.bmknow.read`，调用 `search` 返回当前代索引的命中；保存过来源配置时还应看到 `sunsy30.bmknow.list-sources` 与 `sunsy30.bmknow.describe-source`，其返回与设置页保存的内容一致。未启用 MCP 的宿主不显示这些工具，但设置页仍可用。

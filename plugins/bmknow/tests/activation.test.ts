@@ -154,6 +154,30 @@ describe('bmknow activation', () => {
     await kit.close()
   })
 
+  it('reports a damaged configuration even when MCP is gated off', async () => {
+    const kit = createTestkit({
+      pluginId: PLUGIN_ID,
+      permissions: [
+        {name: 'views.open', scope: {renderers: ['standard']}},
+        {name: 'storage.blob'},
+        {name: 'mcp.serve', required: false}
+      ],
+      grantedPermissions: ['views.open', 'storage.blob'],
+      unavailablePermissions: ['mcp.serve']
+    })
+    await kit.storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [{id: 'broken'}]}} as never})
+    await kit.activate(activate)
+    expect(kit.toolNames).toEqual([])
+    expect(kit.logs).toEqual([
+      expect.objectContaining({
+        level: 'warning',
+        event: 'sources.config_invalid',
+        fields: {problemCount: 1}
+      })
+    ])
+    await kit.close()
+  })
+
   it('skips the source tools when the stored configuration is damaged', async () => {
     const kit = await activated({[SOURCES_KEY]: {schema: 1, sources: [{id: 'broken'}]}})
     expect(kit.toolNames).toEqual(['sunsy30.bmknow.read', 'sunsy30.bmknow.search'])

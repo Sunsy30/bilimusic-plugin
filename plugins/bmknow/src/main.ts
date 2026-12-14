@@ -47,6 +47,7 @@ async function hasSourceConfig(sdk: Sdk): Promise<boolean> {
  */
 export async function activate(sdk: Sdk): Promise<void> {
   sdk.views.handle<SettingsActions>('settings', createSettings({storage: sdk.storage}))
+  const sources = await hasSourceConfig(sdk)
   if (!(await canServeMcp(sdk))) return
-  await registerKnowledgeTools(sdk, {sources: await hasSourceConfig(sdk)})
+  await registerKnowledgeTools(sdk, {sources})
 }

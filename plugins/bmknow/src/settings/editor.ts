@@ -1,5 +1,5 @@
 import {SourceConfigError, validateSourceConfig, type SourceConfig} from '../sources/model.ts'
-import {upsertSource, type SourceStorage} from '../sources/store.ts'
+import {recoverSource, upsertSource, type SourceStorage} from '../sources/store.ts'
 import {DEFAULT_DRAFT, DRAFT_FIELDS, type DraftField, type SettingsState, type SourceDraft} from './defaults.ts'
 
 /** One field edit sent by the view. */
@@ -13,6 +13,7 @@ export type SettingsActions = {
   change: FieldChange
   kind: string
   submit: null
+  overwrite: null
   reset: null
 }
 
@@ -41,12 +42,28 @@ function normalized(draft: SourceDraft): SourceConfig {
   })
 }
 
-function saveError(error: unknown): string {
+type SaveFailure = {message: string; recoverable: boolean}
+
+function reasonOf(error: unknown): unknown {
+  if (typeof error !== 'object' || error === null || !('details' in error)) return undefined
+  const details = (error as {details?: unknown}).details
+  return typeof details === 'object' && details !== null && 'reason' in details
+    ? (details as {reason?: unknown}).reason
+    : undefined
+}
+
+function saveError(error: unknown): SaveFailure {
   const code =
     typeof error === 'object' && error !== null && 'code' in error ? (error as {code?: unknown}).code : undefined
-  if (code === 'config_mismatch') return '配置已被其它窗口修改，请重试。'
-  if (code === 'invalid_config') return '已存储的配置无法读取，未覆盖保存。'
-  return error instanceof Error ? `配置保存失败：${error.message}` : '配置保存失败，请稍后重试。'
+  if (code === 'config_mismatch') return {message: '配置已被其它窗口修改，请重试。', recoverable: false}
+  if (code === 'invalid_config' && reasonOf(error) === 'unreadable_config') {
+    return {message: '已存储的配置无法读取，未覆盖保存。可覆盖损坏配置以恢复。', recoverable: true}
+  }
+  if (code === 'invalid_config') return {message: '来源配置无效，未保存。', recoverable: false}
+  return {
+    message: error instanceof Error ? `配置保存失败：${error.message}` : '配置保存失败，请稍后重试。',
+    recoverable: false
+  }
 }
 
 /**
@@ -60,7 +77,8 @@ function saveError(error: unknown): string {
 export function createSettings({storage}: SettingsDeps) {
   let draft: SourceDraft = {...DEFAULT_DRAFT}
   let revision = 0
-  const state = (error = '', output = ''): SettingsState => ({revision, draft: {...draft}, error, output})
+  let recoverable = false
+  const state = (error = '', output = ''): SettingsState => ({revision, draft: {...draft}, error, output, recoverable})
 
   return {
     change(value: FieldChange): SettingsState {
@@ -81,14 +99,38 @@ export function createSettings({storage}: SettingsDeps) {
       }
       try {
         const saved = await upsertSource(storage, config, {preserveEnabled: true})
+        recoverable = false
         return state('', `已保存 ${config.id}，共 ${String(saved.sources.length)} 个来源；重新激活插件后来源工具生效。`)
       } catch (caught) {
-        return state(saveError(caught))
+        const failure = saveError(caught)
+        recoverable = failure.recoverable
+        return state(failure.message)
+      }
+    },
+    async overwrite(): Promise<SettingsState> {
+      let config: SourceConfig
+      try {
+        config = normalized(draft)
+      } catch (caught) {
+        return state(caught instanceof SourceConfigError ? caught.message : '配置无法校验')
+      }
+      try {
+        const saved = await recoverSource(storage, config)
+        recoverable = false
+        return state(
+          '',
+          `已覆盖损坏配置并保存 ${config.id}，共 ${String(saved.sources.length)} 个来源；重新激活插件后来源工具生效。`
+        )
+      } catch (caught) {
+        const failure = saveError(caught)
+        recoverable = failure.recoverable
+        return state(failure.message)
       }
     },
     reset(): SettingsState {
       draft = {...DEFAULT_DRAFT}
       revision += 1
+      recoverable = false
       return state()
     }
   }
