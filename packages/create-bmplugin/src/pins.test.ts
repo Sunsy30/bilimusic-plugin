@@ -21,6 +21,7 @@ describe('scaffold pins', () => {
   it('match the toolchain packages this monorepo installs', () => {
     expect(packageJson('../node_modules/@bilimusic/plugin-sdk/package.json').version).toBe(TOOLCHAIN_PINS.sdk)
     expect(packageJson('../node_modules/@bilimusic/plugin-tools/package.json').version).toBe(TOOLCHAIN_PINS.tools)
+    expect(packageJson('../node_modules/@bilimusic/plugin-ui/package.json').version).toBe(TOOLCHAIN_PINS.ui)
     expect(packageJson('../node_modules/vite/package.json').version).toBe(TOOLCHAIN_PINS.vite)
     expect(packageJson('../node_modules/vitest/package.json').version).toBe(TOOLCHAIN_PINS.vitest)
     expect(packageJson('../node_modules/typescript/package.json').version).toBe(TOOLCHAIN_PINS.typescript)

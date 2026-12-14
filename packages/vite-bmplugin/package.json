@@ -74,7 +74,7 @@
     }
   },
   "devDependencies": {
-    "@bilimusic/plugin-ui": "1.1.0",
+    "@bilimusic/plugin-ui": "1.2.0",
     "@jridgewell/sourcemap-codec": "^1.6.0",
     "@types/node": "catalog:",
     "preact": "11.3.0",
