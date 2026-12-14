@@ -1,7 +1,7 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- the package manifest sits next to the built entry */
 import {readFileSync} from 'node:fs'
-import {relative} from 'node:path'
 import {parseCliArguments, USAGE} from './args.js'
+import {completionMessage} from './completion.js'
 import {assertTargetWritable, generateProject} from './generate.js'
 import {initGit, installDependencies} from './install.js'
 import {resolveOptions} from './options.js'
@@ -36,14 +36,6 @@ function svelteAiGuide(): string {
     '  stdio server once; the exact steps are in README.md.',
     '  AGENTS.md, .claude/agents/ and .claude/skills load automatically where supported.'
   ].join('\n')
-}
-
-function nextSteps(directory: string, install: boolean, packageManager: string): string {
-  const path = relative(process.cwd(), directory) || '.'
-  const lines = ['', 'Next steps:', `  cd ${path}`]
-  if (!install) lines.push(`  ${packageManager} install`)
-  lines.push(`  ${packageManager} run dev`, `  ${packageManager} test`)
-  return lines.join('\n')
 }
 
 /**
@@ -94,7 +86,7 @@ export async function createBmplugin(
       await installDependencies(options)
     }
     if (options.git) await initGit(options.targetDir)
-    io.log(nextSteps(options.targetDir, options.install, options.packageManager))
+    io.log(completionMessage(options))
     if (options.svelteAi) io.log(svelteAiGuide())
   } finally {
     activePrompt.close()

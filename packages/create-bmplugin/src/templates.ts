@@ -1,4 +1,4 @@
-import {FRAMEWORK_PINS, TOOLCHAIN_PINS, type PackageManager} from './pins.js'
+import {FRAMEWORK_PINS, INITIAL_VERSION, TOOLCHAIN_PINS, type PackageManager} from './pins.js'
 import {SVELTE_AI_FILES} from './svelte-ai.js'
 
 import {standardFiles, standardTemplates, isStandard, type StandardName} from './standard.js'
@@ -132,8 +132,14 @@ const title = 'Example view'
       },
       viteImports: "import {svelte} from '@sveltejs/vite-plugin-svelte'",
       vitePlugins: ['svelte()'],
-      viewEntry: 'main.svelte',
+      viewEntry: 'main.ts',
       viewFiles: {
+        'main.ts': `import {mount} from 'svelte'
+import Main from './main.svelte'
+
+const container = document.querySelector('#app')
+if (container !== null) mount(Main, {target: container})
+`,
         'main.svelte': `<script lang="ts">
   const title = 'Example view'
 </script>
@@ -208,7 +214,7 @@ function packageJson(template: TemplateName, context: TemplateContext): string {
   }
   const manifest: Record<string, unknown> = {
     name: context.name,
-    version: '0.1.0',
+    version: INITIAL_VERSION,
     private: true,
     type: 'module'
   }
@@ -413,6 +419,13 @@ manifest.permissions in bmplugin.config.ts.
 - Add views under src/views/<id>/ with view.config.ts and index.html.
 - Add a command in src/commands/<id>.ts and import registerCommands from virtual:bmplugin/commands in src/main.ts.
 `
+  const preview = `
+## Preview the demo
+
+    ${pm} run dev
+    # open the URL Vite prints, then /src/views/home/
+    # for example http://localhost:5173/src/views/home/
+`
   return `# ${context.name}
 
 BiliMusic plugin scaffolded by create-bmplugin. Plugin identity lives in bmplugin.config.ts;
@@ -422,9 +435,10 @@ package.json only carries the npm identity and version.
 
 - ${pm} run dev - start the Vite dev server
 - ${pm} run build / plugin:build - build dist/plugin/production/<id>-<version>.bmplugin
-- ${pm} test / plugin:test - run the Vitest suite
+- ${pm} run test / plugin:test - run the Vitest suite
 - ${pm} run typecheck - type-check sources and tests
 - ${pm} run plugin:publish - publish with vite-bmplugin
+${preview}
 
 ## Type checking
 
@@ -439,7 +453,7 @@ ${pm} run typecheck runs tsc -b, or svelte-check / vue-tsc for the view project 
 tsc -b for the backend and node projects. Platform globals such as URL do not have ambient
 types yet; wait for @bilimusic/plugin-runtime/globals instead of importing DOM or Node types.
 
-Run tests with ${pm} test. Do not run bilimusic-plugin test here: it hands tests/ to node --test
+Run tests with ${pm} run test. Do not run bilimusic-plugin test here: it hands tests/ to node --test
 and cannot run Vitest files.
 ${
   template === 'svelte' && context.svelteAi
@@ -665,7 +679,7 @@ function monorepoPackageNames(context: TemplateContext): {example: string; share
 function monorepoRootPackageJson(context: TemplateContext): string {
   return jsonFile({
     name: context.name,
-    version: '0.1.0',
+    version: INITIAL_VERSION,
     private: true,
     type: 'module',
     packageManager: context.packageManagerField,
@@ -906,6 +920,12 @@ under packages/shared/.
 - pnpm test - run every plugin's Vitest suite
 - pnpm --filter ${names.example} run plugin:publish - publish one plugin
 
+## Preview the demo
+
+pnpm run dev starts every plugin's Vite dev server. Open the URL Vite prints for
+packages/example, then /src/views/home/ (for example
+http://localhost:5173/src/views/home/). Edits hot-reload in the browser.
+
 ## Type checking
 
 Every plugin package has a solution tsconfig plus backend, views and node projects, the same
@@ -932,7 +952,7 @@ pnpm install to create pnpm-lock.yaml before building.
 function monorepoExamplePackageJson(name: string): string {
   return jsonFile({
     name,
-    version: '0.1.0',
+    version: INITIAL_VERSION,
     private: true,
     type: 'module',
     scripts: {
@@ -1032,7 +1052,7 @@ export default defineWebView({
     'packages/shared/utils/package.json',
     jsonFile({
       name: names.shared,
-      version: '0.1.0',
+      version: INITIAL_VERSION,
       private: true,
       type: 'module',
       exports: {'.': './src/index.ts'}

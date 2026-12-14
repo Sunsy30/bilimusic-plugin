@@ -3,6 +3,7 @@ import {mkdir, readdir, writeFile} from 'node:fs/promises'
 import {dirname, join} from 'node:path'
 import {validateManifestObject} from '@bilimusic/plugin-tools/core'
 import {fail} from './errors.js'
+import {INITIAL_VERSION} from './pins.js'
 import type {ResolvedOptions} from './options.js'
 import type {ScaffoldPrompt} from './prompts.js'
 import {standardManifest} from './standard.js'
@@ -10,7 +11,7 @@ import {hasExamples, projectFiles} from './templates.js'
 
 /** Defaults mirror @bilimusic/vite-bmplugin's conservative manifest defaults. */
 const DEFAULT_MIN_APP_VERSION = '0.5.2'
-const INITIAL_VERSION = '0.1.0'
+export {INITIAL_VERSION}
 const ENTRY_FILE = 'code/main.js'
 const STANDARD_PREVIEW_VIEW = {
   id: 'home',

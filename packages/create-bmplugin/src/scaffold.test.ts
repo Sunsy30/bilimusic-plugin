@@ -226,15 +226,22 @@ describe('scaffold generation', () => {
     expect(readme).toContain('src/views/<id>/ui.tsx')
     expect(readme).toContain('How discovery works')
     expect(readme).toContain('Merge priority')
+    expect(readme).toContain('## Preview the demo')
+    expect(readme).toContain('Standard pages are rendered by BiliMusic')
+    const pkg = await readJson(standard.directory, 'package.json')
+    expect(readme).toContain(`dist/plugin/production/${standard.options.id}-${String(pkg.version)}.bmplugin`)
+    expect(config).toContain(`id: "${standard.options.id}"`)
   })
 
   it('writes the README commands with the selected package manager', async () => {
     const {directory} = await scaffold('vanilla-ts', {packageManager: 'npm'})
     const readme = await readFile(join(directory, 'README.md'), 'utf8')
     expect(readme).toContain('npm run dev')
-    expect(readme).toContain('npm test')
+    expect(readme).toContain('npm run test')
     expect(readme).toContain('plugin:publish')
     expect(readme).toContain('repository')
+    expect(readme).toContain('## Preview the demo')
+    expect(readme).toContain('/src/views/home/')
     expect(readme).not.toContain('pnpm')
   })
 
@@ -249,8 +256,15 @@ describe('scaffold generation', () => {
     expect(await readFile(join(vue.directory, 'package.json'), 'utf8')).toContain('vue-tsc')
 
     const svelte = await scaffold('svelte')
+    expect(svelte.files).toContain('src/views/home/main.ts')
     expect(svelte.files).toContain('src/views/home/main.svelte')
     expect(svelte.files).toContain('svelte.config.js')
+    const svelteEntry = await readFile(join(svelte.directory, 'src/views/home/main.ts'), 'utf8')
+    expect(svelteEntry).toContain("import {mount} from 'svelte'")
+    expect(svelteEntry).toContain("import Main from './main.svelte'")
+    expect(svelteEntry).toContain('mount(Main, {target: container})')
+    const svelteHtml = await readFile(join(svelte.directory, 'src/views/home/index.html'), 'utf8')
+    expect(svelteHtml).toContain('src="./main.ts"')
     expect(svelte.files).toEqual(
       expect.arrayContaining([
         '.mcp.json',

@@ -5,6 +5,22 @@ All notable changes to `create-bmplugin` are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The CLI ends with a template-aware guide: the next commands, how to open the
+  demo (browser preview for custom pages, build-and-install for standard pages),
+  useful commands and short editing tips. Generated READMEs gain a matching
+  "Preview the demo" section.
+
+### Fixed
+
+- The Svelte view entry now mounts `main.svelte` into `#app` through `main.ts`,
+  so opening `/src/views/home/` in a browser shows the example page instead of
+  a blank page. The monorepo example uses the same wrapper.
+- Generated READMEs and the completion guide run the test script as
+  `<package manager> run test`, so Bun does not invoke its built-in runner
+  against Vitest files.
+
 ### Changed
 
 - Generated projects pin `@bilimusic/plugin-sdk` 1.7.0 and
