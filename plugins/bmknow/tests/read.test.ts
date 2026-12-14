@@ -68,13 +68,17 @@ describe('readDocument', () => {
   it('reads a line range across chunk boundaries', async () => {
     const {blob, storage} = setup()
     await importDoc(blob, storage, TEXT, {chunk: {maxChars: 7, overlap: 0}})
-    expect(await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 2, lineEnd: 4})).toMatchObject({
+    expect(
+      await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 2, lineEnd: 4, before: 0, after: 0})
+    ).toMatchObject({
       lineStart: 2,
       lineEnd: 4,
       text: 'two\nthree\nfour',
       truncated: false
     })
-    expect(await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 5, lineEnd: 5})).toMatchObject({
+    expect(
+      await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 5, lineEnd: 5, before: 0, after: 0})
+    ).toMatchObject({
       lineStart: 5,
       lineEnd: 5,
       text: 'five',
@@ -82,11 +86,27 @@ describe('readDocument', () => {
     })
   })
 
+  it('expands an explicit range by before and after lines and clamps to the document', async () => {
+    const {blob, storage} = setup()
+    await importDoc(blob, storage, TEXT)
+    expect(await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 3, lineEnd: 3})).toMatchObject({
+      lineStart: 1,
+      lineEnd: 5,
+      text: 'one\ntwo\nthree\nfour\nfive',
+      truncated: false
+    })
+    expect(
+      await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 3, lineEnd: 4, before: 1, after: 0})
+    ).toMatchObject({lineStart: 2, lineEnd: 4, text: 'two\nthree\nfour'})
+  })
+
   it('preserves CRLF line endings', async () => {
     const {blob, storage} = setup()
     const text = 'alpha\r\nbeta\r\ngamma\r\n'
     await importDoc(blob, storage, text, {chunk: {maxChars: 8, overlap: 0}})
-    expect(await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 2, lineEnd: 2})).toMatchObject({
+    expect(
+      await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 2, lineEnd: 2, before: 0, after: 0})
+    ).toMatchObject({
       text: 'beta\r',
       truncated: false
     })
@@ -103,7 +123,9 @@ describe('readDocument', () => {
     const {blob, storage} = setup()
     const text = '汉'.repeat(2799) + '\n' + '字'.repeat(4000) + '\n'
     await importDoc(blob, storage, text, {chunk: {maxChars: 5600, overlap: 0}})
-    expect(await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 2, lineEnd: 2})).toMatchObject({
+    expect(
+      await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 2, lineEnd: 2, before: 0, after: 0})
+    ).toMatchObject({
       lineStart: 2,
       lineEnd: 2,
       text: '字'.repeat(4000),

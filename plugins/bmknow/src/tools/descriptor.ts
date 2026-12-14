@@ -56,6 +56,16 @@ export function expectString(record: Record<string, unknown>, field: string): st
   return value
 }
 
+/** Reads an optional non-empty string field. */
+export function optionalString(record: Record<string, unknown>, field: string): string | undefined {
+  const value = record[field]
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new ToolInputError(field, 'must be a non-empty string')
+  }
+  return value
+}
+
 /** Reads an optional integer field without applying a range. */
 export function optionalInteger(record: Record<string, unknown>, field: string): number | undefined {
   const value = record[field]

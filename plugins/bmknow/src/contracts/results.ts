@@ -53,6 +53,8 @@ export type ReadResult = {
   generation: string
   /** Requested document id. */
   docId: string
+  /** Anchor chunk id when the read was anchored to a chunk. */
+  chunkId?: string
   /** Source that owns the document. */
   sourceId: string
   /** Document title. */
