@@ -107,16 +107,15 @@ describe('KNOWLEDGE_TOOLS', () => {
     expect(() => assertToolCatalog([{...SEARCH_TOOL, name: 'other.search'}])).toThrow(/must start with/u)
   })
 
-  it('leaves permissions empty until the blob runtime is declared', () => {
-    // The manifest does not request storage.blob yet; registration must revisit this.
-    expect(SEARCH_TOOL.requiredPermissions).toEqual([])
-    expect(READ_TOOL.requiredPermissions).toEqual([])
+  it('requires the blob permission used by both handlers', () => {
+    expect(SEARCH_TOOL.requiredPermissions).toEqual(['storage.blob'])
+    expect(READ_TOOL.requiredPermissions).toEqual(['storage.blob'])
   })
 })
 
 describe('tool registration shape', () => {
   it('registers and dispatches through the mock MCP registry', async () => {
-    const mcp = createMockMcp({pluginId: PLUGIN_ID, granted: () => new Set()})
+    const mcp = createMockMcp({pluginId: PLUGIN_ID, granted: () => new Set(['storage.blob'])})
     const {blob, storage} = setup()
     await mcp.registerTool(SEARCH_TOOL, args => searchTool({blob, storage}, args))
     await mcp.registerTool(READ_TOOL, args => readTool({blob, storage}, args))

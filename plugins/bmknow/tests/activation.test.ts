@@ -32,6 +32,19 @@ describe('bmknow activation', () => {
     expect(kit.toolNames).toEqual([])
   })
 
+  it('hides and rejects the tools when storage.blob is revoked', async () => {
+    const kit = await activated()
+    expect(kit.toolNames).toEqual(['sunsy30.bmknow.read', 'sunsy30.bmknow.search'])
+    kit.revoke('storage.blob')
+    expect(kit.toolNames).toEqual([])
+    await expect(
+      Promise.resolve().then(() => kit.callTool('sunsy30.bmknow.search', {query: 'alpha'}))
+    ).rejects.toMatchObject({
+      code: 'permission_denied'
+    })
+    await kit.close()
+  })
+
   it('serves search and read from the committed generation', async () => {
     const kit = await activated()
     await importSources({

@@ -43,7 +43,7 @@ export const READ_TOOL: ToolDescriptor = {
   },
   risk: 'read',
   confirm: 'never',
-  requiredPermissions: []
+  requiredPermissions: ['storage.blob']
 }
 
 /**
