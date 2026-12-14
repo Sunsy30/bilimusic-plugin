@@ -1,7 +1,9 @@
+import {createMockStorage} from '@bilimusic/plugin-testkit'
 import {describe, expect, it} from 'vitest'
 import type {SourceConfig} from '../src/sources/model.ts'
+import {SOURCES_KEY} from '../src/sources/store.ts'
 import {ToolInputError} from '../src/tools/descriptor.ts'
-import {describeSource, listSources, SOURCE_TOOLS} from '../src/tools/sources.ts'
+import {describeSource, describeSourceTool, listSources, listSourcesTool, SOURCE_TOOLS} from '../src/tools/sources.ts'
 
 const SOURCES: SourceConfig[] = [
   {id: 'zeta', title: 'Zeta', kind: 'manual', location: 'z.md', chunk: {maxChars: 800, overlap: 80}, enabled: false},
@@ -68,5 +70,42 @@ describe('describeSource', () => {
     expect(fieldOf(() => describeSource(SOURCES, {id: 42}))).toBe('id')
     expect(fieldOf(() => describeSource(SOURCES, {id: 'missing'}))).toBe('id')
     expect(fieldOf(() => describeSource(SOURCES, {id: 'alpha', extra: true}))).toBe('extra')
+  })
+})
+
+describe('persisted source handlers', () => {
+  it('lists and describes sources from KV storage', async () => {
+    const storage = createMockStorage()
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: SOURCES} as never}})
+    await expect(listSourcesTool(storage)).resolves.toEqual({
+      sources: [
+        {
+          id: 'alpha',
+          title: 'Alpha',
+          kind: 'http',
+          enabled: true,
+          chunk: {maxChars: 400, overlap: 40}
+        },
+        {
+          id: 'zeta',
+          title: 'Zeta',
+          kind: 'manual',
+          enabled: false,
+          chunk: {maxChars: 800, overlap: 80}
+        }
+      ]
+    })
+    await expect(describeSourceTool(storage, {id: 'zeta'})).resolves.toMatchObject({title: 'Zeta', enabled: false})
+  })
+
+  it('rejects unknown ids and damaged configurations', async () => {
+    const storage = createMockStorage()
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: SOURCES} as never}})
+    await expect(describeSourceTool(storage, {id: 'missing'})).rejects.toBeInstanceOf(ToolInputError)
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [{id: 'broken'}]} as never}})
+    await expect(listSourcesTool(storage)).rejects.toMatchObject({
+      code: 'invalid_config',
+      details: {reason: 'unreadable_config'}
+    })
   })
 })

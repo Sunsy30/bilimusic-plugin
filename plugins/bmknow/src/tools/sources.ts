@@ -1,14 +1,17 @@
+import {bmknowError} from '../contracts/errors.ts'
 import {PLUGIN_ID} from '../plugin.ts'
 import type {SourceConfig} from '../sources/model.ts'
+import {loadSources, type SourceStorage} from '../sources/store.ts'
 import {expectArgs, expectOnly, ToolInputError, type ToolDescriptor} from './descriptor.ts'
 
-/** Summary returned by the read-only source tools. */
-export interface SourceSummary {
+/** Summary returned by the read-only source tools. A type alias keeps it
+ * assignable to the SDK's `Json` result type. */
+export type SourceSummary = {
   id: string
   title: string
   kind: SourceConfig['kind']
   enabled: boolean
-  chunk: SourceConfig['chunk']
+  chunk: {maxChars: number; overlap: number}
 }
 
 const SOURCE_SUMMARY_SCHEMA = {
@@ -27,39 +30,41 @@ const SOURCE_SUMMARY_SCHEMA = {
   }
 }
 
-/** Descriptors for tools implemented as pure functions below. Source reads
- * need `knowledge.read` once the host exposes it and the manifest declares it. */
-export const SOURCE_TOOLS: readonly ToolDescriptor[] = [
-  {
-    name: `${PLUGIN_ID}.list-sources`,
-    title: '列出知识来源',
-    description: 'Return the configured knowledge sources sorted by id.',
-    inputSchema: {type: 'object', additionalProperties: false, properties: {}},
-    outputSchema: {
-      type: 'object',
-      required: ['sources'],
-      properties: {sources: {type: 'array', items: SOURCE_SUMMARY_SCHEMA}}
-    },
-    risk: 'read',
-    confirm: 'never',
-    requiredPermissions: []
+/** `list-sources` descriptor. Source reads need only KV storage. */
+export const LIST_SOURCES_TOOL: ToolDescriptor = {
+  name: `${PLUGIN_ID}.list-sources`,
+  title: '列出知识来源',
+  description: 'Return the configured knowledge sources sorted by id.',
+  inputSchema: {type: 'object', additionalProperties: false, properties: {}},
+  outputSchema: {
+    type: 'object',
+    required: ['sources'],
+    properties: {sources: {type: 'array', items: SOURCE_SUMMARY_SCHEMA}}
   },
-  {
-    name: `${PLUGIN_ID}.describe-source`,
-    title: '查看知识来源',
-    description: 'Return one configured knowledge source by id.',
-    inputSchema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['id'],
-      properties: {id: {type: 'string'}}
-    },
-    outputSchema: SOURCE_SUMMARY_SCHEMA,
-    risk: 'read',
-    confirm: 'never',
-    requiredPermissions: []
-  }
-]
+  risk: 'read',
+  confirm: 'never',
+  requiredPermissions: []
+}
+
+/** `describe-source` descriptor. */
+export const DESCRIBE_SOURCE_TOOL: ToolDescriptor = {
+  name: `${PLUGIN_ID}.describe-source`,
+  title: '查看知识来源',
+  description: 'Return one configured knowledge source by id.',
+  inputSchema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['id'],
+    properties: {id: {type: 'string'}}
+  },
+  outputSchema: SOURCE_SUMMARY_SCHEMA,
+  risk: 'read',
+  confirm: 'never',
+  requiredPermissions: []
+}
+
+/** Descriptors for tools implemented as pure functions below. */
+export const SOURCE_TOOLS: readonly ToolDescriptor[] = [LIST_SOURCES_TOOL, DESCRIBE_SOURCE_TOOL]
 
 function compareSources(left: SourceSummary, right: SourceSummary): number {
   if (left.id < right.id) return -1
@@ -97,4 +102,35 @@ export function describeSource(sources: readonly SourceConfig[], args: unknown):
   const source = sources.find(candidate => candidate.id === record.id)
   if (source === undefined) throw new ToolInputError('id', `unknown source: ${record.id}`)
   return summarize(source)
+}
+
+async function loadIntact(storage: SourceStorage): Promise<SourceConfig[]> {
+  const loaded = await loadSources(storage)
+  if (loaded.problems.length > 0) {
+    throw bmknowError('invalid_config', 'source config: stored configuration is unreadable', {
+      reason: 'unreadable_config'
+    })
+  }
+  return loaded.sources
+}
+
+/**
+ * `list-sources` handler backed by the persisted configuration.
+ *
+ * @param storage - KV namespace holding the source list.
+ * @returns Summaries sorted by id.
+ */
+export async function listSourcesTool(storage: SourceStorage): Promise<{sources: SourceSummary[]}> {
+  return listSources(await loadIntact(storage))
+}
+
+/**
+ * `describe-source` handler backed by the persisted configuration.
+ *
+ * @param storage - KV namespace holding the source list.
+ * @param args - Tool arguments; `{id}` is required.
+ * @returns The matching source summary.
+ */
+export async function describeSourceTool(storage: SourceStorage, args: unknown): Promise<SourceSummary> {
+  return describeSource(await loadIntact(storage), args)
 }

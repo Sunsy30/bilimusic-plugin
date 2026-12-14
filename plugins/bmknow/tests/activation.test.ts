@@ -5,6 +5,7 @@ import {utf8Encode} from '../src/index/utf8.ts'
 import {activate} from '../src/main.ts'
 import {PLUGIN_ID} from '../src/plugin.ts'
 import type {SourceConfig} from '../src/sources/model.ts'
+import {SOURCES_KEY} from '../src/sources/store.ts'
 
 const SOURCE: SourceConfig = {
   id: 'notes',
@@ -15,11 +16,12 @@ const SOURCE: SourceConfig = {
   enabled: true
 }
 
-async function activated() {
+async function activated(seed?: Record<string, unknown>) {
   const kit = createTestkit({
     pluginId: PLUGIN_ID,
     permissions: [{name: 'views.open', scope: {renderers: ['standard']}}, {name: 'storage.blob'}, {name: 'mcp.serve'}]
   })
+  if (seed !== undefined) await kit.storage.commit({set: seed as never})
   await kit.activate(activate)
   return kit
 }
@@ -123,6 +125,53 @@ describe('bmknow activation', () => {
     expect(await kit.callTool('sunsy30.bmknow.read', {docId: 'notes/notes.md', lineEnd: 1})).toMatchObject({
       text: '# Alpha'
     })
+    await kit.close()
+  })
+
+  it('registers and serves the source tools when a configuration is persisted', async () => {
+    const kit = await activated({[SOURCES_KEY]: {schema: 1, sources: [SOURCE]}})
+    expect(kit.toolNames).toEqual([
+      'sunsy30.bmknow.describe-source',
+      'sunsy30.bmknow.list-sources',
+      'sunsy30.bmknow.read',
+      'sunsy30.bmknow.search'
+    ])
+    await expect(kit.callTool('sunsy30.bmknow.list-sources')).resolves.toEqual({
+      sources: [
+        {
+          id: 'notes',
+          title: 'Notes',
+          kind: 'manual',
+          enabled: true,
+          chunk: {maxChars: 800, overlap: 0}
+        }
+      ]
+    })
+    await expect(kit.callTool('sunsy30.bmknow.describe-source', {id: 'notes'})).resolves.toMatchObject({
+      id: 'notes',
+      title: 'Notes'
+    })
+    await kit.close()
+  })
+
+  it('skips the source tools when the stored configuration is damaged', async () => {
+    const kit = await activated({[SOURCES_KEY]: {schema: 1, sources: [{id: 'broken'}]}})
+    expect(kit.toolNames).toEqual(['sunsy30.bmknow.read', 'sunsy30.bmknow.search'])
+    expect(kit.logs).toEqual([
+      expect.objectContaining({
+        level: 'warning',
+        event: 'sources.config_invalid',
+        fields: {problemCount: 1}
+      })
+    ])
+    await kit.close()
+  })
+
+  it('keeps the KV-backed source tools when storage.blob is revoked', async () => {
+    const kit = await activated({[SOURCES_KEY]: {schema: 1, sources: [SOURCE]}})
+    expect(kit.toolNames).toHaveLength(4)
+    kit.revoke('storage.blob')
+    expect(kit.toolNames).toEqual(['sunsy30.bmknow.describe-source', 'sunsy30.bmknow.list-sources'])
     await kit.close()
   })
 })

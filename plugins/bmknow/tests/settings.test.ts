@@ -1,10 +1,17 @@
+import {createMockStorage} from '@bilimusic/plugin-testkit'
 import {describe, expect, it} from 'vitest'
 import {createSettings} from '../src/settings/editor.ts'
 import {DEFAULT_DRAFT} from '../src/settings/defaults.ts'
+import {SOURCES_KEY} from '../src/sources/store.ts'
+
+function editor() {
+  const storage = createMockStorage()
+  return {settings: createSettings({storage}), storage}
+}
 
 describe('settings editor', () => {
   it('echoes the whole draft after a field change', () => {
-    const settings = createSettings()
+    const {settings} = editor()
     const state = settings.change({field: 'id', value: 'notes-2026'})
     expect(state.draft.id).toBe('notes-2026')
     expect(state.draft.maxChars).toBe(DEFAULT_DRAFT.maxChars)
@@ -13,7 +20,7 @@ describe('settings editor', () => {
   })
 
   it('ignores unknown fields and non-string values', () => {
-    const settings = createSettings()
+    const {settings} = editor()
     const state = settings.change({field: 'bogus', value: 'x'} as never)
     expect(state.draft).toEqual(DEFAULT_DRAFT)
     const wrong = settings.change({field: 'id', value: 7} as never)
@@ -21,42 +28,70 @@ describe('settings editor', () => {
   })
 
   it('ignores kind coming through the textual field action', () => {
-    const settings = createSettings()
+    const {settings} = editor()
     const state = settings.change({field: 'kind', value: 'http'} as never)
     expect(state.draft.kind).toBe('manual')
   })
 
   it('normalizes the kind and rejects unknown kinds', () => {
-    const settings = createSettings()
+    const {settings} = editor()
     expect(settings.kind('http').draft.kind).toBe('http')
     expect(settings.kind('ftp').draft.kind).toBe('manual')
   })
 
-  it('returns the normalized config as JSON when valid', () => {
-    const settings = createSettings()
+  it('persists the normalized source on submit', async () => {
+    const {settings, storage} = editor()
     settings.change({field: 'id', value: 'notes-2026'})
-    const state = settings.submit()
+    const state = await settings.submit()
     expect(state.error).toBe('')
-    expect(JSON.parse(state.output)).toMatchObject({
-      id: 'notes-2026',
-      kind: 'manual',
-      chunk: {maxChars: 1200, overlap: 120},
-      enabled: true
+    expect(state.output).toBe('已保存 notes-2026，共 1 个来源；重新激活插件后来源工具生效。')
+    const entry = storage.snapshot().get(SOURCES_KEY)
+    expect(entry?.value).toEqual({
+      schema: 1,
+      sources: [
+        {
+          id: 'notes-2026',
+          title: DEFAULT_DRAFT.title,
+          kind: 'manual',
+          location: DEFAULT_DRAFT.location,
+          chunk: {maxChars: 1200, overlap: 120},
+          enabled: true
+        }
+      ]
     })
   })
 
-  it('reports validation errors and clears stale output', () => {
-    const settings = createSettings()
-    settings.change({field: 'maxChars', value: '100'})
-    const state = settings.submit()
-    expect(state.error).toContain('source.chunk.maxChars')
-    expect(state.output).toBe('')
+  it('replaces the entry with the same id instead of appending', async () => {
+    const {settings, storage} = editor()
+    await settings.submit()
+    settings.change({field: 'title', value: 'Renamed'})
+    const state = await settings.submit()
+    expect(state.output).toBe('已保存 manual-notes，共 1 个来源；重新激活插件后来源工具生效。')
+    const entry = storage.snapshot().get(SOURCES_KEY)
+    expect(entry?.value).toMatchObject({sources: [{id: 'manual-notes', title: 'Renamed'}]})
   })
 
-  it('resets the draft and bumps the revision so cached inputs are rebuilt', () => {
-    const settings = createSettings()
+  it('reports validation errors and clears stale output', async () => {
+    const {settings, storage} = editor()
+    settings.change({field: 'maxChars', value: '100'})
+    const state = await settings.submit()
+    expect(state.error).toContain('source.chunk.maxChars')
+    expect(state.output).toBe('')
+    expect(storage.size).toBe(0)
+  })
+
+  it('refuses to overwrite a damaged stored configuration', async () => {
+    const {settings, storage} = editor()
+    await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: 'damaged'}}})
+    const state = await settings.submit()
+    expect(state.error).toBe('已存储的配置无法读取，未覆盖保存。')
+    expect(storage.snapshot().get(SOURCES_KEY)?.value).toEqual({schema: 1, sources: 'damaged'})
+  })
+
+  it('resets the draft and bumps the revision so cached inputs are rebuilt', async () => {
+    const {settings} = editor()
     settings.change({field: 'title', value: 'changed'})
-    const before = settings.submit().revision
+    const before = (await settings.submit()).revision
     const state = settings.reset()
     expect(state.draft).toEqual(DEFAULT_DRAFT)
     expect(state.revision).toBe(before + 1)
