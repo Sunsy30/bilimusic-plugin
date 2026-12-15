@@ -25,6 +25,12 @@ export interface LocalMarkdownOptions {
   chunkBytes?: number
 }
 
+type Selection = Awaited<ReturnType<LocalFileApi['pick']>>[number]
+
+interface ReadBudget {
+  used: number
+}
+
 function expectChunkBytes(value: number): number {
   if (!Number.isSafeInteger(value) || value <= 0) {
     throw bmknowError('invalid_config', 'files.chunkBytes: must be a positive integer')
@@ -46,6 +52,59 @@ function joinParts(parts: readonly Uint8Array[], total: number): Uint8Array {
     offset += part.byteLength
   }
   return result
+}
+
+function validateNames(selections: readonly Selection[]): string[] {
+  const names = new Set<string>()
+  const trimmed: string[] = []
+  for (const selection of selections) {
+    const name = selection.name.trim()
+    if (name.length === 0) throw bmknowError('invalid_document', 'file.name: must not be empty')
+    if (names.has(name)) throw bmknowError('duplicate_id', 'local files: duplicate document name')
+    names.add(name)
+    trimmed.push(name)
+  }
+  return trimmed
+}
+
+function checkDeclaredTotal(selections: readonly Selection[]): void {
+  let declaredBytes = 0
+  for (const selection of selections) {
+    if (selection.size === undefined) continue
+    declaredBytes += selection.size
+    if (declaredBytes > MAX_LOCAL_SOURCE_BYTES) sourceTooLarge()
+  }
+}
+
+async function releaseAll(files: LocalFileApi, selections: readonly Selection[]): Promise<void> {
+  for (const selection of selections) {
+    await files.release(selection.file).catch(() => undefined)
+  }
+}
+
+async function readSelection(
+  files: LocalFileApi,
+  selection: Selection,
+  chunkBytes: number,
+  budget: ReadBudget
+): Promise<Uint8Array> {
+  if (selection.size !== undefined && selection.size > MAX_LOCAL_SOURCE_BYTES - budget.used) sourceTooLarge()
+  const parts: Uint8Array[] = []
+  let offset = 0
+  while (selection.size === undefined || offset < selection.size) {
+    const remaining = selection.size === undefined ? chunkBytes : Math.min(chunkBytes, selection.size - offset)
+    const data = await files.read(selection.file, {offset, length: remaining})
+    if (data.byteLength === 0) break
+    if (data.byteLength > remaining) {
+      throw bmknowError('parse_error', 'file: read returned more bytes than requested')
+    }
+    budget.used += data.byteLength
+    if (budget.used > MAX_LOCAL_SOURCE_BYTES) sourceTooLarge()
+    parts.push(data)
+    offset += data.byteLength
+  }
+  if (offset === 0) throw bmknowError('invalid_document', 'file: is empty')
+  return joinParts(parts, offset)
 }
 
 /**
@@ -72,50 +131,18 @@ export async function pickLocalMarkdown(
   if (selections.length === 0) return []
 
   try {
-    const names = new Set<string>()
-    const trimmed: string[] = []
-    for (const selection of selections) {
-      const name = selection.name.trim()
-      if (name.length === 0) throw bmknowError('invalid_document', 'file.name: must not be empty')
-      if (names.has(name)) throw bmknowError('duplicate_id', 'local files: duplicate document name')
-      names.add(name)
-      trimmed.push(name)
-    }
-    let declaredBytes = 0
-    for (const selection of selections) {
-      if (selection.size === undefined) continue
-      declaredBytes += selection.size
-      if (declaredBytes > MAX_LOCAL_SOURCE_BYTES) sourceTooLarge()
-    }
-
+    const names = validateNames(selections)
+    checkDeclaredTotal(selections)
+    const budget: ReadBudget = {used: 0}
     const documents: DocumentInput[] = []
-    let totalBytes = 0
     for (const [index, selection] of selections.entries()) {
-      if (selection.size !== undefined && selection.size > MAX_LOCAL_SOURCE_BYTES - totalBytes) sourceTooLarge()
-      const parts: Uint8Array[] = []
-      let offset = 0
-      while (selection.size === undefined || offset < selection.size) {
-        const remaining = selection.size === undefined ? chunkBytes : Math.min(chunkBytes, selection.size - offset)
-        const data = await files.read(selection.file, {offset, length: remaining})
-        if (data.byteLength === 0) break
-        if (data.byteLength > remaining) {
-          throw bmknowError('parse_error', 'file: read returned more bytes than requested')
-        }
-        totalBytes += data.byteLength
-        if (totalBytes > MAX_LOCAL_SOURCE_BYTES) sourceTooLarge()
-        parts.push(data)
-        offset += data.byteLength
-      }
-      const bytes = joinParts(parts, offset)
-      if (bytes.byteLength === 0) throw bmknowError('invalid_document', 'file: is empty')
-      const name = trimmed[index]
+      const bytes = await readSelection(files, selection, chunkBytes, budget)
+      const name = names[index]
       if (name === undefined) throw bmknowError('invalid_document', 'file.name: must not be empty')
       documents.push({path: name, bytes})
     }
     return documents
   } finally {
-    for (const selection of selections) {
-      await files.release(selection.file).catch(() => undefined)
-    }
+    await releaseAll(files, selections)
   }
 }
