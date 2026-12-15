@@ -19,6 +19,12 @@ export const MAX_INDEX_BYTES = 1_000_000
 /** Maximum number of sources one manifest may describe (Tier 0 plan). */
 export const MAX_ENABLED_SOURCES = 20
 
+/** Maximum original text size for one source, in Unicode code points (Tier 0 plan). */
+export const MAX_SOURCE_TEXT_CHARS = 100_000
+
+/** Maximum original text size across every source in one generation, in Unicode code points. */
+export const MAX_TOTAL_TEXT_CHARS = 300_000
+
 /** One imported knowledge source. */
 export interface SourceMeta {
   /** Stable source id, unique within the manifest. */

@@ -7,6 +7,8 @@ import {bmknowError} from '../contracts/errors.ts'
 import {
   MAX_ENABLED_SOURCES,
   MAX_INDEX_BYTES,
+  MAX_SOURCE_TEXT_CHARS,
+  MAX_TOTAL_TEXT_CHARS,
   type BmknowPayload,
   type ChunkRef,
   type DocumentMeta,
@@ -131,15 +133,41 @@ function prepareSource(input: ImportSourceInput): PreparedDocument[] {
   return prepared
 }
 
+function textCharsOf(prepared: readonly PreparedDocument[]): number {
+  let total = 0
+  for (const document of prepared) {
+    for (const chunk of document.chunks) total += [...chunk.text].length
+  }
+  return total
+}
+
 function prepareSources(inputs: readonly ImportSourceInput[]): PreparedSource[] {
   const preparedSources: PreparedSource[] = []
   const sourceIds = new Set<string>()
+  let totalChars = 0
   for (const input of inputs) {
     if (sourceIds.has(input.source.id)) {
       throw bmknowError('duplicate_id', `sources: duplicate id ${input.source.id}`)
     }
     sourceIds.add(input.source.id)
-    preparedSources.push({input, prepared: prepareSource(input)})
+    const prepared = prepareSource(input)
+    const sourceChars = textCharsOf(prepared)
+    if (sourceChars > MAX_SOURCE_TEXT_CHARS) {
+      throw bmknowError(
+        'source_too_large',
+        `source ${input.source.id}: exceeds ${String(MAX_SOURCE_TEXT_CHARS)} characters`,
+        {
+          limit: MAX_SOURCE_TEXT_CHARS
+        }
+      )
+    }
+    totalChars += sourceChars
+    if (totalChars > MAX_TOTAL_TEXT_CHARS) {
+      throw bmknowError('source_too_large', `sources: total text exceeds ${String(MAX_TOTAL_TEXT_CHARS)} characters`, {
+        limit: MAX_TOTAL_TEXT_CHARS
+      })
+    }
+    preparedSources.push({input, prepared})
   }
   return preparedSources
 }

@@ -30,6 +30,7 @@ describe('plugin package', () => {
     expect(archive.manifest.permissions).toEqual([
       {name: 'views.open', scope: {renderers: ['standard']}},
       {name: 'storage.blob'},
+      {name: 'files.read'},
       {name: 'mcp.serve', required: false}
     ])
     expect(archive.manifest.contributes?.views).toMatchObject([
