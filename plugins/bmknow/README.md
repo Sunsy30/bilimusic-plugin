@@ -4,11 +4,11 @@ BiliMusic 知识库插件。当前已实现清单、标准页设置界面、来�
 
 ## 范围
 
-- `bmplugin.config.ts`：插件身份 `sunsy30.bmknow`、平台、`views.open`、`storage.blob` 与可选的 `mcp.serve` 权限；`minAppVersion` 为 `0.6.2`。`mcp.serve` 声明为 `required: false`：当前宿主仍把 MCP 服务 gate 掉，必需权限会导致清单不可安装；设置页与索引不依赖 MCP，应继续可用。标准页不再手写清单条目，由 `src/views` 自动发现。
+- `bmplugin.config.ts`：插件身份 `sunsy30.bmknow`、平台、`views.open`、`storage.blob`、`files.read` 与可选的 `mcp.serve` 权限；`minAppVersion` 为 `0.6.2`。`mcp.serve` 声明为 `required: false`：当前宿主仍把 MCP 服务 gate 掉，必需权限会导致清单不可安装；设置页与索引不依赖 MCP，应继续可用。标准页不再手写清单条目，由 `src/views` 自动发现。
 - `src/views/settings/ui.tsx`：Standard UI 设置页，用 `defineStandardView` 声明标题与组件白名单，再用 `@bilimusic/plugin-ui` 的宿主组件拼装，不接触 DOM。
 - `src/settings/`：设置页的状态与校验；`editor.ts` 生成 `views.handle` 的 handlers，在插件后端运行。提交时按 id upsert 到 `sources/config`，覆盖已有来源时保留其 `enabled` 标志；并发保存或已有配置损坏时给出可读错误且不覆盖原数据，损坏时页面提供“覆盖损坏配置”按钮，显式丢弃不可读条目后保存可读取的来源与当前表单（同样使用单次读取的 revision 做 CAS）。覆盖只在存储 envelope 可恢复时由服务端放行：完好配置返回无需恢复，未来 schema 拒绝覆盖并保留原数据；恢复入口在编辑/重置草稿及保存冲突后保持，直到保存或覆盖成功。
 - `src/sources/model.ts`：来源（manual / https）与分块参数的校验，重复 id、明文 HTTP、内嵌凭据都会拒绝；不依赖 `URL`，可在 QuickJS 与浏览器两种环境运行。
-- `src/sources/local.ts`：本地 Markdown 导入适配器 `pickLocalMarkdown(files, {chunkBytes?})`。调用宿主 `files.pick` 选择 `md`/`markdown`/`txt`（可多选），按 `files.read` 分段读取（默认 512 KiB，宿主上限），累计原始字节不超过 `MAX_LOCAL_SOURCE_BYTES`（100,000 码点 × 4 字节）；拒绝空文件名、重复名称、空文件和超长读取，读前按已声明大小预检，读后无论成功失败都 `files.release` 所有句柄。返回 `DocumentInput[]` 交给导入流程；UI 触发与多来源编排在后续 BK-12 接线。
+- `src/sources/local.ts`：本地 Markdown 导入适配器 `pickLocalMarkdown(files, {chunkBytes?})`。调用宿主 `files.pick` 选择 `md`/`markdown`/`txt`（可多选；需要 `files.read` 权限），按 `files.read` 分段读取（`chunkBytes` 1–512 KiB，默认 512 KiB），一直读到 EOF（声明大小过期或偏小不会截断文档），累计原始字节不超过 `MAX_LOCAL_SOURCE_BYTES`（100,000 码点 × 4 字节）；拒绝空文件名、重复名称、空文件和超长读取，读前按已声明大小预检，读后无论成功失败都 `files.release` 所有句柄。返回 `DocumentInput[]` 交给导入流程；UI 触发与多来源编排在后续 BK-12 接线。
 - `src/tools/descriptor.ts`：D-31 形状的 `ToolDescriptor`（名称、标题、描述、JSON Schema、`risk`、`confirm`、`requiredPermissions`）与参数校验辅助函数；不依赖 SDK 运行时。
 - `src/tools/sources.ts`：`list-sources` / `describe-source` 的工具描述符与纯函数 handler，每次调用从 `sources/config` 读取；配置存在且完好时在激活阶段随其余工具一并注册。
 - `src/tools/search.ts` / `read.ts` / `context.ts` / `status.ts`：`search`、`read`、`context` 与 `status` 的工具描述符及 handler。参数先按字段校验（未知字段、空查询、`query` 的 1024 单元上限、`limit`/`offset`、行区间、`chunkId`、`before`/`after`、`maxChars`），再委托对应索引函数；`status` 接受空对象、`null` 或省略参数，返回当前代际、计数、体积、tier 与 Blob 配额。它们都需要 `storage.blob`。

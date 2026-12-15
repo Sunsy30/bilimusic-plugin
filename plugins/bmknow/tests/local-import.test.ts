@@ -63,7 +63,7 @@ describe('pickLocalMarkdown', () => {
     ])
     const documents = await pickLocalMarkdown(fake.api, {chunkBytes: 8})
     expect(fake.picks).toEqual([{mode: 'open', types: [...LOCAL_MARKDOWN_TYPES], multiple: true}])
-    expect(fake.reads.map(read => read.offset)).toEqual([0, 8, 16, 0, 8, 16])
+    expect(fake.reads.map(read => read.offset)).toEqual([0, 8, 16, 19, 0, 8, 16, 20])
     expect(documents.map(document => document.path)).toEqual(['a.md', 'b.txt'])
     expect(documents.map(document => new TextDecoder().decode(document.bytes))).toEqual([
       '# A\n\nfirst document',
@@ -132,7 +132,19 @@ describe('pickLocalMarkdown', () => {
     expect(empty.released).toEqual(['h0'])
     const invalid = fakeFiles([{name: 'a.md', size: 1, bytes: utf8Encode('a')}])
     expect(await codeOf(() => pickLocalMarkdown(invalid.api, {chunkBytes: 0}))).toBe('invalid_config')
+    expect(await codeOf(() => pickLocalMarkdown(invalid.api, {chunkBytes: DEFAULT_FILE_CHUNK_BYTES + 1}))).toBe(
+      'invalid_config'
+    )
     expect(invalid.released).toEqual([])
+  })
+
+  it('reads past a stale smaller declared size so the document is not truncated', async () => {
+    const bytes = utf8Encode('abcdef')
+    const fake = fakeFiles([{name: 'notes.md', size: 4, bytes}])
+    const documents = await pickLocalMarkdown(fake.api, {chunkBytes: 4})
+    expect(fake.reads.map(read => read.offset)).toEqual([0, 4, 6])
+    expect(new TextDecoder().decode(documents[0]?.bytes)).toBe('abcdef')
+    expect(fake.released).toEqual(['h0'])
   })
 
   it('rejects a read that returns more bytes than requested and still releases handles', async () => {
@@ -153,5 +165,19 @@ describe('pickLocalMarkdown', () => {
     }
     await expect(pickLocalMarkdown(api)).rejects.toThrow('file read failed')
     expect(fake.released).toEqual(['h0'])
+  })
+
+  it('releases every handle when a later file fails to read', async () => {
+    const fake = fakeFiles([
+      {name: 'a.md', size: 4, bytes: utf8Encode('abcd')},
+      {name: 'b.md', size: 4, bytes: utf8Encode('efgh')}
+    ])
+    const api: LocalFileApi = {
+      ...fake.api,
+      read: (file, options) =>
+        file === 'h1' ? Promise.reject(bmknowError('parse_error', 'second read failed')) : fake.api.read(file, options)
+    }
+    await expect(pickLocalMarkdown(api)).rejects.toThrow('second read failed')
+    expect(fake.released).toEqual(['h0', 'h1'])
   })
 })

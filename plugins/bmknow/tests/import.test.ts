@@ -594,6 +594,38 @@ describe('importSources', () => {
     expect(result.documents).toBe(1)
   })
 
+  it('accepts exactly the single-source and cross-source text limits', async () => {
+    const single = setup()
+    const exactlyOne = await importSources({
+      generation: 'g1',
+      sources: [
+        input([{path: 'a.md', bytes: bytes('x'.repeat(MAX_SOURCE_TEXT_CHARS))}], {
+          chunk: {maxChars: 8000, overlap: 0}
+        })
+      ],
+      blob: single.blob,
+      storage: single.storage
+    })
+    expect(exactlyOne.documents).toBe(1)
+
+    const total = setup()
+    const perSource = MAX_TOTAL_TEXT_CHARS / 3
+    const sources = Array.from({length: 3}, (_, index) =>
+      input([{path: 'a.md', bytes: bytes('y'.repeat(perSource))}], {
+        id: `s${String(index)}`,
+        chunk: {maxChars: 8000, overlap: 0}
+      })
+    )
+    expect(MAX_SOURCE_TEXT_CHARS).toBeGreaterThanOrEqual(perSource)
+    const exactlyAll = await importSources({
+      generation: 'g1',
+      sources,
+      blob: total.blob,
+      storage: total.storage
+    })
+    expect(exactlyAll.documents).toBe(3)
+  })
+
   it('rejects total text over the cross-source limit before writing anything', async () => {
     const {blob, storage} = setup()
     const big = {chunk: {maxChars: 8000, overlap: 0}}

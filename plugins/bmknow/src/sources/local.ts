@@ -21,7 +21,7 @@ export type LocalFileApi = Pick<Sdk['files'], 'pick' | 'read' | 'release'>
 
 /** Options for {@link pickLocalMarkdown}. */
 export interface LocalMarkdownOptions {
-  /** Bytes requested per `files.read` call; defaults to {@link DEFAULT_FILE_CHUNK_BYTES}. */
+  /** Bytes requested per `files.read` call (1–{@link DEFAULT_FILE_CHUNK_BYTES}); defaults to the maximum. */
   chunkBytes?: number
 }
 
@@ -32,8 +32,11 @@ interface ReadBudget {
 }
 
 function expectChunkBytes(value: number): number {
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw bmknowError('invalid_config', 'files.chunkBytes: must be a positive integer')
+  if (!Number.isSafeInteger(value) || value <= 0 || value > DEFAULT_FILE_CHUNK_BYTES) {
+    throw bmknowError(
+      'invalid_config',
+      `files.chunkBytes: must be an integer between 1 and ${String(DEFAULT_FILE_CHUNK_BYTES)}`
+    )
   }
   return value
 }
@@ -91,11 +94,12 @@ async function readSelection(
   if (selection.size !== undefined && selection.size > MAX_LOCAL_SOURCE_BYTES - budget.used) sourceTooLarge()
   const parts: Uint8Array[] = []
   let offset = 0
-  while (selection.size === undefined || offset < selection.size) {
-    const remaining = selection.size === undefined ? chunkBytes : Math.min(chunkBytes, selection.size - offset)
-    const data = await files.read(selection.file, {offset, length: remaining})
+  // Read until EOF rather than stopping at the declared size: the file may
+  // have grown after picking or the reported size may be stale.
+  for (;;) {
+    const data = await files.read(selection.file, {offset, length: chunkBytes})
     if (data.byteLength === 0) break
-    if (data.byteLength > remaining) {
+    if (data.byteLength > chunkBytes) {
       throw bmknowError('parse_error', 'file: read returned more bytes than requested')
     }
     budget.used += data.byteLength
@@ -111,8 +115,9 @@ async function readSelection(
  * Opens the host file picker for Markdown files and reads the selected files
  * into document inputs. Handles are always released, including on validation
  * or read failures. Oversized files are rejected from their declared size
- * before reading when the host provides one; cumulative bytes are capped while
- * streaming so an unreported or stale size cannot exhaust memory. Document
+ * before reading when the host provides one; files are then streamed to EOF
+ * (a stale smaller declared size cannot truncate the document) with cumulative
+ * bytes capped so an unreported or stale size cannot exhaust memory. Document
  * text limits are enforced again by the import pipeline.
  *
  * @param files - Host file namespace implementing pick/read/release.
