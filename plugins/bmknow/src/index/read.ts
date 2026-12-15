@@ -295,6 +295,8 @@ function sameHeadingPath(left: readonly string[] | undefined, right: readonly st
  * Reads the structure around one chunk: the anchor, the contiguous heading
  * section that contains it, and one neighbour on each side. Line ranges are
  * merged into one inclusive range, then truncated like {@link readDocument}.
+ * If truncating the merged range would cut off the anchor, the range restarts
+ * at the anchor's first line so the anchor remains at the front of the text.
  *
  * @param options - Document id, anchor chunk id, optional size limit, plus
  *   the Blob/KV namespaces.
@@ -343,7 +345,7 @@ export async function contextDocument(options: ContextOptions): Promise<ContextR
     throw bmknowError('parse_error', 'context: chunk lines are outside the document')
   }
 
-  const result = await readRange({
+  const readOptions = {
     blob: options.blob,
     payload,
     generation,
@@ -352,7 +354,11 @@ export async function contextDocument(options: ContextOptions): Promise<ContextR
     lineStart,
     lineEnd,
     maxChars
-  })
+  }
+  let result = await readRange(readOptions)
+  if (result.truncated && lineStart < anchor.lineStart && result.lineEnd < anchor.lineEnd) {
+    result = await readRange({...readOptions, lineStart: anchor.lineStart})
+  }
   const context: ContextResult = {...result, chunkId: anchor.id}
   if (anchor.headingPath !== undefined) context.headingPath = [...anchor.headingPath]
   else delete context.headingPath
