@@ -15,6 +15,7 @@ import {createGenerationStore, generationKeys, pointerNamesGeneration} from '../
 import {sha256Hex} from '../src/index/sha256.ts'
 import {createTextStore} from '../src/index/text-store.ts'
 import {utf8Encode} from '../src/index/utf8.ts'
+import {MAX_SOURCE_TEXT_CHARS, MAX_TOTAL_TEXT_CHARS} from '../src/contracts/types.ts'
 import type {SourceConfig} from '../src/sources/model.ts'
 
 function source(overrides: Partial<SourceConfig> = {}): SourceConfig {
@@ -562,6 +563,46 @@ describe('importSources', () => {
         })
       )
     ).toBe('invalid_document')
+    expect((await blob.list({prefix: 'bmknow/'})).items).toEqual([])
+  })
+
+  it('rejects a source over the single-source text limit before writing anything', async () => {
+    const {blob, storage} = setup()
+    const big = {chunk: {maxChars: 8000, overlap: 0}}
+    expect(
+      await codeOf(() =>
+        importSources({
+          generation: 'g1',
+          sources: [input([{path: 'a.md', bytes: bytes('x'.repeat(MAX_SOURCE_TEXT_CHARS + 1))}], big)],
+          blob,
+          storage
+        })
+      )
+    ).toBe('source_too_large')
+    expect((await blob.list({prefix: 'bmknow/'})).items).toEqual([])
+  })
+
+  it('counts Unicode code points and accepts a source whose UTF-16 length exceeds the limit', async () => {
+    const {blob, storage} = setup()
+    const text = '\u{1f600}'.repeat(50_001)
+    const result = await importSources({
+      generation: 'g1',
+      sources: [input([{path: 'a.md', bytes: bytes(text)}], {chunk: {maxChars: 8000, overlap: 0}})],
+      blob,
+      storage
+    })
+    expect(result.documents).toBe(1)
+  })
+
+  it('rejects total text over the cross-source limit before writing anything', async () => {
+    const {blob, storage} = setup()
+    const big = {chunk: {maxChars: 8000, overlap: 0}}
+    const chunk = 'x'.repeat(75_001)
+    const sources = Array.from({length: 4}, (_, index) =>
+      input([{path: 'a.md', bytes: bytes(chunk)}], {id: `s${String(index)}`, ...big})
+    )
+    expect(MAX_TOTAL_TEXT_CHARS).toBeLessThan(4 * 75_001)
+    expect(await codeOf(() => importSources({generation: 'g1', sources, blob, storage}))).toBe('source_too_large')
     expect((await blob.list({prefix: 'bmknow/'})).items).toEqual([])
   })
 })
