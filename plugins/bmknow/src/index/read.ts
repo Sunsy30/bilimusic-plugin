@@ -304,16 +304,14 @@ function sameHeadingPath(left: readonly string[] | undefined, right: readonly st
  * @throws FtsError for an unknown or disabled document, unknown chunk, or
  *   damaged generation.
  */
-export async function contextDocument(options: ContextOptions): Promise<ContextResult> {
-  const maxChars = expectMaxChars(options.maxChars)
-  const {payload, generation, document, chunks} = await loadDocument(options.blob, options.storage, options.docId)
-  if (chunks.length === 0) throw bmknowError('parse_error', 'document: has no chunks')
-  const anchorIndex = chunks.findIndex(chunk => chunk.id === options.chunkId)
+function contextSelection(
+  chunks: readonly ChunkRef[],
+  anchorIndex: number
+): {anchor: ChunkRef; firstIndex: number; lastIndex: number} {
   const anchor = chunks[anchorIndex]
-  if (anchorIndex < 0 || anchor === undefined) {
+  if (anchor === undefined || anchorIndex < 0) {
     throw bmknowError('invalid_document', 'context: chunk is not in the current generation')
   }
-
   let firstIndex = anchorIndex
   while (firstIndex > 0) {
     const previous = chunks[firstIndex - 1]
@@ -328,19 +326,37 @@ export async function contextDocument(options: ContextOptions): Promise<ContextR
   }
   if (firstIndex > 0) firstIndex -= 1
   if (lastIndex < chunks.length - 1) lastIndex += 1
+  return {anchor, firstIndex, lastIndex}
+}
 
-  const selected = chunks.slice(firstIndex, lastIndex + 1)
-  const firstSelected = selected[0]
-  const lastSelected = selected.at(-1)
-  if (firstSelected === undefined || lastSelected === undefined) {
-    throw bmknowError('parse_error', 'context: no chunks cover the anchor')
-  }
-  let lineStart = firstSelected.lineStart
-  let lineEnd = firstSelected.lineEnd
+function selectedLineRange(selected: readonly ChunkRef[]): {lineStart: number; lineEnd: number} {
+  let lineStart = Number.POSITIVE_INFINITY
+  let lineEnd = 0
   for (const chunk of selected) {
     lineStart = Math.min(lineStart, chunk.lineStart)
     lineEnd = Math.max(lineEnd, chunk.lineEnd)
   }
+  if (!Number.isFinite(lineStart) || lineEnd < lineStart) {
+    throw bmknowError('parse_error', 'context: no chunks cover the anchor')
+  }
+  return {lineStart, lineEnd}
+}
+
+function needsAnchorRefocus(firstSelected: ChunkRef, anchor: ChunkRef, result: ReadResult): boolean {
+  if (!result.truncated || firstSelected.byteStart >= anchor.byteStart) return false
+  return result.lineEnd <= anchor.lineStart || result.lineEnd < anchor.lineEnd
+}
+
+export async function contextDocument(options: ContextOptions): Promise<ContextResult> {
+  const maxChars = expectMaxChars(options.maxChars)
+  const {payload, generation, document, chunks} = await loadDocument(options.blob, options.storage, options.docId)
+  if (chunks.length === 0) throw bmknowError('parse_error', 'document: has no chunks')
+  const anchorIndex = chunks.findIndex(chunk => chunk.id === options.chunkId)
+  const {anchor, firstIndex, lastIndex} = contextSelection(chunks, anchorIndex)
+  const selected = chunks.slice(firstIndex, lastIndex + 1)
+  const firstSelected = selected[0]
+  if (firstSelected === undefined) throw bmknowError('parse_error', 'context: no chunks cover the anchor')
+  const {lineStart, lineEnd} = selectedLineRange(selected)
   if (lineStart < 1 || lineEnd > document.lineCount) {
     throw bmknowError('parse_error', 'context: chunk lines are outside the document')
   }
@@ -356,8 +372,14 @@ export async function contextDocument(options: ContextOptions): Promise<ContextR
     maxChars
   }
   let result = await readRange(readOptions)
-  if (result.truncated && lineStart < anchor.lineStart && result.lineEnd < anchor.lineEnd) {
-    result = await readRange({...readOptions, lineStart: anchor.lineStart})
+  if (needsAnchorRefocus(firstSelected, anchor, result)) {
+    // Start from the anchor chunk itself so earlier bytes on a shared line
+    // cannot consume the budget before the anchor.
+    result = await readRange({
+      ...readOptions,
+      chunks: chunks.slice(anchorIndex),
+      lineStart: anchor.lineStart
+    })
   }
   const context: ContextResult = {...result, chunkId: anchor.id}
   if (anchor.headingPath !== undefined) context.headingPath = [...anchor.headingPath]

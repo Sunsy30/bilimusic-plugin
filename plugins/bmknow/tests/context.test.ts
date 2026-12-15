@@ -148,6 +148,43 @@ describe('contextDocument', () => {
     expect(full.text.startsWith(limited.text)).toBe(true)
   })
 
+  it('truncates inside the anchor when the anchor alone exceeds maxChars', async () => {
+    const {blob, storage} = setup()
+    await importDoc(blob, storage)
+    const anchor = chunkAt(await docChunks(blob, storage), 2)
+    const limited = await contextDocument({blob, storage, docId: 'notes/a.md', chunkId: anchor.id, maxChars: 5})
+    expect(limited).toMatchObject({chunkId: anchor.id, headingPath: ['Beta'], lineStart: 6, truncated: true})
+    expect(limited.text).toBe('beta ')
+  })
+
+  it('starts from the anchor chunk when chunks share one long line', async () => {
+    const {blob, storage} = setup()
+    const longLine = 'abcdefghijklmnopqrstuvwxyz'
+    await importSources({
+      generation: 'g1',
+      sources: [
+        {
+          source: source({chunk: {maxChars: 8, overlap: 0}}),
+          documents: [{path: 'a.md', bytes: utf8Encode(longLine)}]
+        }
+      ],
+      blob,
+      storage
+    })
+    const chunks = await docChunks(blob, storage)
+    expect(chunks.every(chunk => chunk.lineStart === 1 && chunk.lineEnd === 1)).toBe(true)
+    const anchor = chunkAt(chunks, 1)
+    const limited = await contextDocument({
+      blob,
+      storage,
+      docId: 'notes/a.md',
+      chunkId: anchor.id,
+      maxChars: 12
+    })
+    expect(limited).toMatchObject({chunkId: anchor.id, lineStart: 1, truncated: true})
+    expect(limited.text).toBe('ijklmnopqrst')
+  })
+
   it('reads the heading path of a line range through readDocument', async () => {
     const {blob, storage} = setup()
     await importDoc(blob, storage)
