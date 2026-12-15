@@ -142,7 +142,7 @@ describe('bmknow activation', () => {
       generation: 'g1',
       hits: [{docId: 'notes/notes.md'}]
     })
-    expect(await kit.callTool('sunsy30.bmknow.read', {docId: 'notes/notes.md', lineEnd: 1})).toMatchObject({
+    expect(await kit.callTool('sunsy30.bmknow.read', {docId: 'notes/notes.md', lineEnd: 1, after: 0})).toMatchObject({
       text: '# Alpha'
     })
     const search = (await kit.callTool('sunsy30.bmknow.search', {query: 'alpha', limit: 1})) as {

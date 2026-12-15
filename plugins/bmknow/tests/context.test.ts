@@ -141,10 +141,95 @@ describe('contextDocument', () => {
   it('reads the heading path of a line range through readDocument', async () => {
     const {blob, storage} = setup()
     await importDoc(blob, storage)
-    expect(await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 6, lineEnd: 7})).toMatchObject({
+    expect(
+      await readDocument({blob, storage, docId: 'notes/a.md', lineStart: 6, lineEnd: 7, before: 0, after: 0})
+    ).toMatchObject({
       headingPath: ['Beta'],
       text: 'beta one\nbeta two'
     })
+  })
+
+  it('anchors read on a chunk and expands by before and after lines', async () => {
+    const {blob, storage} = setup()
+    await importDoc(blob, storage)
+    const anchor = chunkAt(await docChunks(blob, storage), 2)
+    expect(await readDocument({blob, storage, docId: 'notes/a.md', chunkId: anchor.id})).toMatchObject({
+      chunkId: anchor.id,
+      headingPath: ['Beta'],
+      lineStart: 4,
+      lineEnd: 9,
+      text: LINES.slice(3, 9).join('\n'),
+      truncated: false
+    })
+    expect(
+      await readDocument({blob, storage, docId: 'notes/a.md', chunkId: anchor.id, before: 0, after: 0})
+    ).toMatchObject({chunkId: anchor.id, lineStart: 6, lineEnd: 7, text: 'beta one\nbeta two'})
+  })
+
+  it('rejects chunk anchors combined with line bounds or from another document', async () => {
+    const {blob, storage} = setup()
+    await importSources({
+      generation: 'g1',
+      sources: [
+        {
+          source: source(),
+          documents: [
+            {path: 'a.md', bytes: utf8Encode(TEXT)},
+            {path: 'plain.md', bytes: utf8Encode('plain one\nplain two\n')}
+          ]
+        }
+      ],
+      blob,
+      storage
+    })
+    const anchor = chunkAt(await docChunks(blob, storage), 0)
+    expect(
+      await codeOf(() => readDocument({blob, storage, docId: 'notes/a.md', chunkId: anchor.id, lineStart: 1}))
+    ).toBe('invalid_config')
+    expect(await codeOf(() => readDocument({blob, storage, docId: 'notes/a.md', chunkId: anchor.id, lineEnd: 1}))).toBe(
+      'invalid_config'
+    )
+    expect(
+      await codeOf(() => readDocument({blob, storage, docId: 'notes/missing.md', chunkId: anchor.id, lineStart: 1}))
+    ).toBe('invalid_config')
+    expect(await codeOf(() => readDocument({blob, storage, docId: 'notes/a.md', chunkId: 'missing'}))).toBe(
+      'invalid_document'
+    )
+    expect(await codeOf(() => readDocument({blob, storage, docId: 'notes/plain.md', chunkId: anchor.id}))).toBe(
+      'invalid_document'
+    )
+    expect(await codeOf(() => readDocument({blob, storage, docId: 'notes/a.md', before: -1}))).toBe('invalid_config')
+    expect(await codeOf(() => readDocument({blob, storage, docId: 'notes/a.md', after: 1.5}))).toBe('invalid_config')
+  })
+
+  it('clears headingPath for an anchorless chunk and truncates anchored reads', async () => {
+    const {blob, storage} = setup()
+    await importSources({
+      generation: 'g1',
+      sources: [
+        {
+          source: source(),
+          documents: [{path: 'plain.md', bytes: utf8Encode('plain one\nplain two\n')}]
+        }
+      ],
+      blob,
+      storage
+    })
+    const loaded = await createGenerationStore({blob, storage}).loadCurrent()
+    if (loaded === null) throw new Error('expected a committed generation')
+    const anchor = decodeBmknowEnvelope(loaded.manifest).chunks.find(chunk => chunk.docId === 'notes/plain.md')
+    if (anchor === undefined) throw new Error('expected a chunk')
+    const result = await readDocument({blob, storage, docId: 'notes/plain.md', chunkId: anchor.id})
+    expect(result.chunkId).toBe(anchor.id)
+    expect(result.headingPath).toBeUndefined()
+    const limited = await readDocument({
+      blob,
+      storage,
+      docId: 'notes/plain.md',
+      chunkId: anchor.id,
+      maxChars: 1
+    })
+    expect(limited).toMatchObject({chunkId: anchor.id, truncated: true})
   })
 
   it('rejects an unknown document or chunk and an empty index', async () => {

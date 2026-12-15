@@ -99,8 +99,11 @@ describe('KNOWLEDGE_TOOLS', () => {
     expect(READ_TOOL.inputSchema).toMatchObject({
       required: ['docId'],
       properties: {
+        chunkId: {minLength: 1},
         lineStart: {minimum: 1},
         lineEnd: {minimum: 1},
+        before: {minimum: 0},
+        after: {minimum: 0},
         maxChars: {minimum: 1, maximum: MAX_READ_CHARS}
       }
     })
@@ -146,7 +149,7 @@ describe('tool registration shape', () => {
       generation: 'g1',
       hits: [{docId: 'notes/notes.md'}]
     })
-    expect(await mcp.callTool('sunsy30.bmknow.read', {docId: 'notes/notes.md', lineEnd: 1})).toMatchObject({
+    expect(await mcp.callTool('sunsy30.bmknow.read', {docId: 'notes/notes.md', lineEnd: 1, after: 0})).toMatchObject({
       text: '# Alpha'
     })
     const search = (await mcp.callTool('sunsy30.bmknow.search', {query: 'alpha', limit: 1})) as {
@@ -233,7 +236,10 @@ describe('readTool', () => {
   it('reads the requested line range', async () => {
     const {blob, storage} = setup()
     await seed(blob, storage)
-    const result = await readTool({blob, storage}, {docId: 'notes/notes.md', lineStart: 1, lineEnd: 1})
+    const result = await readTool(
+      {blob, storage},
+      {docId: 'notes/notes.md', lineStart: 1, lineEnd: 1, before: 0, after: 0}
+    )
     expect(result.generation).toBe('g1')
     expect(result).toMatchObject({sourceId: 'notes', title: 'Alpha', lineStart: 1, lineEnd: 1, text: '# Alpha'})
   })
@@ -241,14 +247,34 @@ describe('readTool', () => {
   it('applies lineStart and lineEnd independently', async () => {
     const {blob, storage} = setup()
     await seed(blob, storage)
-    expect(await readTool({blob, storage}, {docId: 'notes/notes.md', lineStart: 3})).toMatchObject({
+    expect(await readTool({blob, storage}, {docId: 'notes/notes.md', lineStart: 3, before: 0})).toMatchObject({
       lineStart: 3,
       text: expect.stringMatching(/^Alpha beta gamma\./u)
     })
-    expect(await readTool({blob, storage}, {docId: 'notes/notes.md', lineEnd: 2})).toMatchObject({
+    expect(await readTool({blob, storage}, {docId: 'notes/notes.md', lineEnd: 2, after: 0})).toMatchObject({
       lineStart: 1,
       lineEnd: 2
     })
+  })
+
+  it('expands by default and anchors on a chunk id', async () => {
+    const {blob, storage} = setup()
+    await seed(blob, storage)
+    expect(await readTool({blob, storage}, {docId: 'notes/notes.md', lineStart: 1, lineEnd: 1})).toMatchObject({
+      lineStart: 1,
+      lineEnd: 3,
+      truncated: false
+    })
+    const search = await searchTool({blob, storage}, {query: 'alpha', limit: 1})
+    const chunkId = search.hits[0]?.chunkId
+    if (chunkId === undefined) throw new Error('expected a search hit')
+    expect(await readTool({blob, storage}, {docId: 'notes/notes.md', chunkId, before: 0, after: 0})).toMatchObject({
+      chunkId,
+      truncated: false
+    })
+    expect(await codeOf(() => readTool({blob, storage}, {docId: 'notes/notes.md', chunkId, lineStart: 1}))).toBe(
+      'invalid_config'
+    )
   })
 
   it('accepts the documented maxChars boundary and rejects the next value', async () => {
@@ -275,6 +301,10 @@ describe('readTool', () => {
     expect(await fieldOf(() => readTool({blob, storage}, {docId: ''}))).toBe('docId')
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', lineStart: 0}))).toBe('lineStart')
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', lineEnd: 0}))).toBe('lineEnd')
+    expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', chunkId: ''}))).toBe('chunkId')
+    expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', chunkId: 42}))).toBe('chunkId')
+    expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', before: -1}))).toBe('before')
+    expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', after: 1.5}))).toBe('after')
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', maxChars: 0}))).toBe('maxChars')
     expect(await fieldOf(() => readTool({blob, storage}, {docId: 'x', lineend: 2}))).toBe('lineend')
   })

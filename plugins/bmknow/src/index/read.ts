@@ -11,15 +11,23 @@ import {utf8Decode, utf8Length} from './utf8.ts'
 export const DEFAULT_READ_CHARS = 4000
 /** Largest text a caller may request. */
 export const MAX_READ_CHARS = 8000
+/** Lines added before and after an anchored range by default. */
+export const DEFAULT_READ_NEIGHBOR_LINES = 2
 
 /** Dependencies and request for {@link readDocument}. */
 export interface ReadOptions extends Pick<GenerationStoreOptions, 'blob' | 'storage'> {
   /** Document id from a search hit or the manifest. */
   docId: string
+  /** Anchor chunk id; mutually exclusive with `lineStart`/`lineEnd`. */
+  chunkId?: string
   /** 1-based first line, inclusive. Defaults to 1. */
   lineStart?: number
   /** 1-based last line, inclusive. Defaults to the document's last line. */
   lineEnd?: number
+  /** Lines added before the anchor range, clamped to the document. Defaults to 2. */
+  before?: number
+  /** Lines added after the anchor range, clamped to the document. Defaults to 2. */
+  after?: number
   /** Maximum characters returned, clamped to {@link MAX_READ_CHARS}. */
   maxChars?: number
 }
@@ -46,6 +54,14 @@ function expectLine(value: number | undefined, fallback: number, field: string):
   if (value === undefined) return fallback
   if (!Number.isSafeInteger(value) || value < 1) {
     throw bmknowError('invalid_config', `${field}: must be a positive integer`)
+  }
+  return value
+}
+
+function expectNeighbor(value: number | undefined, field: string): number {
+  if (value === undefined) return DEFAULT_READ_NEIGHBOR_LINES
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw bmknowError('invalid_config', `${field}: must be a non-negative integer`)
   }
   return value
 }
@@ -213,24 +229,61 @@ async function readRange(options: ReadRangeOptions): Promise<ReadResult> {
 }
 
 /**
- * Reads a 1-based line range from one enabled document.
+ * Reads a 1-based line range from one enabled document. The anchor range is
+ * either an explicit line range or one chunk, then expanded by `before` and
+ * `after` lines and clamped to the document.
  *
- * @param options - Document id, optional line range and size limit, plus the
- *   Blob/KV namespaces.
+ * @param options - Document id, optional chunk or line anchor, neighbour line
+ *   counts and size limit, plus the Blob/KV namespaces.
  * @returns The exact text of the returned lines and whether a limit applied.
  * @throws FtsError with a stable code for an unknown or disabled document,
- *   invalid range or damaged generation.
+ *   unknown chunk, invalid range or damaged generation.
  */
 export async function readDocument(options: ReadOptions): Promise<ReadResult> {
   const maxChars = expectMaxChars(options.maxChars)
-  const {payload, generation, document, chunks} = await loadDocument(options.blob, options.storage, options.docId)
-  const lineStart = expectLine(options.lineStart, 1, 'read.lineStart')
-  const lineEnd = expectLine(options.lineEnd, document.lineCount, 'read.lineEnd')
-  if (lineEnd < lineStart || lineEnd > document.lineCount) {
-    throw bmknowError('invalid_config', 'read: line range is outside the document')
+  const before = expectNeighbor(options.before, 'read.before')
+  const after = expectNeighbor(options.after, 'read.after')
+  if (options.chunkId !== undefined && (options.lineStart !== undefined || options.lineEnd !== undefined)) {
+    throw bmknowError('invalid_config', 'read: chunkId cannot be combined with lineStart or lineEnd')
   }
+  const {payload, generation, document, chunks} = await loadDocument(options.blob, options.storage, options.docId)
   if (chunks.length === 0) throw bmknowError('parse_error', 'document: has no chunks')
-  return readRange({blob: options.blob, payload, generation, document, chunks, lineStart, lineEnd, maxChars})
+
+  let anchorStart: number
+  let anchorEnd: number
+  let anchor: ChunkRef | undefined
+  if (options.chunkId !== undefined) {
+    anchor = chunks.find(chunk => chunk.id === options.chunkId)
+    if (anchor === undefined) {
+      throw bmknowError('invalid_document', 'read: chunk is not in the current generation')
+    }
+    anchorStart = anchor.lineStart
+    anchorEnd = anchor.lineEnd
+  } else {
+    anchorStart = expectLine(options.lineStart, 1, 'read.lineStart')
+    anchorEnd = expectLine(options.lineEnd, document.lineCount, 'read.lineEnd')
+    if (anchorEnd < anchorStart || anchorEnd > document.lineCount) {
+      throw bmknowError('invalid_config', 'read: line range is outside the document')
+    }
+  }
+  const lineStart = Math.max(1, anchorStart - before)
+  const lineEnd = Math.min(document.lineCount, anchorEnd + after)
+  const result = await readRange({
+    blob: options.blob,
+    payload,
+    generation,
+    document,
+    chunks,
+    lineStart,
+    lineEnd,
+    maxChars
+  })
+  if (anchor !== undefined) {
+    result.chunkId = anchor.id
+    if (anchor.headingPath === undefined) delete result.headingPath
+    else result.headingPath = [...anchor.headingPath]
+  }
+  return result
 }
 
 function sameHeadingPath(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
