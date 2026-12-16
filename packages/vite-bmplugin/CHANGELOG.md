@@ -6,6 +6,19 @@ written for plugin authors rather than for the monorepo.
 
 ## [Unreleased]
 
+### Added
+
+- Standard views auto-discover host components by default. `components`
+  accepts `true` (or omitted, the default) to statically find host components
+  imported and used by `ui.*` and the local component modules it imports,
+  `false` to disable auto-discovery and omit the manifest list, or an explicit
+  array to declare components manually. Arrays or `false` on either
+  `view.config.ts` or `defineStandardView` disable auto-discovery; explicit
+  arrays from both sources are unioned. Only actually used imports,
+  re-exports, namespace reads and destructured `components` members are
+  registered; unresolved relative imports and unknown host components found
+  during auto-discovery fail the build.
+
 ### Changed
 
 - Plugin sources are resolved and type-checked against `@bilimusic/plugin-sdk`

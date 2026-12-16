@@ -6,6 +6,11 @@ import {discoverContributions} from './discover.js'
 
 let projectDir: string
 
+function firstStandardComponents(result: Awaited<ReturnType<typeof discoverContributions>>): unknown {
+  const view = result.views[0]
+  return view !== undefined && 'components' in view ? view.components : undefined
+}
+
 async function write(relativePath: string, content: string): Promise<void> {
   const file = join(projectDir, relativePath)
   await mkdir(dirname(file), {recursive: true})
@@ -249,6 +254,151 @@ describe('standard view discovery', () => {
     const result = await discoverContributions({projectDir})
 
     expect(result.views.map(view => view.id)).toEqual(['home'])
+  })
+
+  it('collects host components used by local component modules', async () => {
+    await write(
+      'src/views/home/ui.tsx',
+      [
+        "import {Stack} from '@bilimusic/plugin-ui/preact'",
+        "import {defineStandardView} from '@bilimusic/vite-bmplugin/view'",
+        "import type {IconReference} from '@bilimusic/plugin-ui/preact'",
+        "import {Unused} from './Unused.tsx'",
+        "import {Header} from './Header'",
+        "import {Footer} from './parts'",
+        'function App() { return <Stack><Header /><Footer /></Stack> }',
+        'export default defineStandardView({ui: App})',
+        ''
+      ].join('\n')
+    )
+    await write(
+      'src/views/home/Header.tsx',
+      [
+        "import {Button, Grid, Text} from '@bilimusic/plugin-ui/preact'",
+        'export function Header() { return <Button label="Refresh"><Text value="Title" /></Button> }',
+        ''
+      ].join('\n')
+    )
+    await write(
+      'src/views/home/parts/index.tsx',
+      [
+        "import {components} from '@bilimusic/plugin-ui/preact'",
+        'export function Footer() { return <components.Text value="Footer" /> }',
+        ''
+      ].join('\n')
+    )
+    await write(
+      'src/views/home/Unused.tsx',
+      "import {Grid} from '@bilimusic/plugin-ui/preact'\nexport function Unused() { return <Grid columns={2} /> }\n"
+    )
+
+    const result = await discoverContributions({projectDir})
+
+    expect(firstStandardComponents(result)).toEqual(['Stack', 'Button', 'Text'])
+  })
+
+  it('auto-discovers components imported and used in TSX templates only', async () => {
+    const source = [
+      "import {Button, Text, components, Grid} from '@bilimusic/plugin-ui/preact'",
+      "import {defineStandardView} from '@bilimusic/vite-bmplugin/view'",
+      "import {Unused} from './Unused.tsx'",
+      'const {Menu, Tabs} = components',
+      'function App() { return <Button label="Play"><Text value="Title" /><Menu items={[]} /></Button> }',
+      'export default defineStandardView({COMPONENTS ui: App})',
+      ''
+    ].join('\n')
+    await write(
+      'src/views/home/Unused.tsx',
+      "import {Grid} from '@bilimusic/plugin-ui/preact'\nexport function Unused() { return <Grid columns={2} /> }\n"
+    )
+    await write('src/views/home/ui.tsx', source.replace('COMPONENTS ', ''))
+    expect(firstStandardComponents(await discoverContributions({projectDir}))).toEqual(['Button', 'Text', 'Menu'])
+
+    await write('src/views/home/ui.tsx', source.replace('COMPONENTS', 'components: true,'))
+    expect(firstStandardComponents(await discoverContributions({projectDir}))).toEqual(['Button', 'Text', 'Menu'])
+  })
+
+  it('disables auto-discovery for explicit arrays and false', async () => {
+    const source = [
+      "import {Button, Stack} from '@bilimusic/plugin-ui/preact'",
+      "import {defineStandardView} from '@bilimusic/vite-bmplugin/view'",
+      "import {Header} from './Header.tsx'",
+      'function App() { return <Stack><Header /><Button label="x" /></Stack> }',
+      'export default defineStandardView({COMPONENTS ui: App})',
+      ''
+    ].join('\n')
+    await write(
+      'src/views/home/Header.tsx',
+      'import {Text} from \'@bilimusic/plugin-ui/preact\'\nexport function Header() { return <Text value="h" /> }\n'
+    )
+    await write('src/views/home/ui.tsx', source.replace('COMPONENTS', 'components: [Button],'))
+    expect(firstStandardComponents(await discoverContributions({projectDir}))).toEqual(['Button'])
+
+    await write('src/views/home/ui.tsx', source.replace('COMPONENTS', 'components: false,'))
+    expect((await discoverContributions({projectDir})).views[0]).not.toHaveProperty('components')
+
+    await write(
+      'src/views/home/ui.tsx',
+      [
+        "import {Stack} from '@bilimusic/plugin-ui/preact'",
+        "import {defineStandardView} from '@bilimusic/vite-bmplugin/view'",
+        "import {Missing} from './Missing.tsx'",
+        'function App() { return <Stack><Missing /></Stack> }',
+        'export default defineStandardView({components: false, ui: App})',
+        ''
+      ].join('\n')
+    )
+    expect((await discoverContributions({projectDir})).views[0]).not.toHaveProperty('components')
+  })
+
+  it('merges view.config.ts component modes with the ui module', async () => {
+    await write('src/views/home/ui.tsx', standardSource("title: 'Home'"))
+    await write('src/views/home/view.config.ts', "export default {kind: 'view', components: ['Button']}\n")
+    expect(firstStandardComponents(await discoverContributions({projectDir}))).toEqual(['Button'])
+
+    await write('src/views/home/view.config.ts', "export default {kind: 'view', components: false}\n")
+    expect((await discoverContributions({projectDir})).views[0]).not.toHaveProperty('components')
+
+    await write('src/views/home/view.config.ts', "export default {kind: 'view', components: true}\n")
+    await expect(discoverContributions({projectDir})).rejects.toThrow(/no host components were discovered/)
+  })
+
+  it('rejects unknown host components in local component modules', async () => {
+    await write(
+      'src/views/home/ui.tsx',
+      [
+        "import {Stack} from '@bilimusic/plugin-ui/preact'",
+        "import {defineStandardView} from '@bilimusic/vite-bmplugin/view'",
+        "import {Header} from './Header.tsx'",
+        'function App() { return <Stack><Header /></Stack> }',
+        'export default defineStandardView({components: true, ui: App})',
+        ''
+      ].join('\n')
+    )
+    await write(
+      'src/views/home/Header.tsx',
+      "import {Nope} from '@bilimusic/plugin-ui/preact'\nexport function Header() { return <Nope /> }\n"
+    )
+
+    await expect(discoverContributions({projectDir})).rejects.toThrow(
+      /src\/views\/home\/Header\.tsx: unknown host component Nope/
+    )
+  })
+
+  it('reports unresolved relative imports from standard UI modules', async () => {
+    await write(
+      'src/views/home/ui.tsx',
+      [
+        "import {Stack} from '@bilimusic/plugin-ui/preact'",
+        "import {defineStandardView} from '@bilimusic/vite-bmplugin/view'",
+        "import {Header} from './Missing.tsx'",
+        'function App() { return <Stack><Header /></Stack> }',
+        'export default defineStandardView({components: true, ui: App})',
+        ''
+      ].join('\n')
+    )
+
+    await expect(discoverContributions({projectDir})).rejects.toThrow(/cannot resolve local import '\.\/Missing\.tsx'/)
   })
 
   it('rejects ui.* at the views root', async () => {

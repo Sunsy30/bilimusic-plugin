@@ -24,8 +24,9 @@ import {defineStandardView} from '@bilimusic/vite-bmplugin/view'
  * A standard view discovered from src/views/<id>/ui.tsx.
  *
  * - The directory name is the view id; rename the directory to rename the view.
- * - The optional sibling view.config.ts overrides title/presentation; the
- *   components listed here and there are merged (union).
+ * - The optional sibling view.config.ts overrides title/presentation.
+ * - components defaults to true and auto-discovers host components used by this
+ *   file and the local modules it imports; pass an array or false to opt out.
  * - The host renders this Preact tree in QuickJS: no DOM globals, Node built-ins
  *   or @bilimusic/plugin-sdk imports. Call the SDK from src/main.ts instead.
  */
@@ -33,7 +34,6 @@ type ExampleViewState = {title?: string}
 
 export default defineStandardView<ExampleViewState>({
   title: 'Example view',
-  components: [Button],
   ui: ({state}) => <Button label={state?.title ?? 'Example action'} onPress={() => 'refresh'} />
 })
 `
@@ -192,8 +192,11 @@ activation, configuration})\` options in vite.config.ts.
 **Merge priority.** Discovered contributions are merged by id with
 \`manifest.contributes\` in bmplugin.config.ts. An explicit entry with the same id
 replaces the discovered one; explicit entries with new ids are appended. For
-standard views, \`view.config.ts\` overrides metadata discovered from \`ui.*\`, and
-the \`components\` arrays are unioned. \`package.json\` only supplies name and
+standard views, \`view.config.ts\` overrides metadata discovered from \`ui.*\`.
+\`components\` defaults to \`true\` and auto-discovers host components used by the
+UI modules; write an explicit array to declare them manually, or \`false\` to
+disable auto-discovery. Explicit arrays from both sources are unioned.
+\`package.json\` only supplies name and
 version; manifest.id defaults to the package name only when it already looks
 like \`author.tool\`, so keep setting it explicitly.
 

@@ -61,8 +61,14 @@ describe('defineStandardView', () => {
     expect(Object.isFrozen(view)).toBe(true)
   })
 
-  it('requires components and a Preact component', () => {
-    expect(() => defineStandardView({ui: () => null} as never)).toThrow(/components is required/)
+  it('accepts auto-discovery switches, explicit arrays and a Preact component', () => {
+    const ui = (): null => null
+    expect(defineStandardView({ui})).toMatchObject({kind: 'view', renderer: 'standard', ui})
+    expect(defineStandardView({components: true, ui}).components).toBe(true)
+    expect(defineStandardView({components: false, ui}).components).toBe(false)
+    expect(defineView({components: true})).toMatchObject({kind: 'view', renderer: 'standard', components: true})
+    expect(defineView({components: false})).toMatchObject({kind: 'view', renderer: 'standard', components: false})
+    expect(() => defineStandardView({components: 1, ui} as never)).toThrow(/must be an array/)
     expect(() => defineStandardView({components: ['Button'], ui: 'nope'} as never)).toThrow(
       /ui must be a Preact component/
     )

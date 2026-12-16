@@ -27,8 +27,10 @@ BiliMusic 的 Vite 适配器：把插件的入口、视图、主题、命令、�
 `src/commands/lib/helper.ts` 不会被当成命令。
 
 标准页的 `view.config.ts` 是可选的：它可以覆盖 `id`、`title`、`presentation`、
-`skeleton`、`icon`、`registration`、`fallback` 等字段；`components` 与 `ui.*` 中的
-声明取并集，而不是互相替换。
+`skeleton`、`icon`、`registration`、`fallback` 等字段。`components` 支持 `true`（默认，
+自动发现）、`false`（不声明）或显式数组；任一侧为数组或 `false` 时不自动发现，两边的
+显式数组取并集。自动发现会静态扫描 `ui.*` 和它实际导入的本地组件模块，只登记模板或代码
+实际用到的宿主组件，多文件拆分的标准页不需要在每个文件重复声明。
 
 所有根目录都可以用 `bilimusic()` 的选项改写：
 
@@ -98,7 +100,7 @@ export default defineBmpluginConfig({
 | -------------------------------------------- | ------------------------------------------------------------------------------ |
 | `commands`、`views`、`themes`、`iconThemes`  | 按 id 合并；显式条目覆盖同 id 的发现结果，新 id 追加；任一来源内重复 id 都报错 |
 | `views` 内部字段                             | `view.config.ts` > `ui.*`/`index.html` 中的元数据 > 由位置推导的默认值         |
-| 标准页 `components`                          | `view.config.ts` 与 `ui.*` 的声明取并集                                        |
+| 标准页 `components`                          | `true`/省略自动发现；`false` 不声明；数组手填；两边数组取并集                  |
 | `configuration.fields`                       | 按 `key` 合并；显式字段覆盖同 key 的发现字段；`settingsVersion` 以显式配置为准 |
 | `activationEvents`                           | 显式列表存在时整体替换 `src/activation.ts`，不是追加                           |
 | `icons`、`slots`、`settings`、`deviceLayout` | 没有约定文件，只能显式声明                                                     |
@@ -189,15 +191,21 @@ import {defineStandardView} from '@bilimusic/vite-bmplugin/view'
 
 export default defineStandardView<{title?: string}>({
   title: 'Example view',
-  components: [Button],
   ui: ({state}) => <Button label={state?.title ?? 'Example action'} onPress={() => 'refresh'} />
 })
 ```
 
-`components` 必填，列出页面用到的全部宿主组件；可以写 `@bilimusic/plugin-ui/preact`
-导出的组件对象，也可以写规范名（如 `'Button'`）。运行时动态取用的组件构建期无法推断，
-漏列会在宿主端失败。`view.config.ts` 可选，用来覆盖 id、标题、展示形式等字段；
-同一个字段以 `view.config.ts` 为准，`components` 取两边的并集。
+`components` 可省略，默认 `true`，表示自动发现：构建会递归扫描 `ui.*` 和它实际导入的
+本地组件模块（如 `import {Header} from './Header.tsx'`，支持省略扩展名与目录 `index`），
+只把文件中导入且实际引用到的宿主组件登记进清单；未使用的导入、未被引用的本地模块以及
+未被引用的解构成员不会被注册。也可以显式写数组手填宿主组件（支持
+`@bilimusic/plugin-ui/preact` 导出的组件对象或规范名，如 `'Button'`），此时不自动发现；
+写 `false` 则不做自动发现也不声明 `components` 字段（宿主清单格式不接受空数组）。
+`view.config.ts` 与 `ui.*` 任一侧为数组或 `false` 时都不自动发现，两侧的显式数组取并集。
+运行时动态拼接组件名无法在构建期推断，自动发现找不到任何宿主组件时构建会报错，提示改用
+`false` 或显式数组；相对导入无法解析、或自动发现过程中引用了未知宿主组件时也会直接报错。
+`view.config.ts` 可选，用来覆盖 id、标题、展示形式等字段，同一个字段以
+`view.config.ts` 为准。
 
 自定义页沿用 `src/views/<id>/index.html`。在 `view.config.ts` 中用 `defineWebView()`
 声明覆盖项；也可以在 `bmplugin.config.ts` 的 `contributes.views` 里写完整条目
