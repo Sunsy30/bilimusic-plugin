@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": [],
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.views.tsbuildinfo"
+  },
+  "include": ["src/views/**/*", "src/business/**/*.ts", "src/viewState.ts"]
+}

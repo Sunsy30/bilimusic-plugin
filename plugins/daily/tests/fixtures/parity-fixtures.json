@@ -1,0 +1,599 @@
+{
+  "schema": 1,
+  "description": "每日推荐标准 UI 对照验收的确定性夹具种子。所有数据均为虚构，不包含账号凭据/真实用户数据/真实外链；时间、ID、封面引用与匹配结果固定，供旧 WebView 与标准 UI 在相同状态和视口下逐条比对。",
+  "clock": {
+    "now": "2026-12-16T09:30:00+08:00",
+    "timezone": "Asia/Shanghai",
+    "dateDay": "16",
+    "dateMonth": "12月",
+    "dateLabel": "2026年12月16日，星期三"
+  },
+  "viewportMatrix": {
+    "wide": {"width": 1280, "height": 800, "label": "桌面宽屏"},
+    "narrow": {"width": 680, "height": 800, "label": "桌面窄窗（<=700 断点）"},
+    "mobile": {"width": 390, "height": 844, "label": "移动端整屏（<=480 断点）"}
+  },
+  "themeMatrix": ["light", "dark"],
+  "seed": {
+    "accountId": "fixture-account-101",
+    "sources": [
+      {"id": "source-morning", "label": "晨间轻音乐", "selected": true},
+      {"id": "source-night", "label": "夜间电台", "selected": false},
+      {"id": "source-focus", "label": "专注白噪音", "selected": false},
+      {"id": "source-road", "label": "通勤路上听很长很长的推荐源名称用于验证截断和横向滚动", "selected": false}
+    ],
+    "tracks": [
+      {
+        "id": "track-1",
+        "index": 1,
+        "title": "明日航标",
+        "artists": ["林间电台"],
+        "album": "潮汐地图",
+        "durationMs": 185000,
+        "duration": "03:05",
+        "credit": "林间电台 · 潮汐地图",
+        "match": {"status": "matched", "videoTitle": "【Hi-Res】明日航标 - 林间电台", "videoId": "BV1FIX00001"},
+        "artworkRef": "fixture-art-track-1"
+      },
+      {
+        "id": "track-2",
+        "index": 2,
+        "title": "纸上月光",
+        "artists": ["北岸"],
+        "album": "纸页",
+        "durationMs": 231000,
+        "duration": "03:51",
+        "credit": "北岸 · 纸页",
+        "match": {"status": "pending"},
+        "artworkRef": "fixture-art-track-2"
+      },
+      {
+        "id": "track-3",
+        "index": 3,
+        "title": "无声车站",
+        "artists": ["白露"],
+        "album": "",
+        "durationMs": 258000,
+        "duration": "04:18",
+        "credit": "白露",
+        "match": {"status": "not-found"},
+        "artworkRef": null
+      },
+      {
+        "id": "track-4",
+        "index": 4,
+        "title": "长街晚风",
+        "artists": ["陈屿", "南乔"],
+        "album": "晚风集",
+        "durationMs": 312000,
+        "duration": "05:12",
+        "credit": "陈屿 / 南乔 · 晚风集",
+        "match": {"status": "matched", "videoTitle": "长街晚风 官方 MV", "videoId": "BV1FIX00004"},
+        "artworkRef": "fixture-art-track-4"
+      }
+    ],
+    "replacement": {
+      "targetTrackId": "track-2",
+      "origin": {
+        "title": "纸上月光",
+        "artists": ["北岸"],
+        "durationMs": 231000,
+        "artistLine": "北岸 · 03:51",
+        "currentVideo": "",
+        "hasCurrentVideo": false,
+        "artworkRef": "fixture-art-track-2"
+      },
+      "query": "",
+      "results": [
+        {
+          "id": "video-1",
+          "title": "纸上月光 官方 MV",
+          "uploader": "北岸Official",
+          "playCount": 128000,
+          "facts": "12.8万 次播放",
+          "durationMs": 231000,
+          "duration": "03:51",
+          "artworkRef": "fixture-art-video-1",
+          "parts": []
+        },
+        {
+          "id": "video-2",
+          "title": "纸上月光（Live 现场版，含完整乐队编制与幕后花絮的较长标题）",
+          "uploader": "北岸Live",
+          "playCount": 42000,
+          "facts": "4.2万 次播放",
+          "durationMs": 241000,
+          "duration": "04:01",
+          "artworkRef": "fixture-art-video-2",
+          "parts": [
+            {"index": 0, "title": "开场独白", "durationMs": 70000, "duration": "01:10", "selected": false},
+            {"index": 1, "title": "纸上月光（Live）", "durationMs": 231000, "duration": "03:51", "selected": false}
+          ]
+        },
+        {
+          "id": "video-3",
+          "title": "纸上月光 翻唱片段（无封面）",
+          "uploader": "无封面测试号",
+          "playCount": 0,
+          "facts": "",
+          "durationMs": 0,
+          "duration": "--:--",
+          "artworkRef": null,
+          "parts": []
+        }
+      ]
+    }
+  },
+  "scenarios": [
+    {
+      "id": "F01-main-populated-wide",
+      "group": "R2",
+      "phase": 1,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {
+        "selectedSource": "source-morning",
+        "showHero": true,
+        "showSources": true,
+        "showTracks": true,
+        "matchedCount": 2,
+        "totalCount": 4
+      },
+      "viewport": ["wide"],
+      "themes": ["light", "dark"],
+      "covers": "R2.1-R2.6,R7.3"
+    },
+    {
+      "id": "F02-main-narrow-680",
+      "group": "R2/R7",
+      "phase": 1,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {"selectedSource": "source-morning", "showTracks": true, "matchedCount": 2, "totalCount": 4},
+      "viewport": ["narrow"],
+      "themes": ["light"],
+      "covers": "R2.2,R2.6,R7.3"
+    },
+    {
+      "id": "F03-main-mobile-390",
+      "group": "R2/R7",
+      "phase": 1,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {"selectedSource": "source-morning", "showTracks": true, "matchedCount": 2, "totalCount": 4},
+      "viewport": ["mobile"],
+      "themes": ["light", "dark"],
+      "covers": "R2.1-R2.6,R7.3"
+    },
+    {
+      "id": "F04-main-empty-no-songs",
+      "group": "R2",
+      "phase": 1,
+      "seedTracks": [],
+      "state": {"showTracks": true, "showNoSongs": true, "matchedCount": 0, "totalCount": 0},
+      "viewport": ["wide"],
+      "themes": ["light", "dark"],
+      "covers": "R2.7"
+    },
+    {
+      "id": "F05-main-no-connection",
+      "group": "R2",
+      "phase": 1,
+      "seedTracks": [],
+      "state": {
+        "connection": "empty",
+        "showHero": false,
+        "showSources": false,
+        "showConnect": true,
+        "showTracks": false
+      },
+      "viewport": ["wide", "mobile"],
+      "themes": ["light", "dark"],
+      "covers": "R2.4"
+    },
+    {
+      "id": "F06-sources-overflow-add",
+      "group": "R2/R7",
+      "phase": 1,
+      "seedTracks": ["track-1"],
+      "state": {"showSources": true, "selectedSource": "source-road", "busy": {"addSource": false}},
+      "viewport": ["wide", "mobile"],
+      "themes": ["light"],
+      "covers": "R2.2,R7.3"
+    },
+    {
+      "id": "F07-more-menu-open",
+      "group": "R2/R7",
+      "phase": 1,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {"showTracks": true, "matchedCount": 2, "totalCount": 4},
+      "actions": ["打开 更多推荐操作 菜单", "方向键遍历", "Esc 关闭"],
+      "viewport": ["wide", "mobile"],
+      "themes": ["light"],
+      "covers": "R2.8,R7.1,R7.2"
+    },
+    {
+      "id": "F08-notice-quiet-retry",
+      "group": "R2/R3/R7",
+      "phase": 1,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {
+        "notice": {
+          "visible": true,
+          "message": "部分歌曲匹配被限流，稍后将重试。",
+          "tone": "quiet",
+          "retryVisible": true,
+          "retryLabel": "立即重试",
+          "retryDisabled": false
+        }
+      },
+      "viewport": ["wide"],
+      "themes": ["light", "dark"],
+      "covers": "R2.3,R3.2,R7.1"
+    },
+    {
+      "id": "F09-notice-alert-confirm",
+      "group": "R2/R7",
+      "phase": 1,
+      "seedTracks": ["track-1", "track-2"],
+      "state": {
+        "notice": {
+          "visible": true,
+          "message": "推荐列表为空，是否清除当前账号的每日推荐缓存？",
+          "tone": "alert",
+          "confirmVisible": true,
+          "confirmDisabled": false,
+          "keepVisible": true,
+          "keepDisabled": false
+        }
+      },
+      "viewport": ["wide", "mobile"],
+      "themes": ["light", "dark"],
+      "covers": "R2.3,R7.1"
+    },
+    {
+      "id": "F10-loading-daily",
+      "group": "R3/R7",
+      "phase": 4,
+      "seedTracks": [],
+      "state": {"showTracks": true, "notice": {"visible": true, "message": "正在读取每日推荐…", "tone": "quiet"}},
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R3.1,R7.1"
+    },
+    {
+      "id": "F11-refresh-in-flight",
+      "group": "R3/R7",
+      "phase": 4,
+      "seedTracks": ["track-1", "track-2"],
+      "state": {"busy": {"refresh": true, "play": true, "matchAll": true}},
+      "actions": ["点击刷新后动作返回前捕获中间态"],
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R3.1,R7.1"
+    },
+    {
+      "id": "F12-auto-match-progress",
+      "group": "R3/R2",
+      "phase": 4,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {
+        "matchProgress": {
+          "running": true,
+          "pendingTrackIds": ["track-2", "track-3"],
+          "matchedCount": 2,
+          "totalCount": 4
+        }
+      },
+      "actions": ["页面 job 逐 tick 推进", "每行从待匹配变已匹配/未找到"],
+      "viewport": ["wide", "mobile"],
+      "themes": ["light"],
+      "covers": "R3.2,R2.6,R7.1"
+    },
+    {
+      "id": "F13-auto-match-rate-limited",
+      "group": "R3/R7",
+      "phase": 4,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {
+        "matchProgress": {
+          "running": true,
+          "rateLimited": true,
+          "retryAt": "2026-12-16T09:31:30+08:00",
+          "retrySeconds": 90,
+          "matchedCount": 2,
+          "totalCount": 4
+        },
+        "notice": {
+          "visible": true,
+          "message": "匹配请求过于频繁，将在 90 秒后重试。",
+          "tone": "quiet",
+          "retryVisible": true,
+          "retryDisabled": true
+        }
+      },
+      "actions": ["倒计时到点前重试禁用", "到点后自动重试"],
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R3.2,R7.1"
+    },
+    {
+      "id": "F14-match-all-progress-end",
+      "group": "R3/R7",
+      "phase": 4,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {
+        "busy": {"matchAll": true, "play": true},
+        "notice": {"visible": true, "message": "正在匹配推荐歌曲…", "tone": "quiet"},
+        "matchProgress": {"running": true, "matchedCount": 3, "totalCount": 4}
+      },
+      "postState": {
+        "busy": {"matchAll": false, "play": false},
+        "notice": {"visible": true, "message": "已匹配 3 首歌曲。", "tone": "quiet"},
+        "matchedCount": 3,
+        "totalCount": 4
+      },
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R3.3,R7.1"
+    },
+    {
+      "id": "F15-match-pause-lifecycle",
+      "group": "R3",
+      "phase": 4,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {
+        "matchProgress": {
+          "running": true,
+          "paused": true,
+          "pauseReason": "replace-open",
+          "matchedCount": 2,
+          "totalCount": 4
+        }
+      },
+      "actions": ["打开替换对话框暂停", "关闭替换后恢复", "页面隐藏暂停", "页面关闭/账号切换取消并忽略迟到推送"],
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R1.2,R3.2"
+    },
+    {
+      "id": "F16-replace-open-origin",
+      "group": "R1/R5",
+      "phase": 2,
+      "seedTracks": ["track-2"],
+      "state": {"replacement": {"open": true, "mode": "dialog"}},
+      "viewport": ["wide", "narrow"],
+      "themes": ["light", "dark"],
+      "covers": "R1.1,R5.1"
+    },
+    {
+      "id": "F17-replace-search-input",
+      "group": "R5/R7",
+      "phase": 2,
+      "seedTracks": ["track-2"],
+      "state": {
+        "replacement": {
+          "open": true,
+          "query": "",
+          "queryDisabled": false,
+          "clearVisible": false,
+          "searchDisabled": false
+        }
+      },
+      "actions": [
+        "打开自动聚焦输入框",
+        "输入 512 字上限",
+        "IME 组合期不误提交",
+        "清空按钮/重置后焦点与值",
+        "Enter 提交"
+      ],
+      "viewport": ["wide", "mobile"],
+      "themes": ["light"],
+      "covers": "R5.2,R7.1,R7.2"
+    },
+    {
+      "id": "F18-replace-search-loading-error-empty",
+      "group": "R5/R7",
+      "phase": 2,
+      "seedTracks": ["track-2"],
+      "substates": [
+        {
+          "name": "loading",
+          "replacement": {"open": true, "status": "正在搜索…", "searchDisabled": true, "results": []}
+        },
+        {"name": "error", "replacement": {"open": true, "error": "搜索失败，请稍后重试。", "results": []}},
+        {"name": "empty", "replacement": {"open": true, "status": "没有找到视频，试试其他关键词。", "results": []}}
+      ],
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R5.2,R5.5,R7.1"
+    },
+    {
+      "id": "F19-replace-results-thumbnails",
+      "group": "R4/R5/R7",
+      "phase": 3,
+      "seedTracks": ["track-2"],
+      "state": {"replacement": {"open": true, "results": ["video-1", "video-2", "video-3"]}},
+      "actions": ["宿主 provider 签发引用转发", "试听缩略图可点击且带播放角标", "无引用条目走业务回退占位"],
+      "viewport": ["wide", "mobile"],
+      "themes": ["light", "dark"],
+      "covers": "R4.4,R5.3,R5.4,R7.1"
+    },
+    {
+      "id": "F20-replace-more-and-parts",
+      "group": "R5/R7",
+      "phase": 2,
+      "seedTracks": ["track-2"],
+      "state": {
+        "replacement": {
+          "open": true,
+          "results": ["video-1", "video-2"],
+          "moreVisible": true,
+          "moreDisabled": false,
+          "partsOpenFor": "video-2"
+        }
+      },
+      "actions": ["展开分 P", "试听/选择分 P", "已选分 P 禁用", "加载更多结果"],
+      "viewport": ["wide", "mobile"],
+      "themes": ["light"],
+      "covers": "R5.4,R5.5,R7.1"
+    },
+    {
+      "id": "F21-replace-saving",
+      "group": "R1/R3/R5/R7",
+      "phase": 4,
+      "seedTracks": ["track-2"],
+      "state": {
+        "replacement": {
+          "open": true,
+          "results": ["video-1"],
+          "savingVisible": true,
+          "status": "正在保存…",
+          "closeDisabled": true,
+          "cancelDisabled": true,
+          "searchDisabled": true
+        }
+      },
+      "actions": ["保存中显示状态、禁止关闭/Esc/取消、按钮 busy"],
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R1.1,R3.4,R5.6,R7.1"
+    },
+    {
+      "id": "F22-settings-open",
+      "group": "R1/R6",
+      "phase": 2,
+      "seedTracks": ["track-1", "track-2"],
+      "state": {"settings": {"open": true, "label": "晨间轻音乐", "status": "", "saveDisabled": false}},
+      "actions": ["打开自动聚焦名称输入", "label 上方", "40 字上限", "重置/保存", "关闭图标按钮"],
+      "viewport": ["wide", "mobile"],
+      "themes": ["light", "dark"],
+      "covers": "R1.1,R1.3,R6.1,R7.1,R7.2"
+    },
+    {
+      "id": "F23-settings-confirm-clear-remove",
+      "group": "R1/R6/R7",
+      "phase": 2,
+      "seedTracks": ["track-1", "track-2"],
+      "substates": [
+        {
+          "name": "clear-confirm",
+          "settings": {
+            "open": true,
+            "label": "晨间轻音乐",
+            "confirmVisible": true,
+            "confirmNote": "清除后，该账号的推荐歌单缓存和匹配记录将重新加载。"
+          }
+        },
+        {
+          "name": "remove-confirm",
+          "settings": {
+            "open": true,
+            "label": "晨间轻音乐",
+            "confirmVisible": true,
+            "confirmNote": "确定移除该账号的推荐记录？重新登录后可以再次使用。"
+          }
+        },
+        {
+          "name": "saving",
+          "settings": {
+            "open": true,
+            "label": "晨间轻音乐",
+            "status": "正在保存…",
+            "saveDisabled": true,
+            "applyDisabled": true
+          }
+        }
+      ],
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R6.2,R6.3,R7.1"
+    },
+    {
+      "id": "F24-covers-loading-loaded-fallback",
+      "group": "R4/R2",
+      "phase": 3,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {
+        "showTracks": true,
+        "artworkStates": {"track-1": "loaded", "track-2": "loading", "track-3": "none", "track-4": "failed"}
+      },
+      "viewport": ["wide", "mobile"],
+      "themes": ["light", "dark"],
+      "covers": "R4.1-R4.3,R2.6"
+    },
+    {
+      "id": "F25-artwork-provider-ref-failure",
+      "group": "R4/R5",
+      "phase": 3,
+      "seedTracks": ["track-2"],
+      "state": {
+        "replacement": {"open": true, "results": ["video-1", "video-2", "video-3"]},
+        "artworkProvider": {"video-1": "issued", "video-2": "expired", "video-3": "absent"}
+      },
+      "expected": "已签发的显示缩略图；过期/缺失/签发失败时显示业务回退占位与可读文本，不渲染 raw URL、不请求未授权域、不崩溃",
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R4.4,R5.3"
+    },
+    {
+      "id": "F26-keyboard-focus-tab-order",
+      "group": "R7",
+      "phase": 2,
+      "seedTracks": ["track-1", "track-2"],
+      "state": {"replacement": {"open": true, "results": ["video-1"]}},
+      "actions": [
+        "Tab 顺序",
+        "打开 Dialog 焦点进入并限制在模态内",
+        "Esc 关闭并恢复触发按钮焦点",
+        "关闭后焦点回到更换按钮",
+        "ActionMenu 方向键/Esc/焦点恢复"
+      ],
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R7.2,R1.3"
+    },
+    {
+      "id": "F27-a11y-semantics",
+      "group": "R7",
+      "phase": 1,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {"showTracks": true, "matchedCount": 2, "totalCount": 4, "busy": {"matchAll": true}},
+      "expected": "逐按钮可访问名含歌曲/视频标题；日期可读；提示/状态/错误有 live region；Input label/error 关联；动作挂起 aria-busy/disabled；Artwork 有 label",
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R7.1"
+    },
+    {
+      "id": "F28-theme-typography-layout",
+      "group": "R7/R2",
+      "phase": 1,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {"showHero": true, "showSources": true, "showTracks": true, "matchedCount": 2, "totalCount": 4},
+      "viewport": ["wide", "narrow", "mobile"],
+      "themes": ["light", "dark"],
+      "covers": "R2.1-R2.5,R7.3"
+    },
+    {
+      "id": "F29-mobile-dialog-sheet",
+      "group": "R1/R5/R6/R7",
+      "phase": 2,
+      "seedTracks": ["track-2"],
+      "substates": [
+        {"name": "replace", "replacement": {"open": true, "presentation": "auto"}},
+        {"name": "settings", "settings": {"open": true, "label": "晨间轻音乐"}}
+      ],
+      "viewport": ["mobile"],
+      "themes": ["light", "dark"],
+      "covers": "R1.1,R5,R6,R7.3"
+    },
+    {
+      "id": "F30-large-list-budget",
+      "group": "R3/R7",
+      "phase": 4,
+      "seedTracks": ["track-1", "track-2", "track-3", "track-4"],
+      "state": {"syntheticTrackCount": 200, "showTracks": true},
+      "expected": "200 行处于协议节点/批次字节预算内（design §3.1：4096 节点/64KiB/页），滚动/分页或宿主约定策略验证；超出预算有明确诊断而非截断崩溃",
+      "viewport": ["wide"],
+      "themes": ["light"],
+      "covers": "R7.3,R3.1"
+    }
+  ]
+}
