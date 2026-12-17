@@ -62,22 +62,16 @@
     "@bilimusic/plugin-tools": "1.4.0",
     "@jridgewell/gen-mapping": "^0.3.13",
     "@jridgewell/trace-mapping": "^0.3.31",
-    "oxc-parser": "0.127.0"
+    "oxc-parser": "0.127.0",
+    "preact": "11.3.0"
   },
   "peerDependencies": {
-    "preact": "^11.0.0",
     "vite": "^8.0.0"
-  },
-  "peerDependenciesMeta": {
-    "preact": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@bilimusic/plugin-ui": "1.2.0",
     "@jridgewell/sourcemap-codec": "^1.6.0",
     "@types/node": "catalog:",
-    "preact": "11.3.0",
     "saxes": "6.0.0",
     "typescript": "catalog:",
     "vite": "catalog:"

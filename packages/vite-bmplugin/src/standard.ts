@@ -1,6 +1,7 @@
 import {mkdir, writeFile} from 'node:fs/promises'
 import {isBuiltin} from 'node:module'
 import {basename, dirname, resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {build, type PluginOption} from 'vite'
 import type {EncodedSourceMap} from '@jridgewell/gen-mapping'
 import {LIMITS, validateManifestObject} from '@bilimusic/plugin-tools/core'
@@ -17,6 +18,25 @@ function pathKey(path: string): string {
 function moduleId(id: string): string {
   const query = id.indexOf('?')
   return pathKey(query === -1 ? id : id.slice(0, query))
+}
+
+const PREACT_RUNTIME_MODULES = new Set(['preact/hooks', 'preact/jsx-runtime', 'preact/jsx-dev-runtime'])
+const preactRuntimeFiles = new Map<string, string>()
+
+/** Resolves supported Preact subpaths from the adapter's own exact Preact dependency. */
+function resolveStandardPreact(id: string): string | undefined {
+  const specifier = moduleId(id)
+  if (!specifier.startsWith('preact/')) return undefined
+  if (!PREACT_RUNTIME_MODULES.has(specifier))
+    fail(
+      `Standard views cannot import ${specifier}; supported Preact modules are preact, preact/hooks, preact/jsx-runtime and preact/jsx-dev-runtime`
+    )
+  let file = preactRuntimeFiles.get(specifier)
+  if (file === undefined) {
+    file = fileURLToPath(import.meta.resolve(specifier))
+    preactRuntimeFiles.set(specifier, file)
+  }
+  return file + id.slice(specifier.length)
 }
 
 function targetLabel(target: string, ids: readonly string[]): string {
@@ -136,6 +156,7 @@ async function buildStandardPage(
         resolveId(id) {
           if (isBuiltin(id) || id.startsWith('node:') || /^@bilimusic\/plugin-sdk(?:\/|$)/.test(id))
             fail('Standard views cannot load ' + id + '; use a backend action')
+          return resolveStandardPreact(id)
         }
       },
       {

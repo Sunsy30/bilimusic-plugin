@@ -130,7 +130,7 @@ export default defineBmpluginConfig({
 ```
 
 然后执行 `pnpm install` 或 `npm install`。peer 依赖 `vite` 仍需按插件项目自己的版本安装。
-标准页还需要在项目里安装 `preact` 和 `@bilimusic/plugin-ui`；只有自定义页的项目不需要。
+标准页还需要在项目里精确安装 `preact: "11.3.0"` 和 `@bilimusic/plugin-ui`；只有自定义页的项目不需要。
 示例中的版本与下载地址在发布时替换为当次 tag。用 `create-bmplugin` 创建的项目已经包含
 可构建的视图、命令、主题、图标主题、激活事件和设置示例，构建后即可在宿主里看到效果，
 也可以直接从这些文件开始修改。
@@ -207,7 +207,11 @@ export default defineStandardView<{title?: string}>({
 
 标准页运行在宿主的 QuickJS realm，不能访问 DOM、Node 内置模块或 `@bilimusic/plugin-sdk`，
 SDK 调用放在 `src/main.ts` 注册的处理函数里；后端同样没有 `URL` 等 Web 全局。
-适配器为每个标准页编译一个 ES 模块，`preact` 由宿主提供，其他依赖随页面打包，
+适配器为每个标准页编译一个 ES 模块：`preact` 核心由宿主提供；`preact/hooks`、
+`preact/jsx-runtime` 与 `preact/jsx-dev-runtime` 由适配器从自身固定的 Preact 11.3.0
+依赖解析并随页面打包，不读取作者项目安装的 `preact` 子路径；其他 `preact/*` 子路径
+（如 `preact/compat`）在构建时报错。作者项目应在 `package.json` 中精确声明
+`preact: "11.3.0"`，不要使用 `^`、`~`、`latest` 等范围。其他依赖随页面打包，
 不支持动态导入、额外 asset 或第二个输出文件。
 
 图标文档放在 `src/icons`，通过 `contributes.icons` 声明局部名称。

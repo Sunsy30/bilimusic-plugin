@@ -8,6 +8,12 @@ written for plugin authors rather than for the monorepo.
 
 ### Changed
 
+- Standard views resolve `preact/hooks`, `preact/jsx-runtime` and
+  `preact/jsx-dev-runtime` from the adapter's own pinned `preact` 11.3.0
+  dependency instead of the author project's install; `preact` core stays
+  external to the host, and other `preact/*` subpaths such as `preact/compat`
+  are rejected at build time. The adapter now depends on `preact` 11.3.0
+  directly and no longer declares an optional `preact` peer.
 - Plugin sources are resolved and type-checked against `@bilimusic/plugin-sdk`
   1.7.0 and `@bilimusic/plugin-tools` 1.4.0. The SDK adds `sdk.mcp.registerTool`
   and `unregisterTool`, the `mcp.serve` permission and the `standard-navigation`
