@@ -42,4 +42,10 @@ describe('scaffold pins', () => {
     expect(adapter.get('@bilimusic/plugin-sdk')).toBe(TOOLCHAIN_PINS.sdk)
     expect(adapter.get('@bilimusic/plugin-tools')).toBe(TOOLCHAIN_PINS.tools)
   })
+
+  it('pin preact exactly in the installed toolchain and the adapter dependency', () => {
+    expect(packageJson('../node_modules/preact/package.json').version).toBe(TOOLCHAIN_PINS.preact)
+    const adapter = dependencyVersions('../node_modules/@bilimusic/vite-bmplugin/package.json')
+    expect(adapter.get('preact')).toBe(TOOLCHAIN_PINS.preact)
+  })
 })

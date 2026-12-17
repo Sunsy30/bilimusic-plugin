@@ -197,6 +197,14 @@ the \`components\` arrays are unioned. \`package.json\` only supplies name and
 version; manifest.id defaults to the package name only when it already looks
 like \`author.tool\`, so keep setting it explicitly.
 
+## Preact version
+
+Standard views run on the Preact core provided by BiliMusic. Keep \`preact\` pinned
+to exactly \`"11.3.0"\` in \`package.json\` (no \`^\`, \`~\`, \`latest\` or other ranges):
+\`preact/hooks\` and the JSX runtime are bundled by \`@bilimusic/vite-bmplugin\` from
+its own 11.3.0 install, and builds reject other \`preact/*\` subpaths such as
+\`preact/compat\`.
+
 ## Preview the demo
 
 \`${pm} run build\` creates dist/plugin/production/${context.id}-${INITIAL_VERSION}.bmplugin.
