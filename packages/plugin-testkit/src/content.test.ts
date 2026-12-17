@@ -39,6 +39,19 @@ function fixture() {
   })
 }
 describe('content host', () => {
+  it('opens a standard page, delivers views.opened and accepts views.post state updates', async () => {
+    const kit = fixture()
+    await kit.activate(sdk => {
+      sdk.views.on('opened', async event => {
+        if (event.value.id !== 'home') return
+        await sdk.views.post(event.value.instance, 'state', {title: 'Pushed'})
+      })
+    })
+    const page = await kit.content.open('home', {title: 'Initial'})
+    expect(kit.content.pages.get(page)?.value).toEqual({title: 'Pushed'})
+    await kit.close()
+  })
+
   it('uses the real SDK dispatch path and scopes artwork and events to a page', async () => {
     const kit = fixture()
     const times: number[] = []

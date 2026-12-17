@@ -223,6 +223,13 @@ export function createContentHost(state: MockState) {
     return result
   }
   async function request(method: string, args: Json[], options?: {signal?: AbortSignal; programmatic?: true}) {
+    if (method === 'views.post') {
+      if (state.deactivated) stale()
+      const [instance, , value] = args
+      const page = pages.get(instance as string) ?? stale()
+      page.value = value as Json
+      return null
+    }
     const feature = contentFeatures.find(name => name === method)
     if (!feature) throw new PluginError('unsupported', 'Unsupported mock method: ' + method)
     const token = epoch
@@ -281,6 +288,7 @@ export function createContentHost(state: MockState) {
       features: [...contentFeatures]
     },
     pages: pages as ReadonlyMap<string, Readonly<Page>>,
+    open: (id: string, value: Json = null) => within(true, () => open(id, value)),
     command: (id: string, args: Json = null) =>
       within(true, () => runtime.dispatch('command', {id, args, context: {trigger: 'menu', userInitiated: true}})),
     send,
