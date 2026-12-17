@@ -1,4 +1,5 @@
 import type {Sdk} from '@bilimusic/plugin-sdk'
+import {sdkCodeOf} from './index/storage.ts'
 import {createSettings, type SettingsActions} from './settings/editor.ts'
 import {loadSources} from './sources/store.ts'
 import {registerKnowledgeTools} from './tools/register.ts'
@@ -31,9 +32,7 @@ async function hasSourceConfig(sdk: Sdk): Promise<boolean> {
     return loaded.revision !== null
   } catch (error) {
     await sdk.diagnostics
-      .log('warning', 'sources.config_unreadable', {
-        message: error instanceof Error ? error.message : String(error)
-      })
+      .log('warning', 'sources.config_unreadable', {code: sdkCodeOf(error) ?? 'unknown'})
       .catch(() => undefined)
     return false
   }

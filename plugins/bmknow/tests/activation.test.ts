@@ -87,22 +87,22 @@ describe('bmknow activation', () => {
       expect.objectContaining({
         level: 'warning',
         event: 'mcp.tool.registration_failed',
-        fields: expect.objectContaining({tool: 'sunsy30.bmknow.search'})
+        fields: {tool: 'sunsy30.bmknow.search', code: 'permission_denied'}
       }),
       expect.objectContaining({
         level: 'warning',
         event: 'mcp.tool.registration_failed',
-        fields: expect.objectContaining({tool: 'sunsy30.bmknow.read'})
+        fields: {tool: 'sunsy30.bmknow.read', code: 'permission_denied'}
       }),
       expect.objectContaining({
         level: 'warning',
         event: 'mcp.tool.registration_failed',
-        fields: expect.objectContaining({tool: 'sunsy30.bmknow.context'})
+        fields: {tool: 'sunsy30.bmknow.context', code: 'permission_denied'}
       }),
       expect.objectContaining({
         level: 'warning',
         event: 'mcp.tool.registration_failed',
-        fields: expect.objectContaining({tool: 'sunsy30.bmknow.status'})
+        fields: {tool: 'sunsy30.bmknow.status', code: 'permission_denied'}
       })
     ])
     await kit.close()
@@ -232,7 +232,8 @@ describe('bmknow activation', () => {
       pluginId: PLUGIN_ID,
       permissions: [{name: 'views.open', scope: {renderers: ['standard']}}, {name: 'storage.blob'}, {name: 'mcp.serve'}]
     })
-    kit.storage.get = () => Promise.reject(new Error('storage offline'))
+    const failure = Object.assign(new Error('storage offline: /secret/path'), {code: 'storage_unavailable'})
+    kit.storage.get = () => Promise.reject(failure)
     await kit.activate(activate)
     expect(kit.toolNames).toEqual([
       'sunsy30.bmknow.context',
@@ -244,9 +245,10 @@ describe('bmknow activation', () => {
       expect.objectContaining({
         level: 'warning',
         event: 'sources.config_unreadable',
-        fields: {message: 'storage offline'}
+        fields: {code: 'storage_unavailable'}
       })
     ])
+    expect(JSON.stringify(kit.logs)).not.toContain('/secret/path')
     await kit.close()
   })
 
