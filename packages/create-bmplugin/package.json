@@ -24,11 +24,11 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@bilimusic/plugin-tools": "1.4.0"
+    "@bilimusic/plugin-tools": "1.5.0"
   },
   "devDependencies": {
-    "@bilimusic/plugin-sdk": "1.7.0",
-    "@bilimusic/plugin-ui": "1.2.0",
+    "@bilimusic/plugin-sdk": "1.8.0",
+    "@bilimusic/plugin-ui": "1.3.0",
     "@bilimusic/vite-bmplugin": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@types/node": "catalog:",

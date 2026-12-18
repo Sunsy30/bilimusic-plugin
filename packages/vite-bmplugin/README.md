@@ -218,7 +218,9 @@ SDK 调用放在 `src/main.ts` 注册的处理函数里；后端同样没有 `UR
 适配器为每个标准页编译一个 ES 模块，`preact` 由宿主提供，其他依赖随页面打包，
 不支持动态导入、额外 asset 或第二个输出文件。
 
-图标文档放在 `src/icons`，通过 `contributes.icons` 声明局部名称。
+图标文档放在 `src/icons`，通过 `contributes.icons` 声明局部名称。视图、命令和插槽的 `icon`
+用 `{kind: 'host', id}` 引用宿主图标时要使用宿主公布的槽位名，插件自带图标用
+`{kind: 'plugin', id}` 并对应 `contributes.icons` 的局部名称。
 投稿前填写仓库和问题反馈地址，用 `vite-bmplugin publish --dry-run --registry-dir <path>` 检查合并结果。
 
 ## Sourcemap

@@ -22,9 +22,11 @@ written for plugin authors rather than for the monorepo.
 ### Changed
 
 - Plugin sources are resolved and type-checked against `@bilimusic/plugin-sdk`
-  1.7.0 and `@bilimusic/plugin-tools` 1.4.0. The SDK adds `sdk.mcp.registerTool`
-  and `unregisterTool`, the `mcp.serve` permission and the `standard-navigation`
-  contract entries; the tools package validates manifests that declare them.
+  1.8.0 and `@bilimusic/plugin-tools` 1.5.0. The SDK adds the `Surface`,
+  `Notice`, `Badge`, `Icon` and `Divider` standard components and restricts host
+  icon references to the published icon slots; `defineView`,
+  `defineStandardView`, commands, views and slots now reject unknown host icon
+  ids while `{kind: 'plugin', id}` keeps the local id rules.
 
 ## [0.3.0] - 2026-12-14
 

@@ -1,3 +1,5 @@
+import type {IconReference} from '@bilimusic/plugin-sdk'
+import {normalizeIconReference} from './command.js'
 import {normalizeStandardComponents} from './standard/components.js'
 import {assertKnownKeys, expectEnum, expectLocalId, expectRecord, expectString, fail} from './validation.js'
 
@@ -18,12 +20,7 @@ export type StandardComponent = string | ((props: never) => unknown) | (new (pro
 export type StandardComponentsInput = boolean | readonly StandardComponent[]
 
 /** A host icon reference accepted by a view declaration. */
-export interface ViewIconReference {
-  /** Whether the icon comes from the host or this plugin. */
-  kind: 'host' | 'plugin'
-  /** Icon id within the chosen source. */
-  id: string
-}
+export type ViewIconReference = IconReference
 
 /** Props passed to a standard view component. */
 export interface ViewProps<T> {
@@ -126,12 +123,7 @@ function validateCommon(view: Record<string, unknown>, label: string): void {
   if (view.presentation !== undefined)
     expectEnum(view.presentation, ['page', 'panel', 'dialog'] as const, `${label}.presentation`)
   if (view.skeleton !== undefined) expectEnum(view.skeleton, ['list', 'detail', 'grid'] as const, `${label}.skeleton`)
-  if (view.icon !== undefined) {
-    const icon = expectRecord(view.icon, `${label}.icon`)
-    assertKnownKeys(icon, ['kind', 'id'], `${label}.icon`)
-    expectEnum(icon.kind, ['host', 'plugin'] as const, `${label}.icon.kind`)
-    expectLocalId(icon.id, `${label}.icon.id`)
-  }
+  if (view.icon !== undefined) normalizeIconReference(view.icon, `${label}.icon`)
 }
 
 function validateComponents(value: unknown, label: string): void {

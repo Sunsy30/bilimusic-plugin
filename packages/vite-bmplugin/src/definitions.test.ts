@@ -32,7 +32,18 @@ describe('defineView', () => {
     expect(() => defineView({presentation: 'tab'} as never)).toThrow(/presentation must be one of/)
     expect(() => defineView({unknown: true} as never)).toThrow(/unknown field\(s\): unknown/)
     expect(() => defineView({components: ['Nope']} as never)).toThrow(/not a host component/)
-    expect(() => defineView({icon: {kind: 'host', id: 'Media/Play'}} as never)).toThrow(/icon\.id must match/)
+    expect(() => defineView({icon: {kind: 'host', id: 'Media/Play'}} as never)).toThrow(
+      /icon\.id must be a host icon slot/
+    )
+    expect(() => defineView({icon: {kind: 'host', id: 'media-play'}} as never)).toThrow(
+      /icon\.id must be a host icon slot/
+    )
+    expect(() => defineView({icon: {kind: 'plugin', id: 'Media/Play'}} as never)).toThrow(/icon\.id must match/)
+  })
+
+  it('accepts host icon slots in view declarations', () => {
+    const icon = {kind: 'host', id: 'calendar-days'} as const
+    expect(defineView({icon}).icon).toEqual(icon)
   })
 })
 
@@ -116,6 +127,15 @@ describe('defineIconTheme', () => {
 })
 
 describe('defineCommand', () => {
+  it('accepts host icon slots and rejects unknown host slots', () => {
+    const handler = (): void => {}
+    const icon = {kind: 'host', id: 'calendar-days'} as const
+    expect(defineCommand({title: 'Play', icon, handler}).manifest.icon).toEqual(icon)
+    expect(() => defineCommand({title: 'Play', icon: {kind: 'host', id: 'media-play'} as never, handler})).toThrow(
+      /command\.icon\.id must be a host icon slot/
+    )
+  })
+
   it('returns a frozen command definition with a handler', () => {
     const handler = (): void => {}
     const command = defineCommand({title: 'Play', placements: ['commandPalette'], handler})
