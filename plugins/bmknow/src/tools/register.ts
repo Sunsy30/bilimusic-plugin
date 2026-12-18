@@ -1,5 +1,6 @@
 import type {Json, Sdk} from '@bilimusic/plugin-sdk'
 import {assertToolCatalog, KNOWLEDGE_TOOLS} from './catalog.ts'
+import {sdkCodeOf} from '../index/storage.ts'
 import {contextTool, CONTEXT_TOOL} from './context.ts'
 import type {ToolDescriptor} from './descriptor.ts'
 import {readTool, READ_TOOL} from './read.ts'
@@ -54,7 +55,7 @@ export async function registerKnowledgeTools(sdk: Sdk, options: {sources?: boole
       await sdk.diagnostics
         .log('warning', 'mcp.tool.registration_failed', {
           tool: tool.name,
-          message: error instanceof Error ? error.message : String(error)
+          code: sdkCodeOf(error) ?? 'unknown'
         })
         .catch(() => undefined)
     }

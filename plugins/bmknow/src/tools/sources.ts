@@ -100,7 +100,7 @@ export function describeSource(sources: readonly SourceConfig[], args: unknown):
     throw new ToolInputError('id', 'must be a non-empty string')
   }
   const source = sources.find(candidate => candidate.id === record.id)
-  if (source === undefined) throw new ToolInputError('id', `unknown source: ${record.id}`)
+  if (source === undefined) throw new ToolInputError('id', 'unknown source')
   return summarize(source)
 }
 

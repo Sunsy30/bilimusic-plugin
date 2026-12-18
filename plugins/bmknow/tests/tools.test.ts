@@ -70,6 +70,14 @@ describe('describeSource', () => {
     expect(fieldOf(() => describeSource(SOURCES, {id: 42}))).toBe('id')
     expect(fieldOf(() => describeSource(SOURCES, {id: 'missing'}))).toBe('id')
     expect(fieldOf(() => describeSource(SOURCES, {id: 'alpha', extra: true}))).toBe('extra')
+    let message = ''
+    try {
+      describeSource(SOURCES, {id: 'missing secret text'})
+    } catch (error) {
+      message = error instanceof Error ? error.message : ''
+    }
+    expect(message).toBe('id: unknown source')
+    expect(message).not.toContain('secret')
   })
 })
 
