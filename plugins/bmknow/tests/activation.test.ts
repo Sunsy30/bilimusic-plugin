@@ -157,6 +157,43 @@ describe('bmknow activation', () => {
     await kit.close()
   })
 
+  it('pushes the loaded settings state when the settings view opens', async () => {
+    const kit = createTestkit({
+      pluginId: PLUGIN_ID,
+      permissions: [
+        {name: 'views.open', scope: {renderers: ['standard']}},
+        {name: 'storage.blob'},
+        {name: 'files.read'},
+        {name: 'mcp.serve', required: false}
+      ],
+      unavailablePermissions: ['mcp.serve'],
+      contributes: {
+        views: [
+          {
+            id: 'settings',
+            title: '知识库设置',
+            presentation: 'page',
+            renderer: 'standard',
+            registration: 'settings',
+            uiEntry: 'code/settings.js'
+          }
+        ]
+      }
+    })
+    await kit.storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: [SOURCE]} as never}})
+    await kit.activate(activate)
+    const page = await kit.content.open('settings', null)
+    expect(kit.content.pages.get(page)?.value).toMatchObject({
+      loaded: true,
+      error: '',
+      sources: [{id: 'notes', title: 'Notes', enabled: true, documents: 0}],
+      index: {state: 'empty'}
+    })
+    const refreshed = await kit.content.send(page, 'refresh')
+    expect(refreshed).toMatchObject({loaded: true, sources: [{id: 'notes'}]})
+    await kit.close()
+  })
+
   it('registers and serves the source tools when a configuration is persisted', async () => {
     const kit = await activated({[SOURCES_KEY]: {schema: 1, sources: [SOURCE]}})
     expect(kit.toolNames).toEqual([

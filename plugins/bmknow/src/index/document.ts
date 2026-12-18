@@ -51,7 +51,15 @@ function fileStem(path: string): string {
   return dot > 0 ? name.slice(0, dot) : name
 }
 
-function expectPath(path: string): string {
+/**
+ * Validates and trims a document path relative to its source. Absolute paths,
+ * drive letters and `..` segments are rejected so a path can never escape its
+ * source directory or collide with another source's documents.
+ *
+ * @param path - Candidate relative path.
+ * @returns The trimmed relative path.
+ */
+export function normalizeDocumentPath(path: string): string {
   if (typeof path !== 'string') throw bmknowError('invalid_document', 'document.path: must be a string')
   const trimmed = path.trim()
   if (trimmed.length === 0) throw bmknowError('invalid_document', 'document.path: must not be empty')
@@ -99,7 +107,7 @@ export function prepareDocument(
   input: DocumentInput,
   options: DocumentChunkOptions
 ): PreparedDocument {
-  const path = expectPath(input.path)
+  const path = normalizeDocumentPath(input.path)
   const docId = `${sourceId}/${path}`
   if (docId.length > MAX_DOCUMENT_ID) {
     throw bmknowError('invalid_document', `document.id: must be at most ${String(MAX_DOCUMENT_ID)} characters`)

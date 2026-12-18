@@ -1,4 +1,4 @@
-import {createMockStorage} from '@bilimusic/plugin-testkit'
+import {createMockBlobApi, createMockStorage} from '@bilimusic/plugin-testkit'
 import {describe, expect, it} from 'vitest'
 import {createSettings} from '../src/settings/editor.ts'
 import {DEFAULT_DRAFT} from '../src/settings/defaults.ts'
@@ -7,7 +7,8 @@ import {SOURCES_KEY} from '../src/sources/store.ts'
 
 function editor() {
   const storage = createMockStorage()
-  return {settings: createSettings({storage}), storage}
+  const blob = createMockBlobApi()
+  return {settings: createSettings({storage, blob}), storage, blob}
 }
 
 describe('settings editor', () => {
@@ -116,7 +117,7 @@ describe('settings editor', () => {
         return storage.commit(input)
       }
     }
-    const settings = createSettings({storage: racing})
+    const settings = createSettings({storage: racing, blob: createMockBlobApi()})
     const state = await settings.submit()
     expect(state.error).toBe('配置已被其它窗口修改，请重试。')
     expect(state.output).toBe('')
@@ -136,7 +137,7 @@ describe('settings editor', () => {
       },
       commit: (input: Parameters<typeof storage.commit>[0]) => storage.commit(input)
     }
-    const settings = createSettings({storage: racing})
+    const settings = createSettings({storage: racing, blob: createMockBlobApi()})
     const state = await settings.submit()
     expect(state.error).toBe('配置已被其它窗口修改，请重试。')
     expect(storage.snapshot().get(SOURCES_KEY)?.value).toEqual({schema: 1, sources: []})
@@ -219,7 +220,7 @@ describe('settings editor', () => {
       },
       commit: (input: Parameters<typeof storage.commit>[0]) => storage.commit(input)
     }
-    const settings = createSettings({storage: racing})
+    const settings = createSettings({storage: racing, blob: createMockBlobApi()})
     expect((await settings.submit()).recoverable).toBe(true)
     race = true
     const conflicted = await settings.overwrite()
@@ -228,7 +229,7 @@ describe('settings editor', () => {
 
     const intact = createMockStorage()
     await intact.commit({set: {[SOURCES_KEY]: {schema: 1, sources: []}}})
-    const fresh = createSettings({storage: intact})
+    const fresh = createSettings({storage: intact, blob: createMockBlobApi()})
     const rejected = await fresh.overwrite()
     expect(rejected.error).toBe('当前来源配置完好，无需覆盖保存。')
     expect(rejected.recoverable).toBe(false)
@@ -246,7 +247,7 @@ describe('settings editor', () => {
         return storage.commit(input)
       }
     }
-    const settings = createSettings({storage: flaky})
+    const settings = createSettings({storage: flaky, blob: createMockBlobApi()})
     expect((await settings.submit()).recoverable).toBe(true)
     const failed = await settings.overwrite()
     expect(failed.error).toBe('配置保存失败：storage offline')
@@ -258,7 +259,7 @@ describe('settings editor', () => {
   it('clears recovery when the stored envelope becomes a future schema', async () => {
     const storage = createMockStorage()
     await storage.commit({set: {[SOURCES_KEY]: {schema: 1, sources: 'damaged'}}})
-    const settings = createSettings({storage})
+    const settings = createSettings({storage, blob: createMockBlobApi()})
     expect((await settings.submit()).recoverable).toBe(true)
     await storage.commit({set: {[SOURCES_KEY]: {schema: 2, sources: []} as never}})
     const rejected = await settings.overwrite()
