@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.backend.tsbuildinfo"
+  },
+  "include": ["src", "tests", "vite.config.ts", "vitest.config.ts", "bmplugin.config.ts"],
+  "exclude": ["src/views/**/*.tsx"]
+}
