@@ -229,7 +229,11 @@ describe('scaffold generation', () => {
     expect(readme).toContain('Merge priority')
     expect(readme).toContain('## Preview the demo')
     expect(readme).toContain('Standard pages are rendered by BiliMusic')
+    expect(readme).toContain('## Preact version')
+    expect(readme).toContain('exactly `"11.3.0"`')
     const pkg = await readJson(standard.directory, 'package.json')
+    const dependencies = pkg.dependencies as Record<string, string>
+    expect(dependencies.preact).toBe(TOOLCHAIN_PINS.preact)
     expect(readme).toContain(`dist/plugin/production/${standard.options.id}-${String(pkg.version)}.bmplugin`)
     expect(config).toContain(`id: "${standard.options.id}"`)
   })

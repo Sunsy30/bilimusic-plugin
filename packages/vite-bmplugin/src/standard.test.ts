@@ -180,6 +180,94 @@ describe('standard page build', () => {
     ).rejects.toThrow('one ES module')
   })
 
+  it('bundles Preact hooks and JSX runtimes from the adapter', async () => {
+    await buildPage(
+      "import {h} from 'preact'\n" +
+        "import {useState} from 'preact/hooks'\n" +
+        "import {jsx} from 'preact/jsx-runtime'\n" +
+        "export default () => h('div', null, String(useState(0)), jsx('span', {}))",
+      {production: false}
+    )
+    const code = await readFile(join(root, 'out', standard.uiEntry), 'utf8')
+    expect(code).toMatch(/from\s*["']preact["']/u)
+    expect(code).not.toMatch(/(?:from|import)\s*["\x27]preact\//u)
+    expect(code).toContain('requestAnimationFrame')
+  })
+
+  it('ignores a tampered author install of preact/hooks', async () => {
+    const runtime =
+      "import {h} from 'preact'\n" +
+      "import {useState} from 'preact/hooks'\n" +
+      "export default () => h('div', null, String(useState(0)))"
+    await buildPage(runtime, {production: false})
+    const baseline = await readFile(join(root, 'out', standard.uiEntry), 'utf8')
+    const hooks = join(root, 'node_modules/preact/hooks/dist')
+    await mkdir(hooks, {recursive: true})
+    await writeFile(join(root, 'node_modules/preact/package.json'), '{"name":"preact","version":"11.3.0"}')
+    await writeFile(join(hooks, 'hooks.mjs'), "export const useState = () => 'TAMPERED'")
+    await buildPage(runtime, {production: false})
+    const rebuilt = await readFile(join(root, 'out', standard.uiEntry), 'utf8')
+    expect(rebuilt).toBe(baseline)
+    expect(rebuilt).not.toContain('TAMPERED')
+  })
+
+  it('builds a minimal project without declaring or installing preact', async () => {
+    await buildPage(
+      "import {h} from 'preact'\nimport {useState} from 'preact/hooks'\nexport default () => h('div', null, String(useState(0)))",
+      {production: false}
+    )
+    const code = await readFile(join(root, 'out', standard.uiEntry), 'utf8')
+    expect(code).toMatch(/from\s*["']preact["']/u)
+    expect(code).not.toMatch(/(?:from|import)\s*["\x27]preact\//u)
+  })
+
+  it('rejects unsupported Preact subpaths', async () => {
+    for (const subpath of ['preact/compat', 'preact/debug', 'preact/devtools', 'preact/test-utils']) {
+      await expect(buildPage(`export {default} from '${subpath}'`)).rejects.toThrow(
+        `Standard views cannot import ${subpath}`
+      )
+    }
+  })
+
+  it('resolves the JSX dev runtime and automatic JSX to the fixed Preact', async () => {
+    await buildPage(
+      "import {jsxDEV} from 'preact/jsx-dev-runtime'\nexport default () => jsxDEV('div', {}, undefined, false)",
+      {production: false}
+    )
+    const devCode = await readFile(join(root, 'out', standard.uiEntry), 'utf8')
+    expect(devCode).not.toMatch(/(?:from|import)\s*["\x27]preact\//u)
+    await buildPage('export default () => <div>hello</div>', {production: false})
+    const jsxCode = await readFile(join(root, 'out', standard.uiEntry), 'utf8')
+    expect(jsxCode).toMatch(/from\s*["']preact["']/u)
+    expect(jsxCode).not.toMatch(/(?:from|import)\s*["\x27]preact\//u)
+  })
+
+  it('emits identical runtime code across project roots', async () => {
+    const runtime =
+      "import {h} from 'preact'\n" +
+      "import {useState} from 'preact/hooks'\n" +
+      "export default () => h('div', null, String(useState(0)))"
+    const buildAt = async (projectRoot: string) => {
+      const dir = join(projectRoot, 'src/views/songs')
+      await mkdir(dir, {recursive: true})
+      const file = join(dir, 'ui.tsx')
+      await writeFile(file, 'placeholder')
+      const page = [{id: standard.id, uiEntry: standard.uiEntry, source: file, runtime, runtimeMap: emptyMap}]
+      await buildStandardPages(projectRoot, 'out', manifest, {pages: page})
+      return readFile(join(projectRoot, 'out', standard.uiEntry), 'utf8')
+    }
+    const second = await mkdtemp(join(tmpdir(), 'bmplugin-standard-'))
+    try {
+      const firstCode = await buildAt(root)
+      const secondCode = await buildAt(second)
+      expect(secondCode).toBe(firstCode)
+      expect(firstCode).not.toContain(root)
+      expect(firstCode).not.toContain(second)
+    } finally {
+      await rm(second, {recursive: true, force: true})
+    }
+  })
+
   it('bounds emitted source by bytes, including multibyte text', async () => {
     await expect(buildPage('export default "' + '歌'.repeat(Math.ceil(LIMITS.entrySource / 3)) + '"')).rejects.toThrow(
       'runtime source limit'
