@@ -26,12 +26,12 @@
     "plugin:publish": "vite-bmplugin publish"
   },
   "dependencies": {
-    "@bilimusic/plugin-sdk": "1.7.0",
-    "@bilimusic/plugin-ui": "1.2.0",
+    "@bilimusic/plugin-sdk": "1.8.0",
+    "@bilimusic/plugin-ui": "1.3.0",
     "preact": "11.3.0"
   },
   "devDependencies": {
-    "@bilimusic/plugin-tools": "1.4.0",
+    "@bilimusic/plugin-tools": "1.5.0",
     "@bilimusic/vite-bmplugin": "workspace:^",
     "typescript": "catalog:",
     "vite": "catalog:",

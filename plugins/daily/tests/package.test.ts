@@ -70,7 +70,20 @@ describe('daily plugin package', () => {
         renderer: 'standard',
         registration: 'daily',
         uiEntry: 'code/daily/ui.js',
-        components: ['Artwork', 'Button', 'Input', 'Menu', 'Stack', 'Tabs', 'Text'],
+        components: [
+          'Artwork',
+          'Badge',
+          'Button',
+          'Divider',
+          'Icon',
+          'Input',
+          'Menu',
+          'Notice',
+          'Stack',
+          'Surface',
+          'Tabs',
+          'Text'
+        ],
         skeleton: 'list',
         icon: {kind: 'plugin', id: 'entry'}
       }
