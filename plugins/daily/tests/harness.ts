@@ -13,6 +13,50 @@ export function codedError(code: string, message = code, extra: Record<string, u
   return Object.assign(new Error(message), {code, ...extra})
 }
 
+export type DiagnosticPayload = Record<string, unknown> | unknown[] | string | number | boolean | null
+
+export type DiagnosticResponder =
+  | DiagnosticPayload
+  | ((input: {connection: Handle; signal?: AbortSignal}) => DiagnosticPayload | Promise<DiagnosticPayload>)
+
+const defaultEntitlement = {
+  profile: {
+    vipType: 11,
+    vipRights: {
+      associator: {rights: true},
+      musicPackage: {rights: true},
+      redplus: {rights: false},
+      redVipLevel: 7
+    }
+  }
+}
+
+const defaultDailyDiagnostic = {
+  data: {
+    dailySongs: [
+      {fee: 1, privilege: {fee: 1, st: 0, pl: 128000, fl: 320000, maxbr: 999000}},
+      {fee: 0, privilege: {fee: 0, st: 0, pl: 128000, fl: 320000, maxbr: 999000}}
+    ]
+  }
+}
+
+async function diagnosticResponse(
+  route: 'netease.account-entitlement' | 'netease.daily-songs-diagnostic',
+  connection: Handle,
+  signal: AbortSignal | undefined,
+  diagnostic: HarnessOptions['diagnostic']
+): Promise<Json> {
+  const field = route === 'netease.account-entitlement' ? 'entitlement' : 'songs'
+  const fallback = route === 'netease.account-entitlement' ? defaultEntitlement : defaultDailyDiagnostic
+  const configuredValue =
+    diagnostic && Object.hasOwn(diagnostic, field)
+      ? (diagnostic as Record<string, DiagnosticResponder>)[field]
+      : fallback
+  const data = typeof configuredValue === 'function' ? await configuredValue({connection, signal}) : configuredValue
+  signal?.throwIfAborted()
+  return (data ?? null) as Json
+}
+
 export type HarnessOptions = {
   accounts?: Account[]
   connectResult?: Account
@@ -20,6 +64,10 @@ export type HarnessOptions = {
   legacy?: unknown | ((day: string | undefined) => unknown)
   upstream?: unknown | ((connection: string) => unknown)
   storageSeed?: Record<string, Record<string, unknown>>
+  diagnostic?: {
+    entitlement?: DiagnosticResponder
+    songs?: DiagnosticResponder
+  }
   capabilities?: Record<string, {granted?: boolean}>
   protocols?: Record<string, number>
   catalog?: Record<string, unknown>
@@ -70,9 +118,17 @@ export async function setup(options: HarnessOptions = {}) {
     accounts: {
       list: async () => accounts,
       connect: async () => (options.connect ? options.connect() : (options.connectResult ?? accounts[0])),
-      async request({route, connection, query}: {route: string; connection: Handle; query?: Record<string, unknown>}) {
+      async request(
+        {route, connection, query}: {route: string; connection: Handle; query?: Record<string, unknown>},
+        callOptions?: {signal?: AbortSignal}
+      ) {
+        callOptions?.signal?.throwIfAborted()
         requests.push({route, connection, query})
         if (query?.selectionOnly) return {status: 200, data: {selected: connection === options.preferred}}
+        if (route === 'netease.account-entitlement' || route === 'netease.daily-songs-diagnostic') {
+          const data = await diagnosticResponse(route, connection, callOptions?.signal, options.diagnostic)
+          return {status: 200, data}
+        }
         if (route === 'netease.legacy-daily') {
           const data =
             typeof options.legacy === 'function'
