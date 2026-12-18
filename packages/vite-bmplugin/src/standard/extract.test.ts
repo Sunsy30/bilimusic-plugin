@@ -92,9 +92,20 @@ export default defineStandardView({components: [Button], ui: preactView(App)})
     expect(extracted.runtime).not.toContain('__bmplugin_preactView')
   })
 
-  it('rejects missing components, unknown components and non-static metadata', () => {
+  it('parses components auto-discovery switches', () => {
     const base = `${header}\nexport default defineStandardView({`
-    expect(() => extractStandardView('ui.tsx', `${base}ui: () => null})`)).toThrow(/components is required/)
+    expect(extractStandardView('ui.tsx', `${base}ui: () => null})`).metadata).toEqual({autoComponents: true})
+    expect(extractStandardView('ui.tsx', `${base}components: true, ui: () => null})`).metadata).toEqual({
+      autoComponents: true
+    })
+    expect(extractStandardView('ui.tsx', `${base}components: false, ui: () => null})`).metadata).toEqual({})
+    expect(() => extractStandardView('ui.tsx', `${base}components: 1, ui: () => null})`)).toThrow(
+      /components must be an array literal, true or false/
+    )
+  })
+
+  it('rejects unknown components and non-static metadata', () => {
+    const base = `${header}\nexport default defineStandardView({`
     expect(() => extractStandardView('ui.tsx', `${base}components: ['Nope'], ui: () => null})`)).toThrow(
       /Unknown host component/
     )

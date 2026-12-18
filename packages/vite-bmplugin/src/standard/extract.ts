@@ -13,7 +13,10 @@ export interface StandardViewMetadata {
   title?: string
   presentation?: 'page' | 'panel' | 'dialog'
   registration?: string
-  components: string[]
+  /** Explicit host components from a `components: [...]` array. */
+  components?: string[]
+  /** True when `components` is true or omitted and the build should auto-discover host components. */
+  autoComponents?: true
   fallback?: string
   skeleton?: 'list' | 'detail' | 'grid'
   icon?: {kind: 'host' | 'plugin'; id: string}
@@ -157,7 +160,7 @@ function bindName(name: string, scopes: readonly Set<string>[]): void {
   scopes[scopes.length - 1]?.add(name)
 }
 
-function bindPattern(pattern: AstNode, scopes: Set<string>[], references: Set<string>): void {
+function bindPattern(pattern: AstNode, scopes: Set<string>[], references: Set<string>, usages?: Set<string>): void {
   const type = nodeType(pattern)
   if (type === 'Identifier') {
     bindName(String(pattern.name), scopes)
@@ -167,54 +170,59 @@ function bindPattern(pattern: AstNode, scopes: Set<string>[], references: Set<st
     for (const property of nodeArray(pattern, 'properties')) {
       if (nodeType(property) === 'RestElement') {
         const argument = childNode(property, 'argument')
-        if (argument !== undefined) bindPattern(argument, scopes, references)
+        if (argument !== undefined) bindPattern(argument, scopes, references, usages)
         continue
       }
       if (property.computed === true) {
         const key = childNode(property, 'key')
-        if (key !== undefined) collectReferences(key, scopes, references)
+        if (key !== undefined) collectReferences(key, scopes, references, usages)
       }
       const value = childNode(property, 'value')
-      if (value !== undefined) bindPattern(value, scopes, references)
+      if (value !== undefined) bindPattern(value, scopes, references, usages)
     }
     return
   }
   if (type === 'ArrayPattern') {
-    for (const element of nodeArray(pattern, 'elements')) bindPattern(element, scopes, references)
+    for (const element of nodeArray(pattern, 'elements')) bindPattern(element, scopes, references, usages)
     return
   }
   if (type === 'AssignmentPattern') {
     const right = childNode(pattern, 'right')
-    if (right !== undefined) collectReferences(right, scopes, references)
+    if (right !== undefined) collectReferences(right, scopes, references, usages)
     const left = childNode(pattern, 'left')
-    if (left !== undefined) bindPattern(left, scopes, references)
+    if (left !== undefined) bindPattern(left, scopes, references, usages)
     return
   }
   if (type === 'RestElement') {
     const argument = childNode(pattern, 'argument')
-    if (argument !== undefined) bindPattern(argument, scopes, references)
+    if (argument !== undefined) bindPattern(argument, scopes, references, usages)
     return
   }
   if (type === 'TSParameterProperty') {
     const parameter = childNode(pattern, 'parameter')
-    if (parameter !== undefined) bindPattern(parameter, scopes, references)
+    if (parameter !== undefined) bindPattern(parameter, scopes, references, usages)
     return
   }
-  collectReferences(pattern, scopes, references)
+  collectReferences(pattern, scopes, references, usages)
 }
 
-function collectDecorators(node: AstNode, scopes: Set<string>[], references: Set<string>): void {
-  for (const decorator of nodeArray(node, 'decorators')) collectReferences(decorator, scopes, references)
+function collectDecorators(node: AstNode, scopes: Set<string>[], references: Set<string>, usages?: Set<string>): void {
+  for (const decorator of nodeArray(node, 'decorators')) collectReferences(decorator, scopes, references, usages)
 }
 
-function collectFunctionReferences(node: AstNode, scopes: Set<string>[], references: Set<string>): void {
+function collectFunctionReferences(
+  node: AstNode,
+  scopes: Set<string>[],
+  references: Set<string>,
+  usages?: Set<string>
+): void {
   const id = childNode(node, 'id')
   if (id !== undefined) bindName(String(id.name), scopes)
   scopes.push(new Set())
   if (id !== undefined && nodeType(node) === 'FunctionExpression') bindName(String(id.name), scopes)
-  for (const param of nodeArray(node, 'params')) bindPattern(param, scopes, references)
+  for (const param of nodeArray(node, 'params')) bindPattern(param, scopes, references, usages)
   const body = childNode(node, 'body')
-  if (body !== undefined) collectReferences(body, scopes, references)
+  if (body !== undefined) collectReferences(body, scopes, references, usages)
   scopes.pop()
 }
 
@@ -224,11 +232,11 @@ function collectFunctionReferences(node: AstNode, scopes: Set<string>[], referen
  * an enclosing local scope. Matching the AST avoids the false positives a text
  * search would produce from comments, strings and property names.
  */
-function collectReferences(node: AstNode, scopes: Set<string>[], references: Set<string>): void {
+function collectReferences(node: AstNode, scopes: Set<string>[], references: Set<string>, usages?: Set<string>): void {
   const type = nodeType(node)
   if (wrapperExpressions.has(type)) {
     const expression = childNode(node, 'expression')
-    if (expression !== undefined) collectReferences(expression, scopes, references)
+    if (expression !== undefined) collectReferences(expression, scopes, references, usages)
     return
   }
   if (type.startsWith('TS')) return
@@ -236,6 +244,7 @@ function collectReferences(node: AstNode, scopes: Set<string>[], references: Set
     case 'Identifier':
     case 'JSXIdentifier': {
       const name = String(node.name)
+      usages?.add(name)
       if (!isBound(name, scopes)) references.add(name)
       return
     }
@@ -248,39 +257,39 @@ function collectReferences(node: AstNode, scopes: Set<string>[], references: Set
     case 'ExportAllDeclaration':
       return
     case 'TemplateLiteral':
-      for (const expression of nodeArray(node, 'expressions')) collectReferences(expression, scopes, references)
+      for (const expression of nodeArray(node, 'expressions')) collectReferences(expression, scopes, references, usages)
       return
     case 'ExportNamedDeclaration':
     case 'ExportDefaultDeclaration': {
       const declaration = childNode(node, 'declaration')
-      if (declaration !== undefined) collectReferences(declaration, scopes, references)
+      if (declaration !== undefined) collectReferences(declaration, scopes, references, usages)
       return
     }
     case 'VariableDeclaration': {
       for (const declarator of nodeArray(node, 'declarations')) {
         const init = childNode(declarator, 'init')
-        if (init !== undefined) collectReferences(init, scopes, references)
+        if (init !== undefined) collectReferences(init, scopes, references, usages)
         const id = childNode(declarator, 'id')
-        if (id !== undefined) bindPattern(id, scopes, references)
+        if (id !== undefined) bindPattern(id, scopes, references, usages)
       }
       return
     }
     case 'FunctionDeclaration':
     case 'FunctionExpression':
     case 'ArrowFunctionExpression':
-      collectFunctionReferences(node, scopes, references)
+      collectFunctionReferences(node, scopes, references, usages)
       return
     case 'ClassDeclaration':
     case 'ClassExpression': {
-      collectDecorators(node, scopes, references)
+      collectDecorators(node, scopes, references, usages)
       const id = childNode(node, 'id')
       if (id !== undefined && nodeType(node) === 'ClassDeclaration') bindName(String(id.name), scopes)
       scopes.push(new Set())
       if (id !== undefined && nodeType(node) === 'ClassExpression') bindName(String(id.name), scopes)
       const superClass = childNode(node, 'superClass')
-      if (superClass !== undefined) collectReferences(superClass, scopes, references)
+      if (superClass !== undefined) collectReferences(superClass, scopes, references, usages)
       const body = childNode(node, 'body')
-      if (body !== undefined) collectReferences(body, scopes, references)
+      if (body !== undefined) collectReferences(body, scopes, references, usages)
       scopes.pop()
       return
     }
@@ -288,7 +297,7 @@ function collectReferences(node: AstNode, scopes: Set<string>[], references: Set
       scopes.push(new Set())
       for (const key of ['init', 'test', 'update', 'body'] as const) {
         const child = childNode(node, key)
-        if (child !== undefined) collectReferences(child, scopes, references)
+        if (child !== undefined) collectReferences(child, scopes, references, usages)
       }
       scopes.pop()
       return
@@ -297,36 +306,36 @@ function collectReferences(node: AstNode, scopes: Set<string>[], references: Set
     case 'ForOfStatement': {
       scopes.push(new Set())
       const left = childNode(node, 'left')
-      if (left !== undefined) collectReferences(left, scopes, references)
+      if (left !== undefined) collectReferences(left, scopes, references, usages)
       const right = childNode(node, 'right')
-      if (right !== undefined) collectReferences(right, scopes, references)
+      if (right !== undefined) collectReferences(right, scopes, references, usages)
       const body = childNode(node, 'body')
-      if (body !== undefined) collectReferences(body, scopes, references)
+      if (body !== undefined) collectReferences(body, scopes, references, usages)
       scopes.pop()
       return
     }
     case 'SwitchStatement': {
       const discriminant = childNode(node, 'discriminant')
-      if (discriminant !== undefined) collectReferences(discriminant, scopes, references)
+      if (discriminant !== undefined) collectReferences(discriminant, scopes, references, usages)
       scopes.push(new Set())
-      for (const switchCase of nodeArray(node, 'cases')) collectReferences(switchCase, scopes, references)
+      for (const switchCase of nodeArray(node, 'cases')) collectReferences(switchCase, scopes, references, usages)
       scopes.pop()
       return
     }
     case 'BlockStatement':
     case 'StaticBlock': {
       scopes.push(new Set())
-      for (const statement of nodeArray(node, 'body')) collectReferences(statement, scopes, references)
+      for (const statement of nodeArray(node, 'body')) collectReferences(statement, scopes, references, usages)
       scopes.pop()
       return
     }
     case 'MemberExpression':
     case 'OptionalMemberExpression': {
       const object = childNode(node, 'object')
-      if (object !== undefined) collectReferences(object, scopes, references)
+      if (object !== undefined) collectReferences(object, scopes, references, usages)
       if (node.computed === true) {
         const property = childNode(node, 'property')
-        if (property !== undefined) collectReferences(property, scopes, references)
+        if (property !== undefined) collectReferences(property, scopes, references, usages)
       }
       return
     }
@@ -334,56 +343,56 @@ function collectReferences(node: AstNode, scopes: Set<string>[], references: Set
     case 'MethodDefinition':
     case 'PropertyDefinition':
     case 'AccessorProperty': {
-      collectDecorators(node, scopes, references)
+      collectDecorators(node, scopes, references, usages)
       if (node.computed === true) {
         const key = childNode(node, 'key')
-        if (key !== undefined) collectReferences(key, scopes, references)
+        if (key !== undefined) collectReferences(key, scopes, references, usages)
       }
       const value = childNode(node, 'value')
-      if (value !== undefined) collectReferences(value, scopes, references)
+      if (value !== undefined) collectReferences(value, scopes, references, usages)
       return
     }
     case 'JSXElement': {
       const opening = childNode(node, 'openingElement')
-      if (opening !== undefined) collectReferences(opening, scopes, references)
-      for (const child of nodeArray(node, 'children')) collectReferences(child, scopes, references)
+      if (opening !== undefined) collectReferences(opening, scopes, references, usages)
+      for (const child of nodeArray(node, 'children')) collectReferences(child, scopes, references, usages)
       return
     }
     case 'JSXOpeningElement': {
       const name = childNode(node, 'name')
-      if (name !== undefined) collectReferences(name, scopes, references)
-      for (const attribute of nodeArray(node, 'attributes')) collectReferences(attribute, scopes, references)
+      if (name !== undefined) collectReferences(name, scopes, references, usages)
+      for (const attribute of nodeArray(node, 'attributes')) collectReferences(attribute, scopes, references, usages)
       return
     }
     case 'JSXClosingElement':
       return
     case 'JSXMemberExpression': {
       const object = childNode(node, 'object')
-      if (object !== undefined) collectReferences(object, scopes, references)
+      if (object !== undefined) collectReferences(object, scopes, references, usages)
       return
     }
     case 'JSXAttribute': {
       const value = childNode(node, 'value')
-      if (value !== undefined) collectReferences(value, scopes, references)
+      if (value !== undefined) collectReferences(value, scopes, references, usages)
       return
     }
     case 'JSXSpreadAttribute': {
       const argument = childNode(node, 'argument')
-      if (argument !== undefined) collectReferences(argument, scopes, references)
+      if (argument !== undefined) collectReferences(argument, scopes, references, usages)
       return
     }
     case 'JSXExpressionContainer': {
       const expression = childNode(node, 'expression')
-      if (expression !== undefined) collectReferences(expression, scopes, references)
+      if (expression !== undefined) collectReferences(expression, scopes, references, usages)
       return
     }
     case 'JSXFragment': {
-      for (const child of nodeArray(node, 'children')) collectReferences(child, scopes, references)
+      for (const child of nodeArray(node, 'children')) collectReferences(child, scopes, references, usages)
       return
     }
     case 'LabeledStatement': {
       const body = childNode(node, 'body')
-      if (body !== undefined) collectReferences(body, scopes, references)
+      if (body !== undefined) collectReferences(body, scopes, references, usages)
       return
     }
     case 'BreakStatement':
@@ -392,23 +401,23 @@ function collectReferences(node: AstNode, scopes: Set<string>[], references: Set
     case 'CatchClause': {
       scopes.push(new Set())
       const param = childNode(node, 'param')
-      if (param !== undefined) bindPattern(param, scopes, references)
+      if (param !== undefined) bindPattern(param, scopes, references, usages)
       const body = childNode(node, 'body')
-      if (body !== undefined) collectReferences(body, scopes, references)
+      if (body !== undefined) collectReferences(body, scopes, references, usages)
       scopes.pop()
       return
     }
     default:
-      walkChildren(node, scopes, references)
+      walkChildren(node, scopes, references, usages)
   }
 }
 
-function walkChildren(node: AstNode, scopes: Set<string>[], references: Set<string>): void {
+function walkChildren(node: AstNode, scopes: Set<string>[], references: Set<string>, usages?: Set<string>): void {
   for (const [key, value] of Object.entries(node)) {
     if (nonChildKeys.has(key)) continue
-    if (isNode(value)) collectReferences(value, scopes, references)
+    if (isNode(value)) collectReferences(value, scopes, references, usages)
     else if (Array.isArray(value)) {
-      for (const item of value) if (isNode(item)) collectReferences(item, scopes, references)
+      for (const item of value) if (isNode(item)) collectReferences(item, scopes, references, usages)
     }
   }
 }
@@ -699,16 +708,25 @@ function readMetadata(
   const skeletonValue = field('skeleton')
   const iconValue = field('icon')
   const componentsValue = field('components')
-  if (componentsValue === undefined) fail('defineStandardView.components is required')
-  const componentsNode = unwrap(componentsValue)
-  if (nodeType(componentsNode) !== 'ArrayExpression') fail('defineStandardView.components must be an array literal')
-  const components = nodeArray(componentsNode, 'elements').map(element => {
-    const name = resolveComponent(element, imports, bindings)
-    if (!hostComponentNames.has(name)) fail(`Unknown host component: ${name}`)
-    return name
-  })
-  if (components.length === 0) fail('defineStandardView.components must not be empty')
-  const metadata: StandardViewMetadata = {components: [...new Set(components)]}
+  const metadata: StandardViewMetadata = {}
+  if (componentsValue === undefined) {
+    metadata.autoComponents = true
+  } else {
+    const componentsNode = unwrap(componentsValue)
+    if (nodeType(componentsNode) === 'ArrayExpression') {
+      const components = nodeArray(componentsNode, 'elements').map(element => {
+        const name = resolveComponent(element, imports, bindings)
+        if (!hostComponentNames.has(name)) fail(`Unknown host component: ${name}`)
+        return name
+      })
+      if (components.length === 0) fail('defineStandardView.components must not be empty')
+      metadata.components = [...new Set(components)]
+    } else if (nodeType(componentsNode) === 'Literal' && typeof componentsNode.value === 'boolean') {
+      if (componentsNode.value === true) metadata.autoComponents = true
+    } else {
+      fail('defineStandardView.components must be an array literal, true or false')
+    }
+  }
   if (idValue !== undefined)
     metadata.id = expectLocalId(evaluate(idValue, source, imports, values), 'defineStandardView.id')
   if (titleValue !== undefined)
@@ -955,4 +973,234 @@ export function extractStandardView(file: string, source: string, sourceName = f
     if (error instanceof Error && !error.message.includes(file)) error.message = `${file}: ${error.message}`
     throw error
   }
+}
+
+/** Host components and local modules referenced by one standard UI module. */
+export interface StandardModuleDependencies {
+  /** Host component names imported or re-exported from `@bilimusic/plugin-ui/preact`. */
+  components: string[]
+  /** Relative module specifiers that must be scanned for nested components. */
+  imports: string[]
+}
+
+const hostUiModule = '@bilimusic/plugin-ui/preact'
+
+function parseStandardModule(file: string, source: string): AstNode[] {
+  const parsed = parseSync(file, source, {lang: languageFor(file), sourceType: 'module', range: true})
+  const error = parsed.errors.find(item => String(item.severity) === 'Error')
+  if (error !== undefined) {
+    const codeframe = error.codeframe === null ? '' : '\n' + error.codeframe
+    fail(`Failed to parse standard UI module ${file}: ${error.message}${codeframe}`)
+  }
+  return nodeArray(parsed.program as unknown as AstNode, 'body')
+}
+
+function isRelativeSpecifier(specifier: string): boolean {
+  return specifier.startsWith('./') || specifier.startsWith('../')
+}
+
+function isTypeOnly(node: AstNode): boolean {
+  return node.importKind === 'type' || node.exportKind === 'type'
+}
+
+function literalString(node: AstNode | undefined): string | undefined {
+  const value = node === undefined ? undefined : unwrap(node)
+  return value !== undefined && nodeType(value) === 'Literal' && typeof value.value === 'string'
+    ? value.value
+    : undefined
+}
+
+function addHostComponent(name: string, components: Set<string>, label: string): void {
+  if (!hostComponentNames.has(name)) fail(`${label}: unknown host component ${name}`)
+  components.add(name)
+}
+
+function collectHostBinding(
+  imported: string,
+  local: string | undefined,
+  components: Set<string>,
+  namespaces: Set<string>,
+  label: string
+): void {
+  if (imported === 'preactView') return
+  if (imported === 'components') {
+    if (local !== undefined) namespaces.add(local)
+    return
+  }
+  addHostComponent(imported, components, label)
+}
+
+function collectNamespaceMember(
+  objectName: string,
+  property: AstNode | undefined,
+  computed: boolean,
+  components: Set<string>,
+  label: string
+): void {
+  let fallbackName: string | undefined
+  if (property !== undefined && nodeType(property) === 'JSXIdentifier') fallbackName = String(property.name)
+  const name = computed ? literalString(property) : (identifierName(property) ?? fallbackName)
+  if (name === undefined)
+    fail(`${label}: cannot statically determine the host component read from ${objectName}; import components by name`)
+  addHostComponent(name, components, label)
+}
+
+/**
+ * Walks a module for components read through `components` or a namespace import,
+ * including destructuring like `const {Button} = components`. Destructured
+ * bindings are only registered when the module actually uses them.
+ */
+function collectNamespaceMembers(
+  node: AstNode,
+  namespaces: ReadonlySet<string>,
+  components: Set<string>,
+  label: string,
+  usages?: ReadonlySet<string>
+): void {
+  const type = nodeType(node)
+  if (wrapperExpressions.has(type)) {
+    const expression = childNode(node, 'expression')
+    if (expression !== undefined) collectNamespaceMembers(expression, namespaces, components, label, usages)
+    return
+  }
+  if (type.startsWith('TS')) return
+  if (type === 'MemberExpression' || type === 'OptionalMemberExpression') {
+    const object = childNode(node, 'object')
+    const target = object === undefined ? undefined : unwrap(object)
+    if (target !== undefined && nodeType(target) === 'Identifier' && namespaces.has(String(target.name))) {
+      collectNamespaceMember(
+        String(target.name),
+        childNode(node, 'property'),
+        node.computed === true,
+        components,
+        label
+      )
+    }
+  } else if (type === 'JSXMemberExpression') {
+    const object = childNode(node, 'object')
+    const name =
+      object !== undefined && (nodeType(object) === 'JSXIdentifier' || nodeType(object) === 'Identifier')
+        ? String(object.name)
+        : undefined
+    if (name !== undefined && namespaces.has(name)) {
+      collectNamespaceMember(name, childNode(node, 'property'), false, components, label)
+    }
+  } else if (type === 'VariableDeclarator') {
+    const init = childNode(node, 'init')
+    const target = init === undefined ? undefined : unwrap(init)
+    const id = childNode(node, 'id')
+    if (
+      target !== undefined &&
+      nodeType(target) === 'Identifier' &&
+      namespaces.has(String(target.name)) &&
+      id !== undefined
+    ) {
+      const pattern = unwrap(id)
+      if (nodeType(pattern) === 'ObjectPattern') {
+        for (const property of nodeArray(pattern, 'properties')) {
+          if (nodeType(property) === 'RestElement')
+            fail(
+              `${label}: cannot statically determine host components from rest destructuring of ${String(target.name)}`
+            )
+          const key = propertyName(property)
+          if (key === undefined)
+            fail(`${label}: cannot statically determine a host component destructured from ${String(target.name)}`)
+          const valuePattern = propertyValue(property)
+          const boundNames: string[] = []
+          if (valuePattern !== undefined) patternNames(valuePattern, boundNames)
+          if (boundNames.length === 0 || usages === undefined || boundNames.some(name => usages.has(name)))
+            addHostComponent(key, components, label)
+        }
+      }
+    }
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (nonChildKeys.has(key)) continue
+    if (isNode(value)) collectNamespaceMembers(value, namespaces, components, label, usages)
+    else if (Array.isArray(value)) {
+      for (const item of value) if (isNode(item)) collectNamespaceMembers(item, namespaces, components, label, usages)
+    }
+  }
+}
+
+function importSpecifiersUsed(statement: AstNode, usages: ReadonlySet<string>): boolean {
+  const specifiers = nodeArray(statement, 'specifiers')
+  if (specifiers.length === 0) return true
+  for (const specifier of specifiers) {
+    if (isTypeOnly(specifier)) continue
+    const local = identifierName(childNode(specifier, 'local'))
+    if (local !== undefined && usages.has(local)) return true
+  }
+  return false
+}
+
+/**
+ * Collects host components imported and actually used (or re-exported) in one
+ * standard UI module, plus relative imports that may contain more components.
+ * Traversal stays static and never executes the module.
+ */
+export function standardModuleDependencies(file: string, source: string, label = file): StandardModuleDependencies {
+  const body = parseStandardModule(file, source)
+  const components = new Set<string>()
+  const namespaces = new Set<string>()
+  const imports = new Set<string>()
+  const program: AstNode = {type: 'Program', body, start: 0, end: 0}
+  const references = new Set<string>()
+  const usages = new Set<string>()
+  collectReferences(program, [new Set()], references, usages)
+  for (const statement of body) {
+    if (nodeType(statement) !== 'ExportNamedDeclaration' || isTypeOnly(statement)) continue
+    if (childNode(statement, 'source') !== undefined) continue
+    for (const specifier of nodeArray(statement, 'specifiers')) {
+      if (isTypeOnly(specifier)) continue
+      const local = identifierName(childNode(specifier, 'local'))
+      if (local !== undefined) {
+        usages.add(local)
+        references.add(local)
+      }
+    }
+  }
+  for (const statement of body) {
+    const type = nodeType(statement)
+    if (type === 'ImportDeclaration') {
+      if (isTypeOnly(statement)) continue
+      const module = literalString(childNode(statement, 'source')) ?? ''
+      if (module === hostUiModule) {
+        for (const specifier of nodeArray(statement, 'specifiers')) {
+          if (isTypeOnly(specifier)) continue
+          const local = identifierName(childNode(specifier, 'local'))
+          if (local !== undefined && !references.has(local)) continue
+          if (nodeType(specifier) === 'ImportSpecifier') {
+            const imported = childNode(specifier, 'imported')
+            const name = identifierName(imported) ?? literalString(imported) ?? local
+            if (name !== undefined) collectHostBinding(name, local, components, namespaces, label)
+          } else if (nodeType(specifier) === 'ImportNamespaceSpecifier') {
+            if (local !== undefined && references.has(local)) namespaces.add(local)
+          }
+        }
+      } else if (isRelativeSpecifier(module) && importSpecifiersUsed(statement, references)) {
+        imports.add(module)
+      }
+    } else if (type === 'ExportNamedDeclaration') {
+      if (isTypeOnly(statement)) continue
+      const sourceNode = childNode(statement, 'source')
+      const module = literalString(sourceNode) ?? ''
+      if (module === hostUiModule) {
+        for (const specifier of nodeArray(statement, 'specifiers')) {
+          if (isTypeOnly(specifier)) continue
+          const local = identifierName(childNode(specifier, 'local'))
+          if (local !== undefined) collectHostBinding(local, undefined, components, namespaces, label)
+        }
+      } else if (isRelativeSpecifier(module)) {
+        imports.add(module)
+      }
+    } else if (type === 'ExportAllDeclaration') {
+      if (isTypeOnly(statement)) continue
+      const module = literalString(childNode(statement, 'source')) ?? ''
+      if (module === hostUiModule) for (const name of hostComponentNames) components.add(name)
+      else if (isRelativeSpecifier(module)) imports.add(module)
+    }
+  }
+  if (namespaces.size > 0) collectNamespaceMembers(program, namespaces, components, label, usages)
+  return {components: [...components], imports: [...imports]}
 }

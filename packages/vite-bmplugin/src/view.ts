@@ -8,6 +8,15 @@ import {assertKnownKeys, expectEnum, expectLocalId, expectRecord, expectString, 
  */
 export type StandardComponent = string | ((props: never) => unknown) | (new (props: never) => unknown)
 
+/**
+ * How a standard view declares its host components:
+ * - `true` (also the default when omitted): auto-discover host components
+ *   imported and used by the UI modules.
+ * - `false`: do not declare or auto-register host components.
+ * - an array: use exactly these host components; no auto-discovery.
+ */
+export type StandardComponentsInput = boolean | readonly StandardComponent[]
+
 /** A host icon reference accepted by a view declaration. */
 export interface ViewIconReference {
   /** Whether the icon comes from the host or this plugin. */
@@ -52,11 +61,12 @@ export interface ViewConfigInput extends ViewCommon {
   /** Host registration slot for standard views. Defaults to the id. */
   registration?: string
   /**
-   * Host components used by a standard view. These are unioned with the
-   * `components` declared by the `ui.*` module; neither source replaces the
-   * other.
+   * Host components used by a standard view. `true` (default) auto-discovers
+   * used host components; `false` declares none; an array declares exactly
+   * those components. Arrays from this config and the `ui.*` module are
+   * unioned, and an array or `false` on either side disables auto-discovery.
    */
-  components?: readonly StandardComponent[]
+  components?: StandardComponentsInput
   /** Webview shown when the host cannot render a standard page. */
   fallback?: string
 }
@@ -68,8 +78,12 @@ export type WebViewInput = ViewCommon
 export interface StandardViewInput<T> extends ViewCommon {
   /** Host registration slot. Defaults to the id. */
   registration?: string
-  /** Host components used by the view. Required in P0. */
-  components: readonly StandardComponent[]
+  /**
+   * Host components used by the view. `true` or omitted (default)
+   * auto-discovers host components used by the UI modules; `false` declares
+   * none; an array declares exactly those components.
+   */
+  components?: StandardComponentsInput
   /** Webview shown when the host cannot render a standard page. */
   fallback?: string
   /** Preact component rendered by the host. */
@@ -84,8 +98,8 @@ export interface ViewDefinition extends ViewCommon {
   renderer: 'standard' | 'webview'
   /** Host registration slot for standard views. */
   registration?: string
-  /** Host components used by a standard view. */
-  components?: readonly StandardComponent[]
+  /** Host components used by a standard view, or a boolean auto-discovery switch. */
+  components?: StandardComponentsInput
   /** Webview shown when the host cannot render a standard page. */
   fallback?: string
 }
@@ -94,8 +108,8 @@ export interface ViewDefinition extends ViewCommon {
 export interface StandardViewDefinition<T> extends ViewDefinition {
   /** Standard views always use the host renderer. */
   renderer: 'standard'
-  /** Host components used by the view. */
-  components: readonly StandardComponent[]
+  /** Host components used by the view, or a boolean auto-discovery switch. */
+  components?: StandardComponentsInput
   /** Preact component rendered by the host. */
   ui: ViewComponent<T>
 }
@@ -121,6 +135,7 @@ function validateCommon(view: Record<string, unknown>, label: string): void {
 }
 
 function validateComponents(value: unknown, label: string): void {
+  if (typeof value === 'boolean') return
   normalizeStandardComponents(value, label)
 }
 
@@ -136,8 +151,11 @@ function validateStandard(view: Record<string, unknown>, label: string): void {
  * for a standard view lives next to the config as `ui.*`.
  *
  * `view.config.ts` is discovered anywhere below the views root. Values here
- * override metadata extracted from the sibling `ui.*` module, and `components`
- * from both sources are unioned. A directory that has `view.config.ts` but
+ * override metadata extracted from the sibling `ui.*` module. `components`
+ * accepts `true` (default) to auto-discover used host components, `false` to
+ * declare none, or an explicit array; arrays from both sources are unioned,
+ * and an array or `false` on either side disables auto-discovery. A directory
+ * that has `view.config.ts` but
  * neither `ui.*` nor `index.html` is a build error; directories without any of
  * the three are ignored.
  *
@@ -187,7 +205,10 @@ export function defineWebView<const Definition extends WebViewInput>(
  * The module is discovered at `src/views/<id>/ui.tsx|ts|jsx|js`, or flat at
  * `src/views/<id>.tsx|jsx`. The id comes from the directory/file name unless
  * this definition or the sibling `view.config.ts` sets one. Title precedence is
- * `view.config.ts` > this `title` > id; `components` are unioned across both.
+ * `view.config.ts` > this `title` > id. `components` accepts `true` (default)
+ * to auto-discover host components imported and used by the UI modules,
+ * `false` to declare none, or an explicit array; arrays from both sources are
+ * unioned, and an array or `false` on either side disables auto-discovery.
  * Standard views render in the host QuickJS realm, so they cannot use DOM
  * globals, Node built-ins or `@bilimusic/plugin-sdk`; call the SDK from the
  * backend entry instead.
@@ -198,7 +219,6 @@ export function defineStandardView<T>(
   const view = expectRecord(definition, 'view')
   assertKnownKeys(view, mergedKeys, 'view')
   validateCommon(view, 'view')
-  if (view.components === undefined) fail('view.components is required')
   validateStandard(view, 'view')
   if (typeof view.ui !== 'function') fail('view.ui must be a Preact component')
   return Object.freeze({...definition, kind: 'view', renderer: 'standard'})

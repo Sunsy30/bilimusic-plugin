@@ -1,6 +1,6 @@
 import {readdir, readFile, stat} from 'node:fs/promises'
 import type {EncodedSourceMap} from '@jridgewell/gen-mapping'
-import {basename, isAbsolute, join, relative, resolve, sep} from 'node:path'
+import {basename, dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import type {ThemeDocument} from '@bilimusic/plugin-sdk/theme'
 import {validateThemeDocument} from '@bilimusic/plugin-sdk/theme'
@@ -18,7 +18,8 @@ import {defineActivationEvents} from '../event.js'
 import type {IconThemeDocument} from '../icon-theme.js'
 import {validateIconThemeDocument} from '../icon-theme.js'
 import {normalizeStandardComponents, type HostComponentName} from '../standard/components.js'
-import {extractStandardView} from '../standard/extract.js'
+import {extractStandardView, standardModuleDependencies} from '../standard/extract.js'
+import type {StandardViewMetadata} from '../standard/extract.js'
 import {isFlatStandardModule, isStandardModule} from '../standard/paths.js'
 import {
   assertKnownKeys,
@@ -112,7 +113,7 @@ interface ViewConfig {
   skeleton?: 'list' | 'detail' | 'grid'
   icon?: ReturnType<typeof normalizeIconReference>
   registration?: string
-  components?: HostComponentName[]
+  components?: boolean | HostComponentName[]
   fallback?: string
 }
 
@@ -214,8 +215,12 @@ async function loadViewConfig(file: string, label: string): Promise<ViewConfig> 
   if (definition.icon !== undefined) config.icon = normalizeIconReference(definition.icon, `${label}.icon`)
   if (definition.registration !== undefined)
     config.registration = expectLocalId(definition.registration, `${label}.registration`)
-  if (definition.components !== undefined)
-    config.components = normalizeStandardComponents(definition.components, `${label}.components`)
+  if (definition.components !== undefined) {
+    config.components =
+      typeof definition.components === 'boolean'
+        ? definition.components
+        : normalizeStandardComponents(definition.components, `${label}.components`)
+  }
   if (definition.fallback !== undefined) config.fallback = expectLocalId(definition.fallback, `${label}.fallback`)
   return config
 }
@@ -233,7 +238,125 @@ interface StandardCandidate {
   config?: ViewConfig
 }
 
+const standardComponentExtensions = ['.tsx', '.ts', '.jsx', '.js'] as const
+
+function isStandardComponentModule(file: string): boolean {
+  return /\.[cm]?[jt]sx?$/iu.test(file)
+}
+
+async function isFile(file: string): Promise<boolean> {
+  try {
+    return (await stat(file)).isFile()
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
+async function resolveStandardImport(
+  projectDir: string,
+  fromFile: string,
+  specifier: string
+): Promise<string | undefined> {
+  const query = specifier.search(/[?#]/u)
+  const clean = query === -1 ? specifier : specifier.slice(0, query)
+  const base = resolve(dirname(fromFile), clean)
+  const rel = relative(projectDir, base)
+  if (rel.startsWith('..') || isAbsolute(rel)) return undefined
+  const extension = extname(base)
+  const candidates: string[] = []
+  if (extension.length > 0) candidates.push(base)
+  if (extension === '.js' || extension === '.jsx' || extension === '.mjs') {
+    const stem = base.slice(0, -extension.length)
+    for (const candidateExtension of standardComponentExtensions) candidates.push(stem + candidateExtension)
+    if (extension === '.js') candidates.push(stem + '.mjs')
+  }
+  if (extension.length === 0) {
+    for (const candidateExtension of standardComponentExtensions) candidates.push(base + candidateExtension)
+  }
+  for (const candidateExtension of standardComponentExtensions) {
+    candidates.push(join(base, 'index' + candidateExtension))
+  }
+  for (const candidate of [...new Set(candidates)]) {
+    if (await isFile(candidate)) return candidate
+  }
+  return undefined
+}
+
+interface StandardModuleTask {
+  file: string
+  source: string
+  label: string
+}
+
+async function enqueueImportedStandardModules(
+  projectDir: string,
+  task: StandardModuleTask,
+  specifiers: readonly string[],
+  visited: ReadonlySet<string>,
+  pending: StandardModuleTask[]
+): Promise<void> {
+  for (const specifier of specifiers) {
+    const target = await resolveStandardImport(projectDir, task.file, specifier)
+    if (target === undefined)
+      fail(task.label + ": cannot resolve local import '" + specifier + "' while collecting standard UI components")
+    if (!isStandardComponentModule(target)) continue
+    const targetKey = resolve(target)
+    if (visited.has(targetKey)) continue
+    const source = await readFile(target, 'utf8')
+    pending.push({file: target, source, label: labelFor(projectDir, target)})
+  }
+}
+
+async function collectImportedStandardComponents(
+  projectDir: string,
+  file: string,
+  runtime: string,
+  label: string
+): Promise<string[]> {
+  const components = new Set<string>()
+  const visited = new Set<string>()
+  const pending: StandardModuleTask[] = [{file, source: runtime, label}]
+  while (pending.length > 0) {
+    const current = pending.shift()
+    if (current === undefined) break
+    const key = resolve(current.file)
+    if (visited.has(key)) continue
+    visited.add(key)
+    const dependencies = standardModuleDependencies(current.file, current.source, current.label)
+    for (const component of dependencies.components) components.add(component)
+    await enqueueImportedStandardModules(projectDir, current, dependencies.imports, visited, pending)
+  }
+  return [...components]
+}
+
+async function resolveStandardComponents(
+  projectDir: string,
+  file: string,
+  runtime: string,
+  label: string,
+  configured: ViewConfig['components'],
+  metadata: StandardViewMetadata
+): Promise<HostComponentName[] | undefined> {
+  const auto =
+    (configured === undefined || configured === true) &&
+    metadata.components === undefined &&
+    metadata.autoComponents === true
+  if (auto) {
+    const discoveredComponents = await collectImportedStandardComponents(projectDir, file, runtime, label)
+    if (discoveredComponents.length === 0)
+      fail(`${label}: no host components were discovered automatically; set components: false or list them explicitly`)
+    return normalizeStandardComponents(discoveredComponents, `${label}.components`)
+  }
+  const manualComponents: string[] = []
+  if (Array.isArray(configured)) manualComponents.push(...configured)
+  if (metadata.components !== undefined) manualComponents.push(...metadata.components)
+  const unique = [...new Set(manualComponents)]
+  return unique.length > 0 ? normalizeStandardComponents(unique, `${label}.components`) : undefined
+}
+
 async function addStandardView(
+  projectDir: string,
   candidate: StandardCandidate,
   views: ViewContribution[],
   pages: StandardPage[]
@@ -245,11 +368,7 @@ async function addStandardView(
   const title = config?.title ?? metadata.title ?? id
   const presentation = config?.presentation ?? metadata.presentation ?? 'page'
   const registration = config?.registration ?? metadata.registration ?? id
-  const declaredComponents =
-    config?.components === undefined
-      ? metadata.components
-      : [...new Set([...config.components, ...metadata.components])]
-  const components = normalizeStandardComponents(declaredComponents, `${label}.components`)
+  const components = await resolveStandardComponents(projectDir, file, runtime, label, config?.components, metadata)
   const uiEntry = candidate.uiEntry(id)
   const view: StandardViewContribution = {
     id,
@@ -257,9 +376,9 @@ async function addStandardView(
     presentation,
     renderer: 'standard',
     registration,
-    uiEntry,
-    components
+    uiEntry
   }
+  if (components !== undefined) view.components = components
   const skeleton = config?.skeleton ?? metadata.skeleton
   if (skeleton !== undefined) view.skeleton = skeleton
   const icon = config?.icon ?? metadata.icon
@@ -316,6 +435,7 @@ async function addDirectoryStandardView(
     fail(`${displayLabel} declares renderer 'webview' but contains ${uiFiles[0]}; use defineStandardView`)
   const uiEntry = `code/${relativeDirectory.split(sep).join('/')}/ui.js`
   await addStandardView(
+    projectDir,
     {
       file: join(directory, uiFiles[0] as string),
       label: labelFor(projectDir, join(directory, uiFiles[0] as string)),
@@ -339,6 +459,7 @@ async function addFlatStandardViews(
     if (name === 'view.config.ts' || isStandardModule(name) || !isFlatStandardModule(name)) continue
     const idFallback = name.slice(0, name.lastIndexOf('.'))
     await addStandardView(
+      projectDir,
       {
         file: join(directory, name),
         label: labelFor(projectDir, join(directory, name)),
