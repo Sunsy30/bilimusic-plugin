@@ -231,15 +231,27 @@ export default defineStandardView({components: [Button, Text], ui: App})
     expect(() => extractStandardView('ui.tsx', `${base}null})`)).toThrow(/must be a Preact component/)
   })
 
-  it('validates icon ids with the local id rules', () => {
-    const source = `${header}
+  it('validates host icon slots and plugin icon ids', () => {
+    const source = (icon: string): string => `${header}
 export default defineStandardView({
   components: [Button],
-  icon: {kind: 'host', id: 'Media/Play'},
+  icon: ${icon},
   ui: () => null
 })
 `
-    expect(() => extractStandardView('ui.tsx', source)).toThrow(/icon\.id must match/)
+    expect(() => extractStandardView('ui.tsx', source("{kind: 'host', id: 'Media/Play'}"))).toThrow(
+      /icon\.id must be a host icon slot/
+    )
+    expect(() => extractStandardView('ui.tsx', source("{kind: 'host', id: 'media-play'}"))).toThrow(
+      /icon\.id must be a host icon slot/
+    )
+    expect(() => extractStandardView('ui.tsx', source("{kind: 'plugin', id: 'Media/Play'}"))).toThrow(
+      /icon\.id must match/
+    )
+    expect(extractStandardView('ui.tsx', source("{kind: 'host', id: 'calendar-days'}")).metadata.icon).toEqual({
+      kind: 'host',
+      id: 'calendar-days'
+    })
   })
 
   it('accepts as const arguments and rejects objective spread', () => {

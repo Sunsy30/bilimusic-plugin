@@ -206,9 +206,23 @@ describe('view and icon configuration', () => {
     [standard, {skeleton: 'tiles'}, 'skeleton'],
     [standard, {icon: 'legacy'}, 'icon'],
     [html, {icon: {kind: 'remote', id: 'a'}}, 'icon.kind'],
-    [html, {icon: {kind: 'host', id: 'a/b'}}, 'icon.id']
+    [html, {icon: {kind: 'host', id: 'a/b'}}, 'icon.id'],
+    [html, {icon: {kind: 'host', id: 'media-play'}}, 'icon.id'],
+    [standard, {icon: {kind: 'plugin', id: 'a/b'}}, 'icon.id']
   ] as const)('checks fields in %o with %o', (base, patch, field) => {
     expect(() => normalize({views: [{...base, ...patch}]})).toThrow('views[0].' + field)
+  })
+
+  it('accepts known host icon slots and rejects unknown ones in views and slots', () => {
+    const hostIcon = {kind: 'host', id: 'calendar-days'}
+    expect(normalize({views: [{...html, icon: hostIcon}]})).toMatchObject({views: [{icon: hostIcon}]})
+    expect(normalize({slots: [{...slot, icon: hostIcon}]})).toMatchObject({slots: [{icon: hostIcon}]})
+    expect(() => normalize({views: [{...html, icon: {kind: 'host', id: 'not-a-slot'}}]})).toThrow(
+      /views\[0\]\.icon\.id must be a host icon slot/
+    )
+    expect(() => normalize({slots: [{...slot, icon: {kind: 'host', id: 'not-a-slot'}}]})).toThrow(
+      /slots\[0\]\.icon\.id must be a host icon slot/
+    )
   })
 
   it.each(['views/a.js', 'code/main.js', 'code/../../a.js', 'code/a.ts', 'code/.js'])(

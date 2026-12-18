@@ -3,7 +3,8 @@ import {GenMapping, addSegment, setSourceContent, toEncodedMap} from '@jridgewel
 import type {EncodedSourceMap} from '@jridgewell/gen-mapping'
 import {parseSync} from 'oxc-parser'
 import {fail} from '../errors.js'
-import {assertKnownKeys, expectEnum, expectLocalId, expectRecord, expectString} from '../validation.js'
+import {normalizeIconReference} from '../command.js'
+import {assertKnownKeys, expectEnum, expectLocalId, expectString} from '../validation.js'
 
 type AstNode = Record<string, unknown>
 
@@ -16,7 +17,7 @@ export interface StandardViewMetadata {
   components: string[]
   fallback?: string
   skeleton?: 'list' | 'detail' | 'grid'
-  icon?: {kind: 'host' | 'plugin'; id: string}
+  icon?: ReturnType<typeof normalizeIconReference>
 }
 
 /** A merged standard view split into manifest metadata and runtime code. */
@@ -733,12 +734,7 @@ function readMetadata(
       'defineStandardView.skeleton'
     )
   if (iconValue !== undefined) {
-    const icon = expectRecord(evaluate(iconValue, source, imports, values), 'defineStandardView.icon')
-    assertKnownKeys(icon, ['kind', 'id'], 'defineStandardView.icon')
-    metadata.icon = {
-      kind: expectEnum(icon.kind, ['host', 'plugin'] as const, 'defineStandardView.icon.kind'),
-      id: expectLocalId(icon.id, 'defineStandardView.icon.id')
-    }
+    metadata.icon = normalizeIconReference(evaluate(iconValue, source, imports, values), 'defineStandardView.icon')
   }
   return metadata
 }

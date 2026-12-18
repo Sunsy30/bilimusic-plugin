@@ -93,7 +93,7 @@ when accessed, so a test never silently exercises a missing mock.
 
 ## Transitional pieces
 
-The installed SDK is 1.7.0: `sdk.blob` and `sdk.mcp` are real, and the legacy
+The installed SDK is 1.8.0: `sdk.blob` and `sdk.mcp` are real, and the legacy
 positional `MockBlob` remains only for tests written before `sdk.blob`:
 
 - `MockMcp` models the D-31 tool descriptor, permission rules and the real

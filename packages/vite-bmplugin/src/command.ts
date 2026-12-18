@@ -1,4 +1,5 @@
-import type {CommandContext, Json, Placement, Sdk} from '@bilimusic/plugin-sdk'
+import type {CommandContext, IconReference, Json, Placement, Sdk} from '@bilimusic/plugin-sdk'
+import {HOST_ICON_SLOTS} from '@bilimusic/plugin-sdk/contract'
 import type {CommandContribution} from './contract.js'
 import {PLACEMENTS} from './contract.js'
 import {
@@ -133,12 +134,20 @@ export function normalizeIcon(input: unknown, label: string): NonNullable<Comman
   return typeof input === 'string' ? expectString(input, label, 512) : normalizeIconReference(input, label)
 }
 
+type HostIconSlot = (typeof HOST_ICON_SLOTS)[number]
+
+function isHostIconSlot(value: unknown): value is HostIconSlot {
+  return typeof value === 'string' && (HOST_ICON_SLOTS as readonly string[]).includes(value)
+}
+
 /** Views and slots only support structured references, unlike legacy commands. */
-export function normalizeIconReference(input: unknown, label: string) {
+export function normalizeIconReference(input: unknown, label: string): IconReference {
   const icon = expectRecord(input, label)
   assertKnownKeys(icon, ['kind', 'id'], label)
-  return {
-    kind: expectEnum(icon.kind, ['host', 'plugin'] as const, label + '.kind'),
-    id: expectLocalId(icon.id, label + '.id')
+  const kind = expectEnum(icon.kind, ['host', 'plugin'] as const, label + '.kind')
+  if (kind === 'host') {
+    if (!isHostIconSlot(icon.id)) fail(`${label}.id must be a host icon slot`)
+    return {kind, id: icon.id}
   }
+  return {kind, id: expectLocalId(icon.id, `${label}.id`)}
 }

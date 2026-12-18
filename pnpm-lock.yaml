@@ -315,15 +315,15 @@ importers:
   packages/create-bmplugin:
     dependencies:
       '@bilimusic/plugin-tools':
-        specifier: 1.4.0
-        version: 1.4.0
+        specifier: 1.5.0
+        version: 1.5.0
     devDependencies:
       '@bilimusic/plugin-sdk':
-        specifier: 1.7.0
-        version: 1.7.0
+        specifier: 1.8.0
+        version: 1.8.0
       '@bilimusic/plugin-ui':
-        specifier: 1.2.0
-        version: 1.2.0(preact@11.3.0)
+        specifier: 1.3.0
+        version: 1.3.0(preact@11.3.0)
       '@bilimusic/vite-bmplugin':
         specifier: workspace:*
         version: link:../vite-bmplugin
@@ -392,17 +392,17 @@ importers:
   packages/plugin-testkit:
     dependencies:
       '@bilimusic/plugin-sdk':
-        specifier: 1.7.0
-        version: 1.7.0
+        specifier: 1.8.0
+        version: 1.8.0
 
   packages/vite-bmplugin:
     dependencies:
       '@bilimusic/plugin-sdk':
-        specifier: 1.7.0
-        version: 1.7.0
+        specifier: 1.8.0
+        version: 1.8.0
       '@bilimusic/plugin-tools':
-        specifier: 1.4.0
-        version: 1.4.0
+        specifier: 1.5.0
+        version: 1.5.0
       '@jridgewell/gen-mapping':
         specifier: ^0.3.13
         version: 0.3.13
@@ -414,8 +414,8 @@ importers:
         version: 0.127.0
     devDependencies:
       '@bilimusic/plugin-ui':
-        specifier: 1.2.0
-        version: 1.2.0(preact@11.3.0)
+        specifier: 1.3.0
+        version: 1.3.0(preact@11.3.0)
       '@jridgewell/sourcemap-codec':
         specifier: ^1.6.0
         version: 1.6.0
@@ -438,11 +438,11 @@ importers:
   plugins/bmknow:
     dependencies:
       '@bilimusic/plugin-sdk':
-        specifier: 1.7.0
-        version: 1.7.0
+        specifier: 1.8.0
+        version: 1.8.0
       '@bilimusic/plugin-ui':
-        specifier: 1.2.0
-        version: 1.2.0(preact@11.3.0)
+        specifier: 1.3.0
+        version: 1.3.0(preact@11.3.0)
       '@bufbuild/protobuf':
         specifier: 2.17.0
         version: 2.17.0
@@ -463,8 +463,8 @@ importers:
         specifier: workspace:^
         version: link:../../packages/plugin-testkit
       '@bilimusic/plugin-tools':
-        specifier: 1.4.0
-        version: 1.4.0
+        specifier: 1.5.0
+        version: 1.5.0
       '@bilimusic/vite-bmplugin':
         specifier: workspace:^
         version: link:../../packages/vite-bmplugin
@@ -500,19 +500,16 @@ packages:
     resolution: {integrity: sha512-mE7CnaDw8d6YZeACu9N6OVAI/XJ0G4QmWGBfQ0jC+1UOvZheAwPeygLhDZ1sCce9lR4q/NuCfa4r6Jqs86Mgcg==}
     engines: {node: '>=6.9.0'}
 
-  '@bilimusic/plugin-sdk@1.6.0':
-    resolution: {integrity: sha512-hxXsSSwa/4Ge+jnkWRS07OKSZm3BPyjWHL9Iu9IWDPnFBdF2YVHFbKyjipP70Ux5auBhyvxQL5BN9Vuz6CqjBw==}
+  '@bilimusic/plugin-sdk@1.8.0':
+    resolution: {integrity: sha512-tqGnZ1Sx+mMvXPX10gxP1+/YC/EWxcm+vHyjFXRcTd9+UUN+Rf46swLH4QWU21QwWytdGdfQ5Z0u3tE9nzax5g==}
 
-  '@bilimusic/plugin-sdk@1.7.0':
-    resolution: {integrity: sha512-a72CEcjV9rnJXJpGRWq5VzQUGSMJ3aCYLIMI+XfCEqfdrQsuq++0xO5tNkYTwo9bC0QvJ9MCu8oTv/sZ+NFlhw==}
-
-  '@bilimusic/plugin-tools@1.4.0':
-    resolution: {integrity: sha512-d2I+8+6IP7dBEhjkOj8PwUMh12nb6RwLqfvv2H2SV84LrPgQylB7u9vTzsz1G+rm3HEkC7qdChVF0mJkYhVIZQ==}
+  '@bilimusic/plugin-tools@1.5.0':
+    resolution: {integrity: sha512-tAin521zj9o/rL/vKMXii8wfkcwgLpHUM9ZUbyQpf9dkyFKr+wdtKDa4fvUcF69ePOdlboFk7t9n6JKdEThdUQ==}
     engines: {node: '>=22'}
     hasBin: true
 
-  '@bilimusic/plugin-ui@1.2.0':
-    resolution: {integrity: sha512-yrwhq/ayjNw0VsK7BEqiGqSTIirB2tQd1KkTxaLnP6noYk0T2eoCxk6LGzCE2tFd2T5sV+Ve90mS1u4TaXwnTg==}
+  '@bilimusic/plugin-ui@1.3.0':
+    resolution: {integrity: sha512-GqttHl8jIuzIBqvUy/s2d4iViZGaeOCQV8DdbyY4tLN+dSuAqyOAjBV+7IlZtoWNh6ioeijwbo+kV6yaOauYHw==}
     peerDependencies:
       preact: ^11.0.0
     peerDependenciesMeta:
@@ -2586,19 +2583,17 @@ snapshots:
       '@babel/helper-string-parser': 7.29.17
       '@babel/helper-validator-identifier': 7.29.17
 
-  '@bilimusic/plugin-sdk@1.6.0': {}
+  '@bilimusic/plugin-sdk@1.8.0': {}
 
-  '@bilimusic/plugin-sdk@1.7.0': {}
-
-  '@bilimusic/plugin-tools@1.4.0':
+  '@bilimusic/plugin-tools@1.5.0':
     dependencies:
-      '@bilimusic/plugin-sdk': 1.6.0
+      '@bilimusic/plugin-sdk': 1.8.0
       '@iconify/utils': 3.1.7
       esbuild: 0.28.2
       saxes: 6.0.0
       svgpath: 2.6.0
 
-  '@bilimusic/plugin-ui@1.2.0(preact@11.3.0)':
+  '@bilimusic/plugin-ui@1.3.0(preact@11.3.0)':
     dependencies:
       '@remote-dom/polyfill': 1.7.0
     optionalDependencies:

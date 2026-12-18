@@ -23,9 +23,10 @@ All notable changes to `create-bmplugin` are documented here. The format follows
 
 ### Changed
 
-- Generated projects pin `@bilimusic/plugin-sdk` 1.7.0 and
-  `@bilimusic/plugin-tools` 1.4.0. The SDK now includes `sdk.mcp.registerTool`
-  and `unregisterTool`; manifest validation accepts the `mcp.serve` permission.
+- Generated projects pin `@bilimusic/plugin-sdk` 1.8.0,
+  `@bilimusic/plugin-ui` 1.3.0 and `@bilimusic/plugin-tools` 1.5.0. The SDK
+  adds the `Surface`, `Notice`, `Badge`, `Icon` and `Divider` standard
+  components and tightens host icon references to the published icon slots.
 
 ## [0.3.0] - 2026-12-14
 
