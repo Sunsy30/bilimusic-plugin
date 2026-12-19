@@ -17,6 +17,7 @@ import type {DailyActions} from './business/actions.ts'
 import {dedupeSearchItems} from './business/dedupe.ts'
 import {applyMatchOutcome, createMatchRows, matchBadge, matchSummary} from './business/match.ts'
 import {replacementResultFacts} from './business/replacement.ts'
+import {accountEntitlementStatus, dailySongsDiagnosticSummary} from './business/vipDiagnostic.ts'
 import {
   MATCH_ALL_PAUSE_MS,
   MATCH_BUDGET_MS,
@@ -34,6 +35,7 @@ import {
   formatDuration,
   replacementArtistLine,
   songCredit,
+  type DailyDiagnosticView,
   type DailyRowView,
   type DailyViewState
 } from './viewState.ts'
@@ -106,6 +108,8 @@ type SettingsState = {
   confirmAction?: 'clear' | 'remove'
 }
 
+type DiagnosticState = DailyDiagnosticView
+
 type WindowContext = {
   handle: Handle
   closed: boolean
@@ -133,6 +137,8 @@ type WindowContext = {
   replacementKey: number
   replacementOperation: number
   replacement?: ReplacementSearch
+  diagnostic: DiagnosticState
+  diagnosticOperation: number
   artworks: Map<string, string>
   artworkLoading: Set<string>
   lastAction?: {key: string; at: number}
@@ -146,6 +152,10 @@ function emptySettings(): SettingsState {
 
 function emptyNotice(): NoticeState {
   return {message: '', tone: 'quiet', retryVisible: false, confirmVisible: false, keepVisible: false}
+}
+
+function emptyDiagnostic(): DiagnosticState {
+  return {open: false, accountStatus: 'unknown', songTotal: null, songMarked: null}
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -335,6 +345,8 @@ export function createDailyController(sdk: Sdk) {
       settings: emptySettings(),
       replacementKey: 0,
       replacementOperation: 0,
+      diagnostic: emptyDiagnostic(),
+      diagnosticOperation: 0,
       artworks: new Map(),
       artworkLoading: new Set()
     }
@@ -371,6 +383,11 @@ export function createDailyController(sdk: Sdk) {
   function reportError(ctx: WindowContext, error: unknown) {
     if (errorCode(error) === 'user_cancelled') return
     setNotice(ctx, errorText(error), {retry: Boolean(ctx.connection)})
+  }
+
+  function resetDiagnostic(ctx: WindowContext) {
+    ctx.diagnosticOperation += 1
+    ctx.diagnostic = emptyDiagnostic()
   }
 
   function stringPayload(payload: unknown): string {
@@ -1132,6 +1149,7 @@ export function createDailyController(sdk: Sdk) {
   async function runLoad(ctx: WindowContext, force = false, confirmEmpty = false): Promise<void> {
     const token = ++ctx.revision
     closeReplacementInternal(ctx)
+    resetDiagnostic(ctx)
     if (!ctx.connection) {
       show(ctx, [], false)
       setNotice(ctx)
@@ -1667,7 +1685,8 @@ export function createDailyController(sdk: Sdk) {
       notice: renderNotice(ctx),
       busy: emptyBusy(),
       settings: renderSettings(ctx),
-      replacement: renderReplacement(ctx)
+      replacement: renderReplacement(ctx),
+      diagnostic: {...ctx.diagnostic}
     }
   }
 
@@ -1884,6 +1903,43 @@ export function createDailyController(sdk: Sdk) {
         settingsClose: (_payload, window) => {
           const ctx = stateFor(window)
           ctx.settings.open = false
+          return jsonState(ctx)
+        },
+        diagnose: async (_payload, window) => {
+          const ctx = stateFor(window)
+          if (beginAction(ctx, 'diagnose')) return jsonState(ctx)
+          resetDiagnostic(ctx)
+          const operation = ctx.diagnosticOperation
+          try {
+            const current = selected(ctx)
+            const connection = current.loadedConnection
+            if (!connection) throw new Error('先选择网易云账号')
+            const signal = current.abort.signal
+            const [entitlement, songs] = await Promise.allSettled([
+              sdk.accounts.request({route: 'netease.account-entitlement', connection}, {signal}),
+              sdk.accounts.request({route: 'netease.daily-songs-diagnostic', connection}, {signal})
+            ])
+            if (ctx.closed || ctx.diagnosticOperation !== operation || ctx.loadedConnection !== connection)
+              return jsonState(ctx)
+            const accountStatus =
+              entitlement.status === 'fulfilled' ? accountEntitlementStatus(entitlement.value.data) : 'unknown'
+            const summary = songs.status === 'fulfilled' ? dailySongsDiagnosticSummary(songs.value.data) : null
+            ctx.diagnostic = {
+              open: true,
+              accountStatus,
+              songTotal: summary?.total ?? null,
+              songMarked: summary?.marked ?? null
+            }
+          } catch (error) {
+            reportError(ctx, error)
+          } finally {
+            if (ctx.diagnosticOperation === operation) endAction(ctx, 'diagnose')
+          }
+          return jsonState(ctx)
+        },
+        diagnosticClose: (_payload, window) => {
+          const ctx = stateFor(window)
+          resetDiagnostic(ctx)
           return jsonState(ctx)
         },
         rowQueue: async (payload, window) => {

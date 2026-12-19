@@ -1,10 +1,14 @@
 import type {DailyActionName} from './actions.ts'
 import {
+  DIAGNOSTIC_NOTE,
+  DIAGNOSTIC_SONGS_UNAVAILABLE,
+  DIAGNOSTIC_TITLE,
   NO_SONGS_TEXT,
   REPLACEMENT_PLACEHOLDER,
   REPLACEMENT_SAVING,
   SETTINGS_NOTE,
   TRACK_NOTICE,
+  type DailyDiagnosticView,
   type DailyNoticeView,
   type DailyReplacementPartView,
   type DailyReplacementResultView,
@@ -99,6 +103,14 @@ export function moreMenuItems(state: DailyViewState): MenuItemProps[] {
       icon: 'repeat',
       disabled: matchedCount === totalCount || busy.matchAll,
       action: 'matchAll'
+    },
+    {
+      id: 'diagnose',
+      label: '推荐诊断',
+      description: '查看会员状态与每日推荐标记摘要',
+      icon: 'check',
+      disabled: false,
+      action: 'diagnose'
     },
     {
       id: 'manage',
@@ -646,6 +658,41 @@ export function replacementDialogProps(
   }
 }
 
+export type DiagnosticPanelProps = {
+  open: boolean
+  title: typeof DIAGNOSTIC_TITLE
+  accountText: string
+  songsText: string
+  note: string
+  closeButton: ButtonProps
+}
+
+const ACCOUNT_STATUS_TEXT = {
+  active: '生效',
+  inactive: '未生效',
+  unknown: '未知'
+} as const
+
+export function diagnosticPanelProps(diagnostic: DailyDiagnosticView): DiagnosticPanelProps {
+  return {
+    open: diagnostic.open,
+    title: DIAGNOSTIC_TITLE,
+    accountText: `账号会员状态：${ACCOUNT_STATUS_TEXT[diagnostic.accountStatus]}`,
+    songsText:
+      diagnostic.songTotal !== null && diagnostic.songMarked !== null
+        ? `本次 ${diagnostic.songTotal} 首中带会员标记 ${diagnostic.songMarked} 首`
+        : DIAGNOSTIC_SONGS_UNAVAILABLE,
+    note: DIAGNOSTIC_NOTE,
+    closeButton: {
+      label: '关闭',
+      accessibilityLabel: '关闭推荐诊断',
+      icon: 'close',
+      disabled: false,
+      action: 'diagnosticClose'
+    }
+  }
+}
+
 export type DailyPageProps = {
   header?: DailyHeaderProps
   sources?: SourceTabsProps
@@ -654,6 +701,7 @@ export type DailyPageProps = {
   tracks?: TrackSectionProps
   settings: SourceSettingsDialogProps
   replacement: ReplacementDialogProps
+  diagnostic: DiagnosticPanelProps
 }
 
 export function dailyPageProps(state: DailyViewState, currentSongId?: string): DailyPageProps {
@@ -664,7 +712,8 @@ export function dailyPageProps(state: DailyViewState, currentSongId?: string): D
     ...(state.showConnect ? {connect: connectStateProps(state)} : {}),
     ...(state.showTracks ? {tracks: trackSectionProps(state, currentSongId)} : {}),
     settings: sourceSettingsDialogProps(state.settings),
-    replacement: replacementDialogProps(state.replacement)
+    replacement: replacementDialogProps(state.replacement),
+    diagnostic: diagnosticPanelProps(state.diagnostic)
   }
 }
 
