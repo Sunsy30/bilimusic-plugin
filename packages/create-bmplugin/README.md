@@ -41,7 +41,7 @@ node packages/create-bmplugin/dist/cli.js my-workspace --template monorepo
 先选页面形式，再选框架。标准页由宿主渲染，需要 0.6.0 的标准页能力；标准页只支持
 Preact，Vue、React、Svelte 使用各自的自定义页（WebView）模板。
 
-- `standard-preact`（默认）— Preact 与宿主组件；视图元数据和 UI 合写在 `src/views/<id>/ui.tsx`
+- `standard-preact`（默认）— Preact 11.3.0 与宿主组件；`preact` 在生成的 `package.json` 中精确固定为 `11.3.0`，不要改成版本范围；视图元数据和 UI 合写在 `src/views/<id>/ui.tsx`
 - `svelte`（自定义页默认）— TypeScript 后端与 Svelte 5 视图，附 Svelte 官方 AI 工具
 - `vanilla-ts` — TypeScript 后端与普通 TypeScript 视图
 - `react`、`vue` — 对应框架的视图；已存在但不在第一批推荐范围内

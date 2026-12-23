@@ -7,6 +7,10 @@ All notable changes to `create-bmplugin` are documented here. The format follows
 
 ### Added
 
+- Generated `standard-preact` projects pin `preact` to exactly `11.3.0` and
+  their README explains that `preact/hooks` and the JSX runtime come from the
+  adapter's pinned Preact 11.3.0 and that other `preact/*` subpaths are
+  rejected.
 - The CLI ends with a template-aware guide: the next commands, how to open the
   demo (browser preview for custom pages, build-and-install for standard pages),
   useful commands and short editing tips. Generated READMEs gain a matching
