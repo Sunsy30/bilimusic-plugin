@@ -8,6 +8,7 @@ import {
   encodePayload,
   MAX_UNCOMPRESSED_BYTES,
   normalizePayloadOptions,
+  PAYLOAD_FORMAT_VERSION_FROZEN,
   PAYLOAD_FORMAT_VERSION_JSON
 } from './payload.js'
 
@@ -51,20 +52,22 @@ function repeatedBytes(count: number): Uint8Array {
 describe('normalizePayloadOptions', () => {
   it('fills defaults for payload encoding options', () => {
     expect(normalizePayloadOptions({})).toEqual({
-      codec: 'json-deflate',
+      codec: 'frozen-deflate',
       compressionLevel: 6,
       thresholdBytes: 4096
     })
   })
 
   it('accepts the documented option range', () => {
-    expect(
-      normalizePayloadOptions({
-        payloadCodec: 'json',
-        payloadCompressionLevel: 9,
-        payloadCompressionThresholdBytes: 0
-      })
-    ).toEqual({codec: 'json', compressionLevel: 9, thresholdBytes: 0})
+    for (const payloadCodec of ['frozen', 'frozen-deflate', 'json', 'json-deflate'] as const) {
+      expect(
+        normalizePayloadOptions({
+          payloadCodec,
+          payloadCompressionLevel: 9,
+          payloadCompressionThresholdBytes: 0
+        })
+      ).toEqual({codec: payloadCodec, compressionLevel: 9, thresholdBytes: 0})
+    }
   })
 
   it('rejects invalid codecs, levels and thresholds', () => {
@@ -101,6 +104,24 @@ describe('encodePayload', () => {
     const decoded = decodePayload(payload, decodeOptions)
     expect(decoded.raw).toEqual(raw)
     expect(decoded.legacy).toBe(false)
+  })
+
+  it('frames BMPC v3 Frozen bodies with the same header layout', () => {
+    const raw = new TextEncoder().encode('MSv5-frozen-body')
+    const payload = encodePayload(raw, {
+      formatVersion: PAYLOAD_FORMAT_VERSION_FROZEN,
+      compress: false,
+      compressionLevel: 6
+    })
+
+    expect(payload[4]).toBe(PAYLOAD_FORMAT_VERSION_FROZEN)
+    expect(payload[5]).toBe(CODEC_NONE)
+    const decoded = decodePayload(payload, {
+      allowedFormatVersions: [PAYLOAD_FORMAT_VERSION_FROZEN],
+      acceptLegacyJson: false
+    })
+    expect(decoded.formatVersion).toBe(PAYLOAD_FORMAT_VERSION_FROZEN)
+    expect(decoded.raw).toEqual(raw)
   })
 
   it('deflates compressible bodies at or above the threshold', () => {

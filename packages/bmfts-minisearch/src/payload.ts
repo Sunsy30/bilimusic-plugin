@@ -10,6 +10,9 @@ export const BMPC_HEADER_LENGTH = 16
 /** BMPC payload format version for uncompressed or deflated JSON snapshots. */
 export const PAYLOAD_FORMAT_VERSION_JSON = 1
 
+/** BMPC payload format version for FrozenMiniSearch snapshots. */
+export const PAYLOAD_FORMAT_VERSION_FROZEN = 3
+
 /** BMPC codec id for an uncompressed body. */
 export const CODEC_NONE = 0
 
@@ -19,14 +22,14 @@ export const CODEC_DEFLATE = 1
 /** Hard cap applied to declared and actual uncompressed payload sizes. */
 export const MAX_UNCOMPRESSED_BYTES = 32 * 1024 * 1024
 
-/** Default deflate level used when `json-deflate` is selected. */
+/** Default deflate level used when a `-deflate` payload codec is selected. */
 export const DEFAULT_PAYLOAD_COMPRESSION_LEVEL = 6
 
-/** Default minimum uncompressed size, in bytes, before deflating JSON. */
+/** Default minimum uncompressed size, in bytes, before deflating a payload. */
 export const DEFAULT_PAYLOAD_COMPRESSION_THRESHOLD_BYTES = 4096
 
 /** Payload encodings accepted by `CreateIndexOptions.payloadCodec`. */
-export type PayloadCodec = 'json' | 'json-deflate'
+export type PayloadCodec = 'frozen' | 'frozen-deflate' | 'json' | 'json-deflate'
 
 /** Valid deflate levels; fixed per index instance so output stays deterministic. */
 export type PayloadCompressionLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
@@ -34,16 +37,18 @@ export type PayloadCompressionLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 /** Optional encoding controls for index payloads. */
 export interface BmftsMinisearchPayloadOptions {
   /**
-   * Payload encoding. `'json-deflate'` (the default) deflates large JSON
-   * snapshots; `'json'` writes an uncompressed BMPC JSON payload and is useful
-   * for debugging and compatibility. Neither value enters `configHash`.
+   * Payload encoding. `'frozen-deflate'` (the default) freezes the index into
+   * a FrozenMiniSearch snapshot (BMPC v3) and deflates it when it shrinks;
+   * `'frozen'` writes that snapshot uncompressed. `'json-deflate'` and
+   * `'json'` write the BMPC v1 MiniSearch JSON fallback for development and
+   * compatibility. No codec enters `configHash`.
    */
   readonly payloadCodec?: PayloadCodec
   /** Deflate level from 1 to 9; defaults to 6. */
   readonly payloadCompressionLevel?: PayloadCompressionLevel
   /**
-   * Uncompressed size, in bytes, below which `json-deflate` keeps the payload
-   * uncompressed; defaults to 4096. Must be a non-negative safe integer.
+   * Uncompressed size, in bytes, below which a `-deflate` codec keeps the
+   * payload uncompressed; defaults to 4096. Must be a non-negative safe integer.
    */
   readonly payloadCompressionThresholdBytes?: number
 }
@@ -58,7 +63,7 @@ export interface PayloadOptions {
   readonly thresholdBytes: number
 }
 
-const VALID_PAYLOAD_CODECS: readonly PayloadCodec[] = ['json', 'json-deflate']
+const VALID_PAYLOAD_CODECS: readonly PayloadCodec[] = ['frozen', 'frozen-deflate', 'json', 'json-deflate']
 
 /**
  * Validates payload options from `CreateIndexOptions` and fills defaults.
@@ -68,9 +73,9 @@ const VALID_PAYLOAD_CODECS: readonly PayloadCodec[] = ['json', 'json-deflate']
  * @throws FtsError with code `invalid_config` when a value is out of range.
  */
 export function normalizePayloadOptions(options: BmftsMinisearchPayloadOptions): PayloadOptions {
-  const codec = options.payloadCodec ?? 'json-deflate'
+  const codec = options.payloadCodec ?? 'frozen-deflate'
   if (!VALID_PAYLOAD_CODECS.includes(codec)) {
-    throw ftsError('invalid_config', "payloadCodec must be 'json' or 'json-deflate'")
+    throw ftsError('invalid_config', "payloadCodec must be 'frozen', 'frozen-deflate', 'json' or 'json-deflate'")
   }
   const compressionLevel = options.payloadCompressionLevel ?? DEFAULT_PAYLOAD_COMPRESSION_LEVEL
   if (!Number.isInteger(compressionLevel) || compressionLevel < 1 || compressionLevel > 9) {
@@ -147,7 +152,9 @@ export interface DecodePayloadOptions {
   readonly allowedFormatVersions: readonly number[]
   /**
    * Whether payloads without BMPC magic are read as the legacy uncompressed
-   * UTF-8 JSON format. Kept for development and tests only.
+   * UTF-8 JSON format. Kept for development and tests only; with the current
+   * engine version exact-match rule, production readers reject older
+   * envelopes before payload decoding.
    */
   readonly acceptLegacyJson: boolean
 }
