@@ -195,6 +195,18 @@ describe('encodePayload', () => {
       })
     ).toThrow(expect.objectContaining({code: 'index_too_large'}))
   })
+
+  it('accepts a raw body at exactly the 32 MiB hard limit', () => {
+    const raw = new Uint8Array(MAX_UNCOMPRESSED_BYTES)
+    const payload = encodePayload(raw, {
+      formatVersion: PAYLOAD_FORMAT_VERSION_JSON,
+      compress: false,
+      compressionLevel: 6
+    })
+    expect(payload.byteLength).toBe(BMPC_HEADER_LENGTH + MAX_UNCOMPRESSED_BYTES)
+    const decoded = decodePayload(payload, decodeOptions)
+    expect(decoded.raw.byteLength).toBe(MAX_UNCOMPRESSED_BYTES)
+  })
 })
 
 describe('decodePayload', () => {
@@ -260,10 +272,29 @@ describe('decodePayload', () => {
       framedPayload({body, version: 2}),
       framedPayload({body, version: 4}),
       framedPayload({body, codec: 2}),
-      framedPayload({body, flags: 1})
+      framedPayload({body, flags: 1}),
+      // Encoding fields take precedence over malformed length fields.
+      framedPayload({body, version: 2, headerLength: 15}),
+      framedPayload({body, codec: 2, compressedLength: body.byteLength + 1}),
+      framedPayload({body, flags: 1, uncompressedLength: MAX_UNCOMPRESSED_BYTES + 1})
     ]) {
       expect(() => decodePayload(payload, decodeOptions)).toThrow(expect.objectContaining({code: 'unsupported_format'}))
     }
+  })
+
+  it('ignores trailing bytes after a complete deflate stream', () => {
+    const raw = repeatedBytes(50)
+    const compressed = deflateSync(raw)
+    const body = new Uint8Array(compressed.byteLength + 4)
+    body.set(compressed)
+    body.set([1, 2, 3, 4], compressed.byteLength)
+    const payload = framedPayload({
+      body,
+      codec: CODEC_DEFLATE,
+      compressedLength: body.byteLength,
+      uncompressedLength: raw.byteLength
+    })
+    expect(decodePayload(payload, decodeOptions).raw).toEqual(raw)
   })
 
   it('rejects oversized declared and actual bodies before inflating or copying', () => {

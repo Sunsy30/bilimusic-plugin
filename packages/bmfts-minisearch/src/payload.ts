@@ -205,6 +205,16 @@ function readBmpcHeader(payload: Uint8Array, allowedVersions: readonly number[])
   const formatVersion = payload[4] as number
   const codec = payload[5] as number
   const flags = payload[6] as number
+  // Version, codec and flags describe the encoding before any length field is
+  // trusted, so an unsupported encoding reports unsupported_format even when
+  // its header lengths are malformed.
+  if (!allowedVersions.includes(formatVersion)) {
+    throw ftsError('unsupported_format', `unsupported payloadFormatVersion ${formatVersion}`)
+  }
+  if (codec !== CODEC_NONE && codec !== CODEC_DEFLATE) {
+    throw ftsError('unsupported_format', `unsupported payload codec ${codec}`)
+  }
+  if (flags !== 0) throw ftsError('unsupported_format', `unsupported payload header flags ${flags}`)
   const headerLength = payload[7] as number
   if (headerLength < BMPC_HEADER_LENGTH || headerLength > payload.byteLength) {
     throw ftsError('parse_error', 'index payload has an invalid BMPC headerLength')
@@ -214,13 +224,6 @@ function readBmpcHeader(payload: Uint8Array, allowedVersions: readonly number[])
   const compressedLength = view.getUint32(12, true)
   if (compressedLength !== payload.byteLength - headerLength) {
     throw ftsError('parse_error', 'index payload compressedLength does not match its body')
-  }
-  if (!allowedVersions.includes(formatVersion)) {
-    throw ftsError('unsupported_format', `unsupported payloadFormatVersion ${formatVersion}`)
-  }
-  if (flags !== 0) throw ftsError('unsupported_format', `unsupported payload header flags ${flags}`)
-  if (codec !== CODEC_NONE && codec !== CODEC_DEFLATE) {
-    throw ftsError('unsupported_format', `unsupported payload codec ${codec}`)
   }
   if (uncompressedLength > MAX_UNCOMPRESSED_BYTES) {
     throw ftsError(
@@ -234,18 +237,23 @@ function readBmpcHeader(payload: Uint8Array, allowedVersions: readonly number[])
 function decodeBmpc(payload: Uint8Array, options: DecodePayloadOptions): DecodedPayload {
   const header = readBmpcHeader(payload, options.allowedFormatVersions)
   const body = payload.subarray(header.headerLength)
-  let raw: Uint8Array
   if (header.codec === CODEC_NONE) {
-    raw = new Uint8Array(body)
-  } else {
-    // One extra byte bounds allocation while detecting a stream that expands
-    // beyond its declared length.
-    const bounded = new Uint8Array(header.uncompressedLength + 1)
-    try {
-      raw = inflateSync(body, {out: bounded})
-    } catch {
-      throw ftsError('parse_error', 'index payload could not be inflated')
+    if (body.byteLength !== header.uncompressedLength) {
+      throw ftsError(
+        'parse_error',
+        `inflated payload length ${body.byteLength} does not match declared length ${header.uncompressedLength}`
+      )
     }
+    return {...header, raw: new Uint8Array(body), legacy: false}
+  }
+  // One extra byte bounds allocation while detecting a stream that expands
+  // beyond its declared length.
+  const bounded = new Uint8Array(header.uncompressedLength + 1)
+  let raw: Uint8Array
+  try {
+    raw = inflateSync(body, {out: bounded})
+  } catch {
+    throw ftsError('parse_error', 'index payload could not be inflated')
   }
   if (raw.byteLength !== header.uncompressedLength) {
     throw ftsError(
