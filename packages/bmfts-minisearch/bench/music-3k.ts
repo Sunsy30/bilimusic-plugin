@@ -7,8 +7,9 @@
 //   pnpm --filter @sunsy30-repo/bmfts-minisearch run bench
 //
 // `--json` prints only the report; `--gate` exits 1 when a D3 budget is missed.
-// The default run never fails CI: the current uncompressed JSON payload is
-// expected to exceed the post-codec envelope budget.
+// The default run never fails CI: this lyrics-heavy corpus is expected to
+// remain over the 100 KB no-lyrics envelope budget until the gate closure in
+// FTS-17b.
 //
 // Node runs a JIT, which makes these timings an optimistic baseline. QuickJS,
 // the embedded target, is an interpreter without a JIT, so FTS-10 owns the
