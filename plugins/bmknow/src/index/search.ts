@@ -1,10 +1,9 @@
-import {createIndex} from '@sunsy30-repo/bmfts-minisearch'
-import {ENGINE_CONFIG} from '../contracts/descriptor.ts'
 import {decodeBmknowEnvelope} from '../contracts/envelope.ts'
 import {bmknowError} from '../contracts/errors.ts'
 import type {SearchHit, SearchResult} from '../contracts/results.ts'
 import type {ChunkRef, DocumentMeta, SourceMeta} from '../contracts/types.ts'
 import {readChunkText} from './chunk-text.ts'
+import {createBmknowEngine} from './engine.ts'
 import {createGenerationStore, type GenerationStoreOptions} from './generation.ts'
 import {createTextStore} from './text-store.ts'
 
@@ -183,7 +182,7 @@ export async function searchKnowledge(options: SearchOptions): Promise<SearchRes
   const chunks = new Map(payload.chunks.map(chunk => [chunk.id, chunk]))
   const sources = new Map(payload.sources.map(source => [source.id, source]))
   const documents = new Map(payload.documents.map(document => [document.id, document]))
-  const engine = createIndex(ENGINE_CONFIG)
+  const engine = createBmknowEngine()
   try {
     await engine.open(payload.descriptor, loaded.engine)
     const request = {

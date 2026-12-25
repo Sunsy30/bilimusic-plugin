@@ -10,6 +10,7 @@ import {
   readBmknowEnvelopeHeader,
   type EnvelopeHeader
 } from '../src/contracts/envelope.ts'
+import {createBmknowEngine} from '../src/index/engine.ts'
 import {importSources, type ImportSourceInput} from '../src/index/import.ts'
 import {createGenerationStore, generationKeys, pointerNamesGeneration} from '../src/index/generation.ts'
 import {sha256Hex} from '../src/index/sha256.ts'
@@ -193,6 +194,41 @@ describe('importSources', () => {
       url: 'https://example.com/notes.md',
       enabled: false
     })
+  })
+
+  it('freezes a deterministic read-only Frozen snapshot', async () => {
+    const first = setup()
+    const second = setup()
+    const documents = [
+      {path: 'a.md', bytes: bytes('# Alpha\n\nalpha beta\n')},
+      {path: 'b.md', bytes: bytes('# Beta\n\ngamma alpha\n')}
+    ]
+    await importSources({
+      generation: 'g1',
+      sources: [input(documents)],
+      blob: first.blob,
+      storage: first.storage,
+      now: () => 1000
+    })
+    await importSources({
+      generation: 'g1',
+      sources: [input([...documents].reverse())],
+      blob: second.blob,
+      storage: second.storage,
+      now: () => 2000
+    })
+    const loaded = await createGenerationStore({blob: first.blob, storage: first.storage}).loadCurrent()
+    const reversed = await createGenerationStore({blob: second.blob, storage: second.storage}).loadCurrent()
+    const payload = decodeBmknowEnvelope(loaded?.manifest ?? new Uint8Array(0))
+    expect(payload.descriptor.engine.id).toBe('bmfts.frozen')
+    expect(readBmknowEnvelopeHeader(loaded?.manifest ?? new Uint8Array(0)).engine.id).toBe('bmfts.frozen')
+    expect(reversed?.engine).toEqual(loaded?.engine)
+
+    const engine = createBmknowEngine()
+    await engine.open(payload.descriptor, loaded?.engine ?? new Uint8Array(0))
+    expect(await codeOf(() => engine.add([{id: 'x'}]))).toBe('invalid_config')
+    expect(await codeOf(() => engine.remove([payload.chunks[0]?.id ?? '']))).toBe('invalid_config')
+    await engine.close()
   })
 
   it('reports manifest header stats that match the engine envelope', async () => {

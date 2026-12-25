@@ -1,7 +1,5 @@
 import type {Sdk} from '@bilimusic/plugin-sdk'
 import type {FtsDocument, FtsStats} from '@sunsy30-repo/bmfts'
-import {createIndex} from '@sunsy30-repo/bmfts-minisearch'
-import {ENGINE_CONFIG} from '../contracts/descriptor.ts'
 import {encodeBmknowEnvelope} from '../contracts/envelope.ts'
 import {bmknowError} from '../contracts/errors.ts'
 import {
@@ -29,6 +27,7 @@ import {
   pointerNamesGeneration,
   type GenerationPointer
 } from './generation.ts'
+import {createBmknowEngine} from './engine.ts'
 import {sha256Hex} from './sha256.ts'
 import {sdkCodeOf, storageError} from './storage.ts'
 import {createTextStore} from './text-store.ts'
@@ -276,7 +275,7 @@ export async function importSources(options: ImportOptions): Promise<ImportResul
   const preparedSources = prepareSources(options.sources)
   const {sources, documents, chunks, engineDocuments} = collectTables(preparedSources, importedAt)
 
-  const engine = createIndex(ENGINE_CONFIG)
+  const engine = createBmknowEngine()
   let engineBytes: Uint8Array
   let manifest: Uint8Array
   try {
