@@ -4,8 +4,6 @@ import {
   type FtsConfig,
   type FtsDocument,
   type FtsEngine,
-  type FtsError,
-  type FtsErrorCode,
   type FtsHit,
   type FtsStats,
   type IndexDescriptor,
@@ -22,6 +20,14 @@ import {
   ENVELOPE_FORMAT,
   ENVELOPE_SCHEMA_VERSION
 } from './envelope.js'
+import {ftsError} from './errors.js'
+import {
+  decodePayload,
+  encodePayload,
+  normalizePayloadOptions,
+  PAYLOAD_FORMAT_VERSION_JSON,
+  type BmftsMinisearchPayloadOptions
+} from './payload.js'
 import {resolveTokenizer} from './tokenizers.js'
 
 /* eslint-disable @typescript-eslint/require-await -- FtsEngine methods are asynchronous by contract while MiniSearch is synchronous; this adapter returns already-settled promises. */
@@ -42,7 +48,7 @@ export const MAX_QUERY_LENGTH = 1024
 export type EngineLogger = (level: 'debug' | 'info' | 'warn' | 'error', message: string, code?: string) => void
 
 /** Inputs required to create an index. */
-export interface CreateIndexOptions {
+export interface CreateIndexOptions extends BmftsMinisearchPayloadOptions {
   /**
    * Tokenizer used for both indexing and queries. When omitted, the built-in
    * tokenizer registered for {@link FtsConfig.tokenizerId} is used; an id
@@ -64,12 +70,6 @@ export interface CreateIndexOptions {
 export interface BmftsIndex extends FtsEngine {
   /** Descriptor describing how this index was built. */
   readonly descriptor: IndexDescriptor
-}
-
-function ftsError(code: FtsErrorCode, message: string, details?: Record<string, unknown>): FtsError {
-  const error = new Error(message) as FtsError
-  Object.assign(error, details === undefined ? {code} : {code, details})
-  return error
 }
 
 function expectRecord(value: unknown, label: string): Record<string, unknown> {
@@ -206,8 +206,10 @@ function validateTokenizer(tokenizer: unknown): Tokenizer {
  * ```
  *
  * @param config - Configuration that determines the index structure.
- * @param options - Optional tokenizer override and logger. Built-in
- * tokenizers cover `cjk-bigram-v1` and `unicode-v1`.
+ * @param options - Optional tokenizer override, logger and BMPC payload
+ * encoding options. Built-in tokenizers cover `cjk-bigram-v1` and
+ * `unicode-v1`; payload options default to `json-deflate` at level 6 with a
+ * 4 KiB threshold.
  * @returns An engine whose descriptor records the config fingerprint.
  * @throws FtsError with code `invalid_config` when the configuration or
  * tokenizer is invalid, no built-in tokenizer matches, or their ids do not
@@ -215,6 +217,7 @@ function validateTokenizer(tokenizer: unknown): Tokenizer {
  */
 export function createIndex(config: FtsConfig, options?: CreateIndexOptions): BmftsIndex {
   const normalized = normalizeFtsConfig(config)
+  const payloadOptions = normalizePayloadOptions(options ?? {})
   if (normalized.fields.length === 0) throw ftsError('invalid_config', 'fts config.fields must not be empty')
   const tokenizer =
     options?.tokenizer === undefined ? resolveTokenizer(normalized.tokenizerId) : validateTokenizer(options.tokenizer)
@@ -277,11 +280,15 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
   }
   const snapshot = (): {payload: Uint8Array; documents: number; terms: number} => {
     if (cachedSnapshot !== undefined) return cachedSnapshot
-    // Payload compression is deferred until the capacity and QuickJS results
-    // are in; see README, "序列化与压缩".
     const json = mini.toJSON()
+    const raw = encodeSnapshot(JSON.stringify(json))
     cachedSnapshot = {
-      payload: encodeSnapshot(JSON.stringify(json)),
+      payload: encodePayload(raw, {
+        formatVersion: PAYLOAD_FORMAT_VERSION_JSON,
+        compress: payloadOptions.codec === 'json-deflate',
+        compressionLevel: payloadOptions.compressionLevel,
+        compressionThresholdBytes: payloadOptions.thresholdBytes
+      }),
       documents: mini.documentCount,
       terms: json.index.length
     }
@@ -514,9 +521,13 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
       if (Number(stats.bytes) !== payload.byteLength) {
         throw ftsError('parse_error', 'index stats bytes do not match the envelope size')
       }
+      const decoded = decodePayload(envelope.payload, {
+        allowedFormatVersions: [PAYLOAD_FORMAT_VERSION_JSON],
+        acceptLegacyJson: true
+      })
       let loaded: MiniSearch<FtsDocument>
       try {
-        loaded = MiniSearch.loadJSON<FtsDocument>(decodeSnapshot(envelope.payload), miniOptions())
+        loaded = MiniSearch.loadJSON<FtsDocument>(decodeSnapshot(decoded.raw), miniOptions())
       } catch {
         throw ftsError('parse_error', 'index payload is not a valid MiniSearch snapshot')
       }

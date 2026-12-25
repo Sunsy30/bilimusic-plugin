@@ -112,11 +112,24 @@ FTS-04 / FTS-05 提供最小闭环：
 
 ### 序列化与压缩
 
-`payload` 目前是未压缩的 MiniSearch JSON。移动端 Blob 与内存都紧张，压缩
-能明显减小产物，但需要先回答：QuickJS 下用哪种纯 JS 解压实现、依赖体积、
-1 MB 索引的解压 CPU 与堆峰值，以及是否值得为此提升 `engine.version` 并补
-兼容测试。这些数据由 FTS-12（容量基准）与 FTS-10（QuickJS spike）提供，
-因此压缩留到两者之后评审排期，当前不做；若届时决定实施，再单独开 PR。
+`payload` 使用 16 字节 BMPC 头（magic `BMPC`、`payloadFormatVersion=1`、
+codec `0=none` / `1=deflate-raw`、flags=0、headerLength=16，以及 u32 LE 的
+`uncompressedLength` 与 `compressedLength`）加 body。JSON payload 默认
+`payloadCodec: 'json-deflate'`：未压缩 JSON 达到
+`payloadCompressionThresholdBytes`（默认 4096）且 deflate 后严格变小时，用
+`fflate` 0.8.4 raw deflate（`payloadCompressionLevel` 默认 6，范围 1..9），否则写
+`codec=0`；`'json'` 总是写未压缩 BMPC。选项由 `createIndex()` 的 options 指定，
+实例生命周期内固定，非法值抛 `invalid_config`；压缩选项不进入 `configHash`，
+`open()` 按 payload 头自动识别，不要求与写入方相同。
+
+读端先校验头与长度：`uncompressedLength` 超过 32 MiB 或 `compressedLength`
+不符时，在分配或解压前抛 `parse_error`；inflate 使用 `declared + 1` 的有界缓冲并
+校验解压长度，损坏、截断、谎报长度或非 JSON 内容映射为 `parse_error`；未知
+`payloadFormatVersion`、codec 或非零 flags 映射为 `unsupported_format`。没有 BMPC
+magic 的历史无头 UTF-8 JSON payload 仍可读（仅开发/测试兼容，读端不写回旧格式）。
+写入 BMPC payload 的索引要求支持 BMPC 的读端；增加新的 payload body 时仍需按版本轴
+提升 `engine.version` 并要求重建。压缩后 `stats.bytes` 仍是完整 `bmfts/1` 信封
+长度，相同输入与选项产生相同 payload 字节。
 
 ### 基准语料与预算
 
@@ -124,7 +137,7 @@ FTS-04 / FTS-05 提供最小闭环：
 （`scripts/dev/bmfts-corpus.ts`）按固定 seed 生成。`manifest.json` 记录 seed、
 条数与 SHA-256；`scripts/dev/bmfts-corpus.test.ts` 会重新生成并逐字节比对，
 手改 fixture 会直接失败。`perf-budget.json` 是对应的容量门禁初稿（D3 数字，
-FTS-15/FTS-16 用实测替换）。
+FTS-15/FTS-16 用实测替换；payload 压缩已于 FTS-16 实现，容量门禁收口在 FTS-17b）。
 
 语料与预算都不进入 npm tarball：包的 `files` 只含 `dist`，`check-package`
 另外拒绝 `fixtures/`、`bench/`、`scripts/` 目录出现在产物里。

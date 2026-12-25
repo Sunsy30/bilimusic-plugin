@@ -10,8 +10,24 @@ import type {IndexEnvelope} from '@sunsy30-repo/bmfts/envelope'
 import {IndexEnvelopeSchema} from '@sunsy30-repo/bmfts/envelope'
 import {fromBinary, toBinary} from '@bufbuild/protobuf'
 import {describe, expect, it} from 'vitest'
-import {createIndex, ENGINE_ID, ENGINE_VERSION, MAX_QUERY_LENGTH, type BmftsIndex} from './engine.js'
-import {ENVELOPE_FORMAT, ENVELOPE_SCHEMA_VERSION} from './envelope.js'
+import {
+  createIndex,
+  ENGINE_ID,
+  ENGINE_VERSION,
+  MAX_QUERY_LENGTH,
+  type BmftsIndex,
+  type CreateIndexOptions
+} from './engine.js'
+import {encodeEnvelope, ENVELOPE_FORMAT, ENVELOPE_SCHEMA_VERSION} from './envelope.js'
+import {
+  BMPC_HEADER_LENGTH,
+  CODEC_DEFLATE,
+  CODEC_NONE,
+  decodePayload,
+  encodePayload,
+  MAX_UNCOMPRESSED_BYTES,
+  PAYLOAD_FORMAT_VERSION_JSON
+} from './payload.js'
 import {MAX_QUERY_LENGTH as PUBLIC_MAX_QUERY_LENGTH} from './index.js'
 import {CJK_BIGRAM_V1_ID, UNICODE_V1_ID} from './tokenizers.js'
 
@@ -56,6 +72,60 @@ function rewriteEnvelope(bytes: Uint8Array, mutate: (message: IndexEnvelope) => 
   const message = fromBinary(IndexEnvelopeSchema, bytes)
   mutate(message)
   return toBinary(IndexEnvelopeSchema, message)
+}
+
+function newIndexWithOptions(options: CreateIndexOptions): BmftsIndex {
+  return createIndex(config, {tokenizer, ...options})
+}
+
+function replaceEnvelopePayload(bytes: Uint8Array, payload: Uint8Array): Uint8Array {
+  const envelope = fromBinary(IndexEnvelopeSchema, bytes)
+  const engine = envelope.engine
+  const stats = envelope.stats
+  if (engine === undefined || stats === undefined) throw new Error('fixture envelope is missing header fields')
+  return encodeEnvelope(
+    {
+      engineId: engine.id,
+      engineVersion: engine.version,
+      configHash: envelope.configHash,
+      tokenizerId: envelope.tokenizerId,
+      documents: Number(stats.documents),
+      terms: Number(stats.terms)
+    },
+    payload
+  )
+}
+
+interface FramedPayloadInput {
+  version?: number
+  codec?: number
+  flags?: number
+  uncompressedLength?: number
+  compressedLength?: number
+  body: Uint8Array
+}
+
+function framedPayload(fields: FramedPayloadInput): Uint8Array {
+  const body = fields.body
+  const bytes = new Uint8Array(BMPC_HEADER_LENGTH + body.byteLength)
+  bytes.set([0x42, 0x4d, 0x50, 0x43], 0)
+  bytes[4] = fields.version ?? PAYLOAD_FORMAT_VERSION_JSON
+  bytes[5] = fields.codec ?? CODEC_NONE
+  bytes[6] = fields.flags ?? 0
+  bytes[7] = BMPC_HEADER_LENGTH
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  view.setUint32(8, fields.uncompressedLength ?? body.byteLength, true)
+  view.setUint32(12, fields.compressedLength ?? body.byteLength, true)
+  bytes.set(body, BMPC_HEADER_LENGTH)
+  return bytes
+}
+
+function bulkDocuments(count: number): FtsDocument[] {
+  return Array.from({length: count}, (_, index) => ({
+    id: `doc-${String(index).padStart(3, '0')}`,
+    title: `music track ${String(index)}`,
+    body: 'listen to music every day and enjoy the podcast with friends '.repeat(20)
+  }))
 }
 
 describe('createIndex', () => {
@@ -536,6 +606,182 @@ describe('envelope', () => {
         })
       )
     ).rejects.toMatchObject({code: 'parse_error'})
+  })
+})
+
+describe('payload codec', () => {
+  it('writes a compressed BMPC v1 payload and reports the final envelope size', async () => {
+    const index = newIndex()
+    const docs = bulkDocuments(40)
+    await index.add(docs)
+    const bytes = await index.serialize()
+    const envelope = fromBinary(IndexEnvelopeSchema, bytes)
+    const payload = envelope.payload
+    const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength)
+
+    expect([...payload.slice(0, 4)]).toEqual([0x42, 0x4d, 0x50, 0x43])
+    expect(payload[4]).toBe(PAYLOAD_FORMAT_VERSION_JSON)
+    expect(payload[5]).toBe(CODEC_DEFLATE)
+    expect(payload[6]).toBe(0)
+    expect(payload[7]).toBe(BMPC_HEADER_LENGTH)
+    const uncompressedLength = view.getUint32(8, true)
+    expect(uncompressedLength).toBeGreaterThanOrEqual(4096)
+    expect(view.getUint32(12, true)).toBe(payload.byteLength - BMPC_HEADER_LENGTH)
+    expect(payload.byteLength - BMPC_HEADER_LENGTH).toBeLessThan(uncompressedLength)
+    expect(Number(envelope.stats?.bytes)).toBe(bytes.length)
+    expect((await index.stats()).bytes).toBe(bytes.length)
+
+    const decoded = decodePayload(payload, {
+      allowedFormatVersions: [PAYLOAD_FORMAT_VERSION_JSON],
+      acceptLegacyJson: false
+    })
+    expect(decoded.raw.byteLength).toBe(uncompressedLength)
+
+    const target = newIndex()
+    await target.open(index.descriptor, bytes)
+    expect((await target.search({query: 'music'})).total).toBe(40)
+  })
+
+  it('keeps payloads below the default compression threshold uncompressed', async () => {
+    const index = newIndex()
+    await index.add(documents)
+    const bytes = await index.serialize()
+    const envelope = fromBinary(IndexEnvelopeSchema, bytes)
+
+    expect(envelope.payload[5]).toBe(CODEC_NONE)
+    const target = newIndex()
+    await target.open(index.descriptor, bytes)
+    expect((await target.search({query: 'music'})).total).toBe(2)
+  })
+
+  it('honors payload options without changing configHash or reader requirements', async () => {
+    const docs = bulkDocuments(40)
+    const jsonIndex = newIndexWithOptions({payloadCodec: 'json'})
+    expect(jsonIndex.descriptor.configHash).toBe(newIndex().descriptor.configHash)
+    await jsonIndex.add(docs)
+    const jsonBytes = await jsonIndex.serialize()
+    const jsonEnvelope = fromBinary(IndexEnvelopeSchema, jsonBytes)
+    expect(jsonEnvelope.payload[5]).toBe(CODEC_NONE)
+    const decoded = decodePayload(jsonEnvelope.payload, {
+      allowedFormatVersions: [PAYLOAD_FORMAT_VERSION_JSON],
+      acceptLegacyJson: false
+    })
+    expect(decoded.raw.byteLength).toBe(decoded.uncompressedLength)
+
+    const deflatedIndex = newIndexWithOptions({
+      payloadCodec: 'json-deflate',
+      payloadCompressionLevel: 9,
+      payloadCompressionThresholdBytes: 0
+    })
+    await deflatedIndex.add(docs)
+    const deflatedBytes = await deflatedIndex.serialize()
+    const deflatedEnvelope = fromBinary(IndexEnvelopeSchema, deflatedBytes)
+    expect(deflatedEnvelope.payload[5]).toBe(CODEC_DEFLATE)
+    expect(deflatedIndex.descriptor.configHash).toBe(jsonIndex.descriptor.configHash)
+
+    const first = newIndexWithOptions({
+      payloadCodec: 'json-deflate',
+      payloadCompressionLevel: 9,
+      payloadCompressionThresholdBytes: 0
+    })
+    const second = newIndexWithOptions({
+      payloadCodec: 'json-deflate',
+      payloadCompressionLevel: 9,
+      payloadCompressionThresholdBytes: 0
+    })
+    await first.add(docs)
+    await second.add([...docs].reverse())
+    expect(await second.serialize()).toEqual(await first.serialize())
+
+    const target = newIndexWithOptions({
+      payloadCodec: 'json',
+      payloadCompressionLevel: 1,
+      payloadCompressionThresholdBytes: 1_000_000
+    })
+    await target.open(deflatedIndex.descriptor, deflatedBytes)
+    expect((await target.search({query: 'music'})).total).toBe(40)
+
+    const plainTarget = newIndexWithOptions({payloadCodec: 'json-deflate'})
+    await plainTarget.open(jsonIndex.descriptor, jsonBytes)
+    expect((await plainTarget.search({query: 'music'})).total).toBe(40)
+  })
+
+  it('rejects invalid payload options with invalid_config', () => {
+    const invalidOptions = [
+      {payloadCodec: 'gzip'},
+      {payloadCompressionLevel: 0},
+      {payloadCompressionLevel: 10},
+      {payloadCompressionLevel: 1.5},
+      {payloadCompressionThresholdBytes: -1},
+      {payloadCompressionThresholdBytes: 1.5}
+    ] as unknown as CreateIndexOptions[]
+
+    for (const options of invalidOptions) {
+      expect(() => newIndexWithOptions(options)).toThrow(expect.objectContaining({code: 'invalid_config'}))
+    }
+  })
+
+  it('opens legacy headerless JSON payloads', async () => {
+    const source = newIndexWithOptions({payloadCodec: 'json'})
+    await source.add(bulkDocuments(10))
+    const bytes = await source.serialize()
+    const envelope = fromBinary(IndexEnvelopeSchema, bytes)
+    expect(envelope.payload[5]).toBe(CODEC_NONE)
+    const decoded = decodePayload(envelope.payload, {
+      allowedFormatVersions: [PAYLOAD_FORMAT_VERSION_JSON],
+      acceptLegacyJson: false
+    })
+    const legacyBytes = replaceEnvelopePayload(bytes, decoded.raw)
+    expect(fromBinary(IndexEnvelopeSchema, legacyBytes).payload).toEqual(decoded.raw)
+
+    const target = newIndex()
+    await target.open(source.descriptor, legacyBytes)
+    expect((await target.search({query: 'music'})).total).toBe(10)
+  })
+
+  it('maps payload framing, version and inflate failures to contract errors', async () => {
+    const source = newIndex()
+    await source.add(documents)
+    const bytes = await source.serialize()
+    const target = newIndex()
+    const attempt = async (payload: Uint8Array, code: 'parse_error' | 'unsupported_format'): Promise<void> => {
+      await expect(target.open(source.descriptor, replaceEnvelopePayload(bytes, payload))).rejects.toMatchObject({
+        code
+      })
+    }
+    const raw = new TextEncoder().encode('{"documentCount":0}')
+    const compressed = encodePayload(new Uint8Array(100), {
+      formatVersion: PAYLOAD_FORMAT_VERSION_JSON,
+      compress: true,
+      compressionLevel: 6,
+      compressionThresholdBytes: 0
+    })
+    expect(compressed[5]).toBe(CODEC_DEFLATE)
+    const mismatchedLength = new Uint8Array(compressed)
+    new DataView(mismatchedLength.buffer, mismatchedLength.byteOffset, mismatchedLength.byteLength).setUint32(
+      8,
+      101,
+      true
+    )
+
+    await attempt(framedPayload({body: raw, version: 2}), 'unsupported_format')
+    await attempt(framedPayload({body: raw, codec: 2}), 'unsupported_format')
+    await attempt(framedPayload({body: raw, flags: 1}), 'unsupported_format')
+    await attempt(framedPayload({body: raw, compressedLength: raw.byteLength + 1}), 'parse_error')
+    await attempt(framedPayload({body: raw, uncompressedLength: raw.byteLength + 1}), 'parse_error')
+    await attempt(framedPayload({body: raw, uncompressedLength: MAX_UNCOMPRESSED_BYTES + 1}), 'parse_error')
+    await attempt(new Uint8Array([0x42, 0x4d, 0x50, 0x43]), 'parse_error')
+    await attempt(
+      framedPayload({body: new Uint8Array([1, 2, 3]), codec: CODEC_DEFLATE, uncompressedLength: 50}),
+      'parse_error'
+    )
+    await attempt(mismatchedLength, 'parse_error')
+    await attempt(new TextEncoder().encode('not json'), 'parse_error')
+    await attempt(new Uint8Array([0xff]), 'parse_error')
+    await attempt(new TextEncoder().encode('{}'), 'parse_error')
+
+    await target.add(documents)
+    expect((await target.search({query: 'music'})).total).toBe(2)
   })
 })
 

@@ -8,6 +8,7 @@
 - `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools` — 第一方包，由独立仓库维护。
 - `vite`（MIT）— `@bilimusic/vite-bmplugin` 的 peer dependency。
 - `minisearch` 7.2.0（MIT）— `@sunsy30-repo/bmfts-minisearch` 的引擎依赖。
+- `fflate` 0.8.4（MIT，Copyright (c) 2026 Arjun Barrett）— `@sunsy30-repo/bmfts-minisearch` 的 payload 压缩依赖；随插件 bundle 发布。
 - `@msgpack/msgpack` 3.1.3（ISC）— `bmknow` 的 manifest payload 编解码；随插件 bundle 发布，不单独发包。
 
 ## 构建、测试与模板工具链（不随包发布）
