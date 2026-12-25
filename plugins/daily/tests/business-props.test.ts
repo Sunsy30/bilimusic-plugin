@@ -182,12 +182,13 @@ function view(overrides: Partial<DailyViewState> = {}): DailyViewState {
     },
     settings,
     replacement,
+    diagnostic: {open: false, accountStatus: 'unknown', songTotal: null, songMarked: null},
     ...overrides
   }
 }
 
 describe('business component props', () => {
-  it('maps the five more-menu items with legacy descriptions and disabled rules', () => {
+  it('maps the six more-menu items with legacy descriptions and disabled rules', () => {
     expect(moreMenuItems(view())).toEqual([
       {
         id: 'playlist',
@@ -222,6 +223,14 @@ describe('business component props', () => {
         action: 'matchAll'
       },
       {
+        id: 'diagnose',
+        label: '推荐诊断',
+        description: '查看会员状态与每日推荐标记摘要',
+        icon: 'check',
+        disabled: false,
+        action: 'diagnose'
+      },
+      {
         id: 'manage',
         label: '推荐源设置',
         description: '重命名或管理当前推荐源',
@@ -237,7 +246,7 @@ describe('business component props', () => {
         busy: {...view().busy, playlist: true, queue: true, refresh: true, matchAll: true}
       })
     )
-    expect(busy.map(item => item.disabled)).toEqual([true, true, true, true, false])
+    expect(busy.map(item => item.disabled)).toEqual([true, true, true, true, false, false])
     const complete = moreMenuItems(view({matchedCount: 2, totalCount: 2}))
     expect(complete.find(item => item.id === 'match')?.disabled).toBe(true)
   })
@@ -606,6 +615,20 @@ describe('business component props', () => {
     expect(page.notice.visible).toBe(true)
     expect(page.settings.open).toBe(true)
     expect(page.replacement.open).toBe(true)
+    expect(page.diagnostic).toEqual({
+      open: false,
+      title: '推荐诊断',
+      accountText: '账号会员状态：未知',
+      songsText: '每日推荐诊断数据不可用',
+      note: '仅显示只读汇总，不保存原始诊断数据。',
+      closeButton: {
+        label: '关闭',
+        accessibilityLabel: '关闭推荐诊断',
+        icon: 'close',
+        disabled: false,
+        action: 'diagnosticClose'
+      }
+    })
     expect(page.connect).toBeUndefined()
 
     const disconnected = dailyPageProps(

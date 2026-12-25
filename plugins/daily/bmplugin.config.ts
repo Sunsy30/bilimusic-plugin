@@ -17,7 +17,17 @@ export default defineBmpluginConfig({
     permissions: [
       {name: 'views.open', scope: {renderers: ['standard']}},
       {name: 'accounts.connect', scope: {providers: ['netease']}},
-      {name: 'accounts.request', scope: {routes: ['netease.daily-songs', 'netease.legacy-daily']}},
+      {
+        name: 'accounts.request',
+        scope: {
+          routes: [
+            'netease.daily-songs',
+            'netease.legacy-daily',
+            'netease.account-entitlement',
+            'netease.daily-songs-diagnostic'
+          ]
+        }
+      },
       {
         name: 'http.request',
         required: false,
@@ -59,7 +69,8 @@ export default defineBmpluginConfig({
   },
   marketplace: {
     name: '每日推荐',
-    description: '查看网易云音乐每日推荐，匹配 B 站视频并播放、加入队列或保存到歌单。',
+    description:
+      '查看网易云音乐每日推荐，匹配 B 站视频并播放、加入队列或保存到歌单；推荐诊断仅只读显示账号会员状态与曲目标记汇总，不保存原始响应。',
     category: 'recommendation',
     keywords: ['daily', 'netease', 'recommendation']
   },

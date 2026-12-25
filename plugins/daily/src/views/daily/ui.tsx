@@ -17,6 +17,7 @@ import type {
   ButtonProps,
   ConnectStateProps,
   DailyHeaderProps,
+  DiagnosticPanelProps,
   DailySongRowProps,
   MenuItemProps,
   NoticeBarProps,
@@ -201,6 +202,23 @@ function Tracks({tracks}: {tracks: TrackSectionProps}) {
   )
 }
 
+function Diagnostic({diagnostic}: {diagnostic: DiagnosticPanelProps}) {
+  const close = buttonView(diagnostic.closeButton)
+  return (
+    <Surface {...surfaceProps('card', 'medium')}>
+      <Stack direction="column" gap="small">
+        <Stack direction="row" gap="small">
+          <Text {...textProps({value: diagnostic.title, variant: 'title', tone: 'primary'})} />
+          <Button {...close} onPress={buttonAction(diagnostic.closeButton)} />
+        </Stack>
+        <Text {...textProps({value: diagnostic.accountText, variant: 'body', tone: 'primary'})} />
+        <Text {...textProps({value: diagnostic.songsText, variant: 'body', tone: 'primary'})} />
+        <Text {...textProps({value: diagnostic.note, variant: 'caption', tone: 'secondary'})} />
+      </Stack>
+    </Surface>
+  )
+}
+
 function Settings({settings}: {settings: SourceSettingsDialogProps}) {
   const close = buttonView(settings.closeButton)
   const save = buttonView(settings.form.saveButton)
@@ -371,6 +389,7 @@ function DailyPage({state}: {state: DailyViewState}) {
   const page = dailyPageModel(state)
   if (page.mode === 'settings') return <Settings settings={page.props.settings} />
   if (page.mode === 'replacement') return <Replacement replacement={page.props.replacement} />
+  if (page.mode === 'diagnostic') return <Diagnostic diagnostic={page.props.diagnostic} />
   const {props, sections} = page
   return (
     <Stack direction="column" gap="medium" padding="medium">
