@@ -92,6 +92,14 @@ FTS-04 / FTS-05 提供最小闭环：
   tie-break 共用同一比较器，按 Unicode 码点（code point）升序排列；规范字符串
   等价于 UTF-8 字节序，未配对的代理项使用其自身 UTF-16 码元值，不使用默认
   UTF-16 `<` 或 `localeCompare`。回归覆盖 `U+E000 < U+FF00 < U+1F600`。
+- Frozen 与 JSON 回退的已知差异（FTS-17b）：在 `bmfts-reference-tracks-3k`
+  参考语料上，两种打开方式的命中集合、命中顺序、每条命中的 `terms` 与
+  `stats.documents`/`stats.terms` 一致（`frozen-parity.test.ts` 覆盖 OR/AND、
+  boost、分页、filter 与无结果查询）；但 Frozen 内部以 Float32 保存平均字段
+  长度，且不对外暴露每词的 `df` 或 `avgFieldLength` 统计，而 MiniSearch JSON
+  以 Float64 统计打分，因此跨 codec 的分数可能有约 `1e-7` 绝对（`1e-8` 相对）
+  的微小差异（参考语料实测；FTS-15 回归记录的最大值约 `1.43e-7`）。调用方不要
+  按位比较跨 codec 的分数；完全相等分数仍按上述码点顺序做 tie-break。
 - Frozen 快照（FTS-17a）：构建期保留 MiniSearch 处理 `add`/`remove`/`search`；
   `serialize()` 把源文档按 id 排序后冻结为 `@yoch/frozenminisearch` 1.13.0 的
   Frozen 快照（BMPC v3，默认 raw deflate）。`open()` 加载 Frozen 快照后进入
@@ -174,14 +182,31 @@ codec `0=none` / `1=deflate-raw`、flags=0、headerLength=16，以及 u32 LE 的
 
 ### 基准语料与预算
 
-`fixtures/music-3k/` 是 3,000 篇曲目的固定基准语料，由 `pnpm corpus:generate`
-（`scripts/dev/bmfts-corpus.ts`）按固定 seed 生成。`manifest.json` 记录 seed、
-条数与 SHA-256；`scripts/dev/bmfts-corpus.test.ts` 会重新生成并逐字节比对，
-手改 fixture 会直接失败。`perf-budget.json` 是对应的容量门禁初稿（D3 数字，
-FTS-15/FTS-16 用实测替换；payload 压缩与 Frozen 默认快照分别于 FTS-16/FTS-17a 实现，
-容量与重建指标门禁收口在 FTS-17b）。
+`fixtures/reference-tracks-3k/` 是 FTS-15 固定参考语料 `bmfts-reference-tracks-3k`
+v1（3,000 篇曲目，seed `20261219`，`cjk-bigram-v1`）：`documents.no-lyrics.jsonl`
+（字段 `title`/`artist`/`album`）与 `documents.with-lyrics.jsonl`（另含 `body`）。
+生成器是 `scripts/dev/bmfts-reference-corpus.ts`（`pnpm corpus:generate`）；
+`manifest.json` 固定字段、条数、字节数与 SHA-256，`scripts/dev/bmfts-reference-corpus.test.ts`
+会重新生成并逐字节比对，手改 fixture 会直接失败。
 
-语料与预算都不进入 npm tarball：包的 `files` 只含 `dist`，`check-package`
+`perf-budget.json`（schema 2，`status: measured`，FTS-17b）是对应的门禁与记录：
+
+- 绝对 envelope 硬门禁只覆盖 `no-lyrics` + `storeFields: []` + `frozen-deflate`
+  （≤ 100,000 B）；其余组合不设 envelope 硬门禁，只记录绝对字节与相对 Phase 1
+  JSON+deflate 的变化（DEC-2 的 144/224/288 KiB 不启用）。
+- `frozen`/`frozen-deflate` 的 `open()` 硬门禁：中位数 ≤ 300 ms、峰值堆代理
+  中位数 ≤ 8,388,608 B；3k 文档停机设计目标 ≤ 2,000 ms、`serialize()` 软目标
+  ≤ 300 ms 只记录。
+- Phase 1 相对门禁：`json-deflate` 相对 `json` 的峰值堆 ≤ 1.20× 为硬门禁；
+  `open()` ≤ 1.10× 按 host-dev-1 2026-12-25 的 FTS-17b 裁决改为 advisory/非阻断
+  记录项（当前 Node 实测 2.257/1.964/1.600/1.573），`--gate` 不再因该比值失败。
+  完整方法、逐用例数据与门禁状态见 `bench/README.md`。
+
+`bench/payload-bench.ts` 每次采样都在独立 Node 进程（`--expose-gc`）中执行并交错
+运行 16 个组合，`--json` 输出自包含报告。Node 结果只是开发代理；最终验收以
+FTS-19 的桌面 `rquickjs` 与 Android/真实 WebView 插件运行时为准。
+
+语料、预算与基准脚本都不进入 npm tarball：包的 `files` 只含 `dist`，`check-package`
 另外拒绝 `fixtures/`、`bench/`、`scripts/` 目录出现在产物里。
 
 ## 使用

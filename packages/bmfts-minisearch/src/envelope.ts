@@ -41,39 +41,71 @@ function utf8Encode(text: string): Uint8Array {
   return new Uint8Array(bytes)
 }
 
+function decodeUtf8CodePoint(bytes: Uint8Array, start: number): {code: number; next: number} {
+  const first = bytes[start] as number
+  let code: number
+  let extra: number
+  if (first < 0x80) {
+    code = first
+    extra = 0
+  } else if ((first & 0xe0) === 0xc0) {
+    code = first & 0x1f
+    extra = 1
+  } else if ((first & 0xf0) === 0xe0) {
+    code = first & 0x0f
+    extra = 2
+  } else if ((first & 0xf8) === 0xf0) {
+    code = first & 0x07
+    extra = 3
+  } else {
+    throw new Error('invalid UTF-8 lead byte')
+  }
+  let index = start + 1
+  for (let offset = 0; offset < extra; offset += 1) {
+    const continuation = bytes[index]
+    if (continuation === undefined || (continuation & 0xc0) !== 0x80) throw new Error('invalid UTF-8 sequence')
+    code = (code << 6) | (continuation & 0x3f)
+    index += 1
+  }
+  if (code > 0x10ffff) throw new Error('invalid UTF-8 code point')
+  return {code, next: index}
+}
+
+function codeUnitsToText(units: Uint16Array): string {
+  const text: unknown = Reflect.apply(String.fromCharCode, undefined, units)
+  if (typeof text !== 'string') throw new Error('UTF-16 chunk conversion failed')
+  return text
+}
+
 function utf8Decode(bytes: Uint8Array): string {
-  let text = ''
+  // Decode into 4k UTF-16 code units at a time so large snapshots do not
+  // accumulate one string concatenation per code point. The conversions keep
+  // the strict checks in decodeUtf8CodePoint and avoid depending on TextDecoder.
+  const chunkUnits = 4096
+  const units = new Uint16Array(chunkUnits)
+  const chunks: string[] = []
+  let count = 0
   let index = 0
   while (index < bytes.length) {
-    const first = bytes[index] as number
-    index += 1
-    let code: number
-    let extra: number
-    if (first < 0x80) {
-      code = first
-      extra = 0
-    } else if ((first & 0xe0) === 0xc0) {
-      code = first & 0x1f
-      extra = 1
-    } else if ((first & 0xf0) === 0xe0) {
-      code = first & 0x0f
-      extra = 2
-    } else if ((first & 0xf8) === 0xf0) {
-      code = first & 0x07
-      extra = 3
+    const decoded = decodeUtf8CodePoint(bytes, index)
+    index = decoded.next
+    if (count >= chunkUnits - 1) {
+      chunks.push(codeUnitsToText(units.subarray(0, count)))
+      count = 0
+    }
+    if (decoded.code > 0xffff) {
+      const supplementary = decoded.code - 0x10000
+      units[count] = 0xd800 + (supplementary >> 10)
+      count += 1
+      units[count] = 0xdc00 + (supplementary & 0x3ff)
+      count += 1
     } else {
-      throw new Error('invalid UTF-8 lead byte')
+      units[count] = decoded.code
+      count += 1
     }
-    for (let offset = 0; offset < extra; offset += 1) {
-      const continuation = bytes[index]
-      if (continuation === undefined || (continuation & 0xc0) !== 0x80) throw new Error('invalid UTF-8 sequence')
-      code = (code << 6) | (continuation & 0x3f)
-      index += 1
-    }
-    if (code > 0x10ffff) throw new Error('invalid UTF-8 code point')
-    text += String.fromCodePoint(code)
   }
-  return text
+  if (count > 0) chunks.push(codeUnitsToText(units.subarray(0, count)))
+  return chunks.join('')
 }
 
 function encodeAt(metadata: EnvelopeMetadata, payload: Uint8Array, bytes: number): Uint8Array {

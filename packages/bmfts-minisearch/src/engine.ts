@@ -639,7 +639,7 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
     } catch {
       throw ftsError('parse_error', 'index payload is not a valid MiniSearch snapshot')
     }
-    const loadedTerms = loaded.toJSON().index.length
+    const loadedTerms = loaded.termCount
     if (BigInt(loaded.documentCount) !== expected.documents || BigInt(loadedTerms) !== expected.terms) {
       throw ftsError('parse_error', 'index stats do not match the loaded payload')
     }

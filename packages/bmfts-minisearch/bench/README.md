@@ -1,59 +1,161 @@
-# Tier 0 bench
+# Payload benchmark and gates (FTS-17b)
 
-`music-3k.ts` measures build, serialize, memory-store round-trip and open on the
-committed `fixtures/music-3k` corpus at 100k / 300k / 400k characters and on the
-full 3k documents. Every slice runs twice: with the production `storeFields`
-(`chunkId`, `docId`, `title`, `lineStart`) and without any stored fields, so the
-envelope difference between the two is visible.
-
-It is the Node baseline for FTS-12b; the QuickJS/mobile measurements stay with
-FTS-10 and are not claimed here.
+`payload-bench.ts` measures build, freeze, BMPC framing, memory-store round-trip
+and `open()` on the fixed `bmfts-reference-tracks-3k` v1 corpus
+(`fixtures/reference-tracks-3k`, 3,000 documents) for both `no-lyrics` and
+`with-lyrics`, with and without the bmknow store fields, across the four
+payload codecs (`json`, `json-deflate`, `frozen`, `frozen-deflate`). The gate
+definitions live in `perf-budget.json` and follow host-dev-1's FTS-17b rules.
 
 ```sh
 pnpm --filter @sunsy30-repo/bmfts-minisearch run build
 pnpm --filter @sunsy30-repo/bmfts-minisearch run bench
 pnpm --filter @sunsy30-repo/bmfts-minisearch run bench -- --json
 pnpm --filter @sunsy30-repo/bmfts-minisearch run bench -- --gate
+pnpm --filter @sunsy30-repo/bmfts-minisearch run bench -- --samples=5
 ```
 
-The default run reports `PASS`/`FAIL` per D3 budget but exits 0: the current
-uncompressed JSON envelope is expected to exceed the post-codec budget until
-FTS-15/FTS-16 land. `--gate` turns the same checks into a non-zero exit for a
-future CI or release job.
+The default run prints a table and exits 0 even when a hard gate fails;
+`--gate` exits 1 when a hard gate fails. `--samples` accepts 3, 4 or 5 and
+defaults to 3. The runner first verifies both fixture files against
+`fixtures/reference-tracks-3k/manifest.json` (bytes and SHA-256). Bundle size is
+recorded only (`perf-budget.json` → `recorded.bundle`); this bench does not build
+a bundle.
 
 ## Method
 
-- Before any case, one unrecorded warmup runs both variants through
-  add → serialize → store → open → search on 64 documents, so the first case
-  does not pay the JIT and GC cold start.
-- Each variant runs three times per slice, interleaved (`stores`, `no-stores`,
-  `no-stores`, `stores`, `stores`, `no-stores`) so neither variant always sits
-  in the warm last slot. Latency and heap metrics are the median of the three
-  runs; `--json` reports `runs` and `aggregation` next to each case.
-- `envelope`, `documents` and `terms` are deterministic; the bench fails if the
-  runs of one variant disagree on them.
-- `openPeakHeapBytes` matches the budget key. It is a heap _delta_ measured
-  after closing the writer and running GC twice, so it still moves with GC
-  timing and with the runtime. Treat it as an order-of-magnitude signal and
-  compare ratios between slices rather than absolute megabytes.
-- `--json` includes the D3 thresholds under `budget` and the runtime block, so
-  a pasted report is self-contained.
-- Numbers are machine-specific. Record the runtime block and command with any
-  baseline.
-- Node runs a JIT, so the warmup and interleaving above make the comparison
-  between variants fair but do not describe the embedded target. The planned
-  QuickJS runtime is an interpreter without a JIT: expect slower timings and a
-  different GC/heap profile there. FTS-10 must rerun this bench under QuickJS
-  and set its own budgets; treat the Node numbers as a best-case baseline, not
-  as the mobile expectation.
+- Every sample for every case is a fresh Node process spawned with
+  `--expose-gc` (`bench/payload-worker.ts`), so JIT state, GC timing and heap
+  baselines do not carry over between cases or samples.
+- Each worker warms up with 64 documents using the same codec, collects twice
+  (GC, `setImmediate`, GC), then builds and measures:
+  `add` → `serialize` (freeze + BMPC + optional deflate) → memory-store
+  `write`/`read` round-trip → `close()` → GC twice → `open()`.
+  `openMs` covers only `open()` and excludes storage I/O and close.
+- `reindexStopMs` is `addMs + serializeMs + storeWriteMs + storeReadMs +
+  openMs` (build through queryable, design target, not an open gate).
+- `openPeakHeapBytes` is the `heapUsed + external` delta measured immediately
+  after `open()` returns, relative to the post-close/post-GC baseline. It is a
+  Node heap proxy, not a profiler peak and not QuickJS memory accounting.
+  `openResidentAfterGcBytes` is the retained delta after another `open()`
+  completed and a GC pass. Both are reported as min/max/median.
+- After `open()`, the worker runs the five fixed queries ten times (OR,
+  `limit: 10`) and records p50/p95 latency plus the first-run `total` per
+  query. Every query must return at least one hit.
+- Samples are interleaved across all 16 cases with a rotating start offset per
+  round. Timings and heaps report min/max/median; deterministic fields
+  (envelope bytes/SHA-256, stats, engine id, corpus SHA-256, hit totals) must
+  agree across samples of one case or the run fails.
+- If the median `openMs` of a case falls in the borderline band 285–315 ms,
+  the runner extends that case up to 5 samples (the configured maximum) so the
+  gate is not decided by one noisy round.
+- `fixtures/reference-tracks-3k` is generated by
+  `scripts/dev/bmfts-reference-corpus.ts` (`pnpm corpus:generate`); the fixture
+  test regenerates and compares both variants and the manifest byte for byte.
 
-## Known gaps
+## Gate definitions (`perf-budget.json`, status `measured`)
 
-- No engine-level payload cap: nothing emits `index_too_large` yet, so the
-  over-limit behavior from the Tier 0 plan is unverified. A cap has to land
-  together with the codec, otherwise the current 100k-character slice already
-  exceeds any sensible limit.
-- Only the Node runtime is covered. FTS-10 owns the QuickJS matrix.
+| Gate                       | Scope                                                 | Threshold                                          |
+| -------------------------- | ----------------------------------------------------- | -------------------------------------------------- |
+| Envelope size              | only `no-lyrics`, `frozen-deflate`, `storeFields: []` | ≤ 100,000 B (decimal; complete `bmfts/1` envelope) |
+| `open()` time              | `frozen` and `frozen-deflate`, all 8 cases            | median ≤ 300 ms                                    |
+| `open()` peak heap         | `frozen` and `frozen-deflate`, all 8 cases            | median ≤ 8,388,608 B (8 MiB)                       |
+| Phase 1 relative `open()`  | `json-deflate` / `json`, all 4 corpus × store pairs   | median ratio ≤ 1.10× (advisory, recorded only)     |
+| Phase 1 relative peak heap | `json-deflate` / `json`, all 4 corpus × store pairs   | median ratio ≤ 1.20×                               |
+| `serialize()` time         | all 16 cases                                          | soft target ≤ 300 ms, recorded only                |
+| Reindex stop               | `frozen-deflate`, all 4 corpus × store pairs          | design target ≤ 2,000 ms, recorded only            |
+| Bundle                     | FTS-17a record                                        | recorded only, no gate                             |
 
-`bench/` stays out of the published tarball because the package only ships
-`dist`; `scripts/check-package.test.ts` enforces that.
+All other envelope combinations (including the no-lyrics bmknow four fields and
+both with-lyrics variants) have no absolute envelope gate: their absolute bytes
+and change relative to Phase 1 JSON+deflate are reported. The DEC-2 144/224/288
+KiB values are **not activated** and are not blocking gates. Phase 1 relative
+`open()` is advisory/non-blocking per host-dev-1's FTS-17b ruling (2026-12-25);
+the 1.10× threshold stays recorded and reported but `--gate` does not fail on
+it. The hard gates are the 100,000 B envelope case, Frozen `open()` time and
+peak heap, and Phase 1 relative peak heap.
+
+## Recorded run — 2026-12-25 (Node v22.22.0, Windows 11 x64, 3 samples)
+
+`node --expose-gc packages/bmfts-minisearch/bench/payload-bench.ts --json`
+produced the following medians (`borderlineExtended: []`; corpus hashes match
+the manifest: `no-lyrics` `f98994b4…ae6a0a`, `with-lyrics` `c03fb62d…39176b`).
+Frozen envelopes are 4 B smaller than the host FTS-15 prototype records
+(`79,300` → `79,296`, `136,678` → `136,674`, `213,144` → `213,140`,
+`270,928` → `270,924`); JSON/JSON-deflate envelope sizes are identical.
+The recorded-only bundle after these sources built with Vite 8 is bmknow
+`main.js`: 285,040 B raw / 85,501 B gzip-6 / 85,328 B gzip-9 (FTS-17a recorded
+85,180 B gzip-9; +148 B, no bundle gate).
+
+| Case                                  | Envelope B | vs Phase 1 | open ms median [min–max] | Peak heap MiB | Resident MiB | add ms | serialize ms | reindex stop ms | p50/p95 ms |
+| ------------------------------------- | ---------: | ---------: | -----------------------: | ------------: | -----------: | -----: | -----------: | --------------: | ---------: |
+| no-lyrics / [] / json                 |    402,121 |   +306.09% |      18.55 [18.07–19.53] |         17.34 |         3.24 |  51.59 |        43.44 |          113.34 |  0.48/1.73 |
+| no-lyrics / [] / json-deflate         |     99,023 |          — |      41.87 [39.48–45.68] |         17.61 |         2.96 |  64.29 |       117.65 |          221.55 |  0.57/2.18 |
+| no-lyrics / [] / frozen               |    198,041 |    +99.99% |         5.29 [4.80–5.87] |          1.39 |         0.63 |  65.37 |        56.46 |          127.85 |  0.31/1.11 |
+| no-lyrics / [] / frozen-deflate       | **79,296** |    −19.92% |      12.24 [12.02–19.55] |          1.65 |         0.58 |  51.62 |        84.80 |          156.08 |  0.33/1.60 |
+| no-lyrics / bmknow / json             |    741,572 |   +385.92% |      25.75 [25.53–29.84] |         11.97 |         4.17 |  54.68 |        52.27 |          134.04 |  0.47/1.72 |
+| no-lyrics / bmknow / json-deflate     |    152,613 |          — |      50.56 [46.11–50.68] |         11.59 |         3.63 |  53.48 |       106.30 |          208.61 |  0.50/1.70 |
+| no-lyrics / bmknow / frozen           |    526,605 |   +245.06% |      11.73 [10.72–16.73] |          3.39 |         1.48 |  72.23 |        80.31 |          166.12 |  0.45/1.59 |
+| no-lyrics / bmknow / frozen-deflate   |    136,674 |    −10.44% |      29.35 [25.00–30.78] |          3.79 |         1.12 |  59.98 |       103.58 |          197.42 |  0.27/1.41 |
+| with-lyrics / [] / json               |  1,941,957 |   +258.51% |      56.45 [56.14–59.82] |         29.73 |        12.18 | 519.95 |       101.92 |          678.56 |  2.45/5.00 |
+| with-lyrics / [] / json-deflate       |    541,670 |          — |      90.30 [89.00–90.69] |         28.46 |        10.85 | 541.55 |       250.66 |          883.13 |  2.61/5.59 |
+| with-lyrics / [] / frozen             |    737,910 |    +36.23% |        6.64 [6.60–10.28] |          2.94 |         1.65 | 540.07 |       365.87 |          912.98 |  1.43/2.78 |
+| with-lyrics / [] / frozen-deflate     |    213,140 |    −60.65% |      31.72 [28.99–33.41] |          3.48 |         1.16 | 520.35 |       419.22 |          973.13 |  1.39/3.78 |
+| with-lyrics / bmknow / json           |  2,281,410 |   +283.07% |      62.41 [61.89–64.32] |         27.81 |        13.11 | 503.38 |       121.32 |          684.38 |  2.65/6.44 |
+| with-lyrics / bmknow / json-deflate   |    595,560 |          — |     98.17 [97.17–109.08] |         26.40 |        11.51 | 487.19 |       257.14 |          841.82 |  2.73/9.65 |
+| with-lyrics / bmknow / frozen         |  1,066,474 |    +79.07% |      11.33 [10.56–12.01] |          4.94 |         2.50 | 500.54 |       370.27 |          883.21 |  1.74/3.61 |
+| with-lyrics / bmknow / frozen-deflate |    270,924 |    −54.51% |      44.07 [38.03–47.95] |          5.67 |         1.76 | 522.72 |       461.15 |        1,019.37 |  1.76/3.71 |
+
+### Hard gate status
+
+- **Envelope ≤ 100,000 B**: PASS — `no-lyrics/[]/frozen-deflate` is 79,296 B.
+  The other combinations are recorded without an envelope gate.
+- **Frozen `open()` ≤ 300 ms and peak heap ≤ 8 MiB**: PASS for all 8
+  `frozen`/`frozen-deflate` cases (worst median open 44.07 ms, worst median
+  peak heap 5.67 MiB).
+- **Phase 1 relative peak heap ≤ 1.20×**: PASS — ratios are 1.016, 0.969,
+  0.958 and 0.949 (hard gate).
+- **Phase 1 relative `open()` ≤ 1.10×**: **advisory / non-blocking** (host-dev-1
+  FTS-17b ruling, 2026-12-25). Recorded `json-deflate` / `json` median ratios
+  are 2.257 (no-lyrics/[]), 1.964 (no-lyrics/bmknow), 1.600 (with-lyrics/[])
+  and 1.573 (with-lyrics/bmknow). The difference is the synchronous `fflate`
+  raw inflate cost paid only by the deflated path: the same-process `json` and
+  `json-deflate` paths share decode and `MiniSearch.loadJSON` steps (`open()`
+  now validates terms with `termCount` instead of `toJSON()`, and
+  `decodeSnapshot` uses a chunked pure-JS UTF-8 decoder). Before that shared
+  optimization the ratios were 1.34 / 1.62 / 1.02 / 1.19. Because the ratio is
+  dominated by uncompressed baseline speed and fixed inflate cost rather than
+  a runtime budget, the 1.10× value stays recorded (not relaxed or deleted)
+  and is printed under advisories; `--gate` does not fail on it. FTS-19
+  remains the final runtime acceptance.
+- **Advisory targets**: `reindexStopMs` ≤ 2,000 ms PASS for all four
+  `frozen-deflate` cases (worst 1,019.37 ms). `serializeMs` ≤ 300 ms misses on
+  the four with-lyrics Frozen cases (`frozen` 365.87/370.27 ms,
+  `frozen-deflate` 419.22/461.15 ms); it remains a soft target, not a gate.
+
+### Parity and known differences
+
+`src/frozen-parity.test.ts` builds `frozen-deflate` and `json-deflate` on both
+corpus variants and both storeFields variants, then compares OR/AND, boost,
+pagination, filter and empty-result queries: hit counts, ordered doc ids,
+per-hit `terms`, `stats.documents`/`stats.terms` are equal, and every score
+delta is below `1e-4`. Frozen uses a Float32 average field length and does not
+expose per-term document frequency (`df`) or `avgFieldLength` in its public
+search statistics, whereas MiniSearch scores from Float64 statistics; on the
+reference corpus the observed score delta is around `1e-7` absolute
+(`1e-8` relative) (host FTS-15 engine regression recorded a maximum of
+`1.43e-7`). Callers must not compare scores bitwise across codecs; ordering
+remains docId Unicode code-point order on exact ties.
+
+## Notes and limits
+
+- Node runs a JIT and the harness is a dev proxy. Final acceptance belongs to
+  FTS-19: desktop `rquickjs` and Android/real WebView plugin runtimes, where
+  `fflate` and the pure-JS UTF-8 decoder have no native fast path.
+- `openPeakHeapBytes` is sampled before/after `open()` (a delta proxy), not a
+  heap profiler peak. It is adequate for relative comparisons and the 8 MiB
+  headroom here; do not present it as a profiler number.
+- Do not raise a gate threshold to match a measurement. A budget change needs
+  explicit reviewer sign-off and an explanation in the PR.
+- `bench/` stays out of the published tarball; `perf-budget.json` and
+  `fixtures/` do too (`files` only ships `dist`).

@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "generator": "scripts/dev/bmfts-reference-corpus.ts",
+  "generatorVersion": 1,
+  "spec": {
+    "name": "bmfts-reference-tracks-3k",
+    "version": 1,
+    "seed": 20261219,
+    "count": 3000,
+    "tokenizerId": "cjk-bigram-v1",
+    "storeFields": ["chunkId", "docId", "title", "lineStart"],
+    "variants": {
+      "no-lyrics": {
+        "fields": ["title", "artist", "album"],
+        "body": false
+      },
+      "with-lyrics": {
+        "fields": ["title", "artist", "album", "body"],
+        "body": true
+      }
+    }
+  },
+  "variants": {
+    "no-lyrics": {
+      "file": "documents.no-lyrics.jsonl",
+      "bytes": 535556,
+      "sha256": "f98994b4b51b6dc252774ece5dc15cf2c2b3f5b294c8aa1617543c0c01ae6a0a",
+      "documents": 3000,
+      "fieldCharacters": {
+        "title": 55602,
+        "artist": 21486,
+        "album": 30388,
+        "total": 107476
+      },
+      "meanCharactersPerDocument": 35.83,
+      "bodyLinesMin": 0,
+      "bodyLinesMax": 0,
+      "bodyLengthMin": 0,
+      "bodyLengthMax": 0
+    },
+    "with-lyrics": {
+      "file": "documents.with-lyrics.jsonl",
+      "bytes": 4212128,
+      "sha256": "c03fb62dd1d4538c856ce011d737dfa713b67606bcb92c0ed0b41d875739176b",
+      "documents": 3000,
+      "fieldCharacters": {
+        "title": 55602,
+        "artist": 21486,
+        "album": 30388,
+        "body": 2128704,
+        "total": 2236180
+      },
+      "meanCharactersPerDocument": 745.39,
+      "bodyLinesMin": 10,
+      "bodyLinesMax": 23,
+      "bodyLengthMin": 334,
+      "bodyLengthMax": 1182
+    }
+  }
+}
