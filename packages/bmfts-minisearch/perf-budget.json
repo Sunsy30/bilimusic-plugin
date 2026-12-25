@@ -34,8 +34,9 @@
       "subject": "json-deflate",
       "baseline": "json",
       "openMaxRatio": 1.1,
+      "openMaxRatioMode": "advisory",
       "openPeakHeapMaxRatio": 1.2,
-      "note": "Retained Phase 1 relative gates: json-deflate vs uncompressed json on the same corpus/storeFields, comparing medians."
+      "note": "Phase 1 relative peak heap (json-deflate vs uncompressed json on the same corpus/storeFields, comparing medians) is a hard gate at 1.20x. Phase 1 relative open (1.10x) is advisory/non-blocking per host-dev-1 FTS-17b ruling (2026-12-25): the ratio is recorded and reported but is not enforced by --gate, because json-deflate and json share decode/parse and only deflate pays a fixed raw-inflate cost, so the ratio is dominated by baseline speed and fixed decompression rather than a runtime budget."
     }
   },
   "targets": {
@@ -57,6 +58,7 @@
     "Baselines use the same commit, runtime, corpus hash, storeFields, query set and open definition, interleaved side by side: uncompressed json is Phase 0 and json-deflate is Phase 1.",
     "Each sample runs in a fresh Node process and the report lists min, max and median. Heap is process.memoryUsage heapUsed + external before/after open, not a heap profiler.",
     "Do not raise a gate to match a measurement; tune the implementation or record the miss explicitly.",
-    "Measured 2026-12-25 on Node v22.22.0: all Frozen envelope/open/heap gates and Phase 1 relative heap pass; retained Phase 1 relative open gate fails at 2.257/1.964/1.600/1.573 vs 1.10 and stays unrelaxed pending a host-dev-1 decision."
+    "Host-dev-1 ruling (2026-12-25, PR #112 comment): Phase 1 relative open 1.10x is advisory/non-blocking and must not fail --gate. Hard gates remain Frozen open <=300 ms and peak heap <=8 MiB, envelope <=100,000 B for the gated case, and Phase 1 relative peak heap <=1.20x; FTS-19 remains the final runtime acceptance.",
+    "Measured 2026-12-25 on Node v22.22.0: all hard gates pass. Phase 1 relative open is recorded as an advisory at 2.257/1.964/1.600/1.573 vs 1.10 and does not fail --gate."
   ]
 }

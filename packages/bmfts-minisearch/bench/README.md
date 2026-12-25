@@ -60,7 +60,7 @@ a bundle.
 | Envelope size              | only `no-lyrics`, `frozen-deflate`, `storeFields: []` | ≤ 100,000 B (decimal; complete `bmfts/1` envelope) |
 | `open()` time              | `frozen` and `frozen-deflate`, all 8 cases            | median ≤ 300 ms                                    |
 | `open()` peak heap         | `frozen` and `frozen-deflate`, all 8 cases            | median ≤ 8,388,608 B (8 MiB)                       |
-| Phase 1 relative `open()`  | `json-deflate` / `json`, all 4 corpus × store pairs   | median ratio ≤ 1.10×                               |
+| Phase 1 relative `open()`  | `json-deflate` / `json`, all 4 corpus × store pairs   | median ratio ≤ 1.10× (advisory, recorded only)     |
 | Phase 1 relative peak heap | `json-deflate` / `json`, all 4 corpus × store pairs   | median ratio ≤ 1.20×                               |
 | `serialize()` time         | all 16 cases                                          | soft target ≤ 300 ms, recorded only                |
 | Reindex stop               | `frozen-deflate`, all 4 corpus × store pairs          | design target ≤ 2,000 ms, recorded only            |
@@ -69,7 +69,11 @@ a bundle.
 All other envelope combinations (including the no-lyrics bmknow four fields and
 both with-lyrics variants) have no absolute envelope gate: their absolute bytes
 and change relative to Phase 1 JSON+deflate are reported. The DEC-2 144/224/288
-KiB values are **not activated** and are not blocking gates.
+KiB values are **not activated** and are not blocking gates. Phase 1 relative
+`open()` is advisory/non-blocking per host-dev-1's FTS-17b ruling (2026-12-25);
+the 1.10× threshold stays recorded and reported but `--gate` does not fail on
+it. The hard gates are the 100,000 B envelope case, Frozen `open()` time and
+peak heap, and Phase 1 relative peak heap.
 
 ## Recorded run — 2026-12-25 (Node v22.22.0, Windows 11 x64, 3 samples)
 
@@ -110,20 +114,20 @@ The recorded-only bundle after these sources built with Vite 8 is bmknow
   `frozen`/`frozen-deflate` cases (worst median open 44.07 ms, worst median
   peak heap 5.67 MiB).
 - **Phase 1 relative peak heap ≤ 1.20×**: PASS — ratios are 1.016, 0.969,
-  0.958 and 0.949.
-- **Phase 1 relative `open()` ≤ 1.10×**: **FAIL** — `json-deflate` / `json`
-  median ratios are 2.257 (no-lyrics/[]), 1.964 (no-lyrics/bmknow), 1.600
-  (with-lyrics/[]) and 1.573 (with-lyrics/bmknow). The difference is the
-  synchronous `fflate` raw inflate cost paid only by the deflated path: the
-  same-process `json` and `json-deflate` paths share decode and
-  `MiniSearch.loadJSON` steps (`open()` now validates terms with `termCount`
-  instead of `toJSON()`, and `decodeSnapshot` uses a chunked pure-JS UTF-8
-  decoder). Before that shared optimization the ratios were 1.34 / 1.62 /
-  1.02 / 1.19, so the gate was already above 1.10× on three of four pairs.
-  The gate stays in `perf-budget.json` at 1.10× and `--gate` exits 1; it was
-  **not** relaxed to match the measurement and needs a host-dev-1 decision on
-  the Phase 1 baseline definition or an explicit waiver before FTS-17b
-  acceptance can be called green.
+  0.958 and 0.949 (hard gate).
+- **Phase 1 relative `open()` ≤ 1.10×**: **advisory / non-blocking** (host-dev-1
+  FTS-17b ruling, 2026-12-25). Recorded `json-deflate` / `json` median ratios
+  are 2.257 (no-lyrics/[]), 1.964 (no-lyrics/bmknow), 1.600 (with-lyrics/[])
+  and 1.573 (with-lyrics/bmknow). The difference is the synchronous `fflate`
+  raw inflate cost paid only by the deflated path: the same-process `json` and
+  `json-deflate` paths share decode and `MiniSearch.loadJSON` steps (`open()`
+  now validates terms with `termCount` instead of `toJSON()`, and
+  `decodeSnapshot` uses a chunked pure-JS UTF-8 decoder). Before that shared
+  optimization the ratios were 1.34 / 1.62 / 1.02 / 1.19. Because the ratio is
+  dominated by uncompressed baseline speed and fixed inflate cost rather than
+  a runtime budget, the 1.10× value stays recorded (not relaxed or deleted)
+  and is printed under advisories; `--gate` does not fail on it. FTS-19
+  remains the final runtime acceptance.
 - **Advisory targets**: `reindexStopMs` ≤ 2,000 ms PASS for all four
   `frozen-deflate` cases (worst 1,019.37 ms). `serializeMs` ≤ 300 ms misses on
   the four with-lyrics Frozen cases (`frozen` 365.87/370.27 ms,

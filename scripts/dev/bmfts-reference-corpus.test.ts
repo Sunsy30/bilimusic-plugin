@@ -118,6 +118,7 @@ describe('payload perf budget', () => {
           subject: string
           baseline: string
           openMaxRatio: number
+          openMaxRatioMode: string
           openPeakHeapMaxRatio: number
         }
       }
@@ -156,6 +157,7 @@ describe('payload perf budget', () => {
       subject: 'json-deflate',
       baseline: 'json',
       openMaxRatio: 1.1,
+      openMaxRatioMode: 'advisory',
       openPeakHeapMaxRatio: 1.2
     })
     expect(budget.targets).toMatchObject({

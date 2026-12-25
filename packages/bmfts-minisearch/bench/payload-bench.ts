@@ -47,6 +47,7 @@ interface Budget {
       subject: PayloadCodec
       baseline: PayloadCodec
       openMaxRatio: number
+      openMaxRatioMode: 'advisory'
       openPeakHeapMaxRatio: number
     }
   }
@@ -454,10 +455,13 @@ function ratioFailures(
   ]
 }
 
-function phase1GateFailures(aggregates: Aggregate[], budget: Budget): Failure[] {
+function phase1Pairs(
+  aggregates: Aggregate[],
+  budget: Budget
+): {subject: Aggregate; baseline: Aggregate; relative: Budget['gates']['phase1Relative']}[] {
   const byKey = new Map(aggregates.map(item => [item.key, item]))
   const relative = budget.gates.phase1Relative
-  const failures: Failure[] = []
+  const pairs: {subject: Aggregate; baseline: Aggregate; relative: Budget['gates']['phase1Relative']}[] = []
   for (const corpus of Object.keys(budget.corpus.variants)) {
     for (const store of ['none', 'bmknow'] as const) {
       const subject = byKey.get(`${corpus}/${store}/${relative.subject}`)
@@ -465,29 +469,49 @@ function phase1GateFailures(aggregates: Aggregate[], budget: Budget): Failure[] 
       if (subject === undefined || baseline === undefined) {
         throw new Error(`missing Phase 1 relative cases for ${corpus}/${store}`)
       }
-      failures.push(
-        ...ratioFailures(
-          subject,
-          baseline,
-          'phase1Relative.openMs',
-          subject.openMs.median,
-          baseline.openMs.median,
-          relative.openMaxRatio,
-          'open'
-        ),
-        ...ratioFailures(
-          subject,
-          baseline,
-          'phase1Relative.openPeakHeapBytes',
-          subject.openPeakHeapBytes.median,
-          baseline.openPeakHeapBytes.median,
-          relative.openPeakHeapMaxRatio,
-          'open heap'
-        )
-      )
+      pairs.push({subject, baseline, relative})
     }
   }
+  return pairs
+}
+
+function phase1GateFailures(aggregates: Aggregate[], budget: Budget): Failure[] {
+  const failures: Failure[] = []
+  for (const {subject, baseline, relative} of phase1Pairs(aggregates, budget)) {
+    failures.push(
+      ...ratioFailures(
+        subject,
+        baseline,
+        'phase1Relative.openPeakHeapBytes',
+        subject.openPeakHeapBytes.median,
+        baseline.openPeakHeapBytes.median,
+        relative.openPeakHeapMaxRatio,
+        'open heap'
+      )
+    )
+  }
   return failures
+}
+
+function phase1OpenAdvisories(aggregates: Aggregate[], budget: Budget): Failure[] {
+  if (budget.gates.phase1Relative.openMaxRatioMode !== 'advisory') {
+    throw new Error('perf-budget.json phase1Relative.openMaxRatioMode must be advisory')
+  }
+  const advisories: Failure[] = []
+  for (const {subject, baseline, relative} of phase1Pairs(aggregates, budget)) {
+    advisories.push(
+      ...ratioFailures(
+        subject,
+        baseline,
+        'phase1Relative.openMs',
+        subject.openMs.median,
+        baseline.openMs.median,
+        relative.openMaxRatio,
+        'open'
+      )
+    )
+  }
+  return advisories
 }
 
 function evaluateGates(aggregates: Aggregate[], budget: Budget): Failure[] {
@@ -586,12 +610,14 @@ function buildReport(
   queries: string[]
   cases: Aggregate[]
   relative: RelativeReport[]
+  advisories: Failure[]
   gates: {passed: boolean; failures: Failure[]}
   targets: {serializeMs: number; reindexStopMs: number; misses: TargetMiss[]}
 } {
   const aggregates = cases.map(spec => aggregateCase(spec, samples.get(spec.key) ?? []))
   attachEnvelopeChanges(aggregates)
   const failures = evaluateGates(aggregates, budget)
+  const advisories = phase1OpenAdvisories(aggregates, budget)
   return {
     schema: 2,
     generatedBy: 'bench/payload-bench.ts',
@@ -610,6 +636,7 @@ function buildReport(
     queries: budget.queries,
     cases: aggregates,
     relative: relativeRatios(aggregates, budget),
+    advisories,
     gates: {passed: failures.length === 0, failures},
     targets: {
       serializeMs: budget.targets.serializeMs,
@@ -641,6 +668,14 @@ function writeTextReport(report: BenchReport): void {
   for (const item of report.cases) process.stdout.write(caseLine(item))
   process.stdout.write('Phase 1 relative (json-deflate / json):\n')
   for (const item of report.relative) process.stdout.write(relativeLine(item))
+  if (report.advisories.length === 0) {
+    process.stdout.write('Advisories (non-blocking): PASS\n')
+  } else {
+    process.stdout.write('Advisories (non-blocking):\n')
+    for (const advisory of report.advisories) {
+      process.stdout.write(`  - [${advisory.rule}] ${advisory.case ?? ''}: ${advisory.message}\n`)
+    }
+  }
   if (report.gates.passed) {
     process.stdout.write('Hard gates: PASS\n')
   } else {

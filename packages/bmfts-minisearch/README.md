@@ -197,10 +197,10 @@ v1（3,000 篇曲目，seed `20261219`，`cjk-bigram-v1`）：`documents.no-lyri
 - `frozen`/`frozen-deflate` 的 `open()` 硬门禁：中位数 ≤ 300 ms、峰值堆代理
   中位数 ≤ 8,388,608 B；3k 文档停机设计目标 ≤ 2,000 ms、`serialize()` 软目标
   ≤ 300 ms 只记录。
-- 保留 Phase 1 相对门禁：`json-deflate` 相对 `json` 的 `open()` ≤ 1.10×、峰值堆
-  ≤ 1.20×。当前 Node 实测 `open()` 相对比值未通过（2.257/1.964/1.600/1.573），
-  `--gate` 会退出 1；门禁数值未被放宽，需 host-dev-1 对 Phase 1 基线口径给出
-  决定。完整方法、逐用例数据与门禁状态见 `bench/README.md`。
+- Phase 1 相对门禁：`json-deflate` 相对 `json` 的峰值堆 ≤ 1.20× 为硬门禁；
+  `open()` ≤ 1.10× 按 host-dev-1 2026-12-25 的 FTS-17b 裁决改为 advisory/非阻断
+  记录项（当前 Node 实测 2.257/1.964/1.600/1.573），`--gate` 不再因该比值失败。
+  完整方法、逐用例数据与门禁状态见 `bench/README.md`。
 
 `bench/payload-bench.ts` 每次采样都在独立 Node 进程（`--expose-gc`）中执行并交错
 运行 16 个组合，`--json` 输出自包含报告。Node 结果只是开发代理；最终验收以
