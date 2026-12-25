@@ -189,6 +189,25 @@ function hasBmpcMagic(payload: Uint8Array): boolean {
   )
 }
 
+/**
+ * Classifies a payload body for engine-id matching before full decoding.
+ * Returns `'frozen'` for BMPC v3 and `'json'` for BMPC v1, or `undefined`
+ * when the header is incomplete or uses an unsupported version so the caller
+ * lets {@link decodePayload} report the stable framing error. Headerless
+ * bytes also return `undefined`: they may be legacy JSON or corrupt input,
+ * which full decoding distinguishes later.
+ *
+ * @param payload - Envelope payload bytes.
+ * @returns The payload body kind when the header identifies it.
+ */
+export function payloadBodyKind(payload: Uint8Array): 'frozen' | 'json' | undefined {
+  if (payload.byteLength < BMPC_HEADER_LENGTH || !hasBmpcMagic(payload)) return undefined
+  const formatVersion = payload[4]
+  if (formatVersion === PAYLOAD_FORMAT_VERSION_FROZEN) return 'frozen'
+  if (formatVersion === PAYLOAD_FORMAT_VERSION_JSON) return 'json'
+  return undefined
+}
+
 interface BmpcHeader {
   formatVersion: number
   codec: typeof CODEC_NONE | typeof CODEC_DEFLATE

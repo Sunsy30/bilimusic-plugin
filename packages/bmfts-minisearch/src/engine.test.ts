@@ -16,6 +16,7 @@ import {
   createIndex,
   ENGINE_ID,
   ENGINE_VERSION,
+  FROZEN_ENGINE_ID,
   MAX_QUERY_LENGTH,
   type BmftsIndex,
   type CreateIndexOptions
@@ -32,6 +33,7 @@ import {
   PAYLOAD_FORMAT_VERSION_JSON
 } from './payload.js'
 import {MAX_QUERY_LENGTH as PUBLIC_MAX_QUERY_LENGTH} from './index.js'
+import {compareIds} from './sort.js'
 import {CJK_BIGRAM_V1_ID, UNICODE_V1_ID} from './tokenizers.js'
 
 const tokenizer: Tokenizer = {
@@ -52,12 +54,6 @@ const config: FtsConfig = {
 
 function newIndex(overrides: Partial<FtsConfig> = {}): BmftsIndex {
   return createIndex({...config, ...overrides}, {tokenizer})
-}
-
-function compareIds(left: string, right: string): number {
-  if (left < right) return -1
-  if (left > right) return 1
-  return 0
 }
 
 function sorted(ids: string[]): string[] {
@@ -135,17 +131,21 @@ describe('createIndex', () => {
   it('records a descriptor with the FTS-03 fingerprint', () => {
     const index = newIndex()
 
-    expect(index.id).toBe(ENGINE_ID)
+    expect(index.id).toBe(FROZEN_ENGINE_ID)
     expect(index.version).toBe(ENGINE_VERSION)
     expect(index.descriptor).toMatchObject({
       format: 'bmfts/1',
       schemaVersion: 1,
-      engine: {id: ENGINE_ID, version: ENGINE_VERSION},
+      engine: {id: FROZEN_ENGINE_ID, version: ENGINE_VERSION},
       tokenizerId: 'test-v1',
       fields: ['title', 'body'],
       storeFields: ['title']
     })
     expect(index.descriptor.configHash).toBe(computeConfigHash(config))
+
+    const jsonIndex = newIndexWithOptions({payloadCodec: 'json'})
+    expect(jsonIndex.id).toBe(ENGINE_ID)
+    expect(jsonIndex.descriptor.engine).toEqual({id: ENGINE_ID, version: ENGINE_VERSION})
   })
 
   it('keeps the engine version in sync with the package version', async () => {
@@ -461,7 +461,7 @@ describe('envelope', () => {
 
     expect(envelope.format).toBe(ENVELOPE_FORMAT)
     expect(envelope.schemaVersion).toBe(ENVELOPE_SCHEMA_VERSION)
-    expect(envelope.engine).toMatchObject({id: ENGINE_ID, version: ENGINE_VERSION})
+    expect(envelope.engine).toMatchObject({id: FROZEN_ENGINE_ID, version: ENGINE_VERSION})
     expect(envelope.configHash).toBe(index.descriptor.configHash)
     expect(envelope.tokenizerId).toBe(index.descriptor.tokenizerId)
     expect(envelope.stats?.documents).toBe(2n)
@@ -548,7 +548,7 @@ describe('envelope', () => {
     })
 
     await expect(target.open(earlierDescriptor, earlier)).rejects.toMatchObject({code: 'unsupported_format'})
-    await expect(target.open(index.descriptor, earlier)).rejects.toMatchObject({code: 'config_mismatch'})
+    await expect(target.open(index.descriptor, earlier)).rejects.toMatchObject({code: 'unsupported_format'})
     await expect(target.open(earlierDescriptor, bytes)).rejects.toMatchObject({code: 'config_mismatch'})
 
     // A rejected open leaves the build-mode index empty and writable.
@@ -590,7 +590,7 @@ describe('envelope', () => {
         index.descriptor,
         rewriteEnvelope(bytes, message => message.payload.fill(0x20))
       )
-    ).rejects.toMatchObject({code: 'parse_error'})
+    ).rejects.toMatchObject({code: 'unsupported_format'})
   })
 
   it('rejects envelopes whose stats do not match their contents', async () => {
@@ -750,7 +750,7 @@ describe('payload codec', () => {
   })
 
   it('maps payload framing, version and inflate failures to contract errors', async () => {
-    const source = newIndex()
+    const source = newIndexWithOptions({payloadCodec: 'json'})
     await source.add(documents)
     const bytes = await source.serialize()
     const target = newIndex()
@@ -922,6 +922,11 @@ process.stdout.write(Buffer.from(bytes).toString('base64'))`
     await expect(target.open(source.descriptor, replaceFrozenBody(bytes, unsupportedVersion))).rejects.toMatchObject({
       code: 'unsupported_format'
     })
+    const unsupportedRevision = new Uint8Array(raw)
+    unsupportedRevision[10] = 2
+    await expect(target.open(source.descriptor, replaceFrozenBody(bytes, unsupportedRevision))).rejects.toMatchObject({
+      code: 'unsupported_format'
+    })
 
     const badMagic = new Uint8Array(raw)
     badMagic[0] = 0x58
@@ -935,6 +940,168 @@ process.stdout.write(Buffer.from(bytes).toString('base64'))`
     // Failed opens do not mark the index as opened or clear the builder.
     await target.add(documents)
     expect((await target.search({query: 'music'})).total).toBe(2)
+  })
+
+  it('rejects operations while open is in flight', async () => {
+    const docs = bulkDocuments(20)
+    const source = newIndex()
+    await source.add(docs)
+    const bytes = await source.serialize()
+    const target = newIndex()
+
+    const opening = target.open(source.descriptor, bytes)
+    const addAttempt = target.add(docs)
+    const removeAttempt = target.remove(['doc-000'])
+    const searchAttempt = target.search({query: 'music'})
+    const serializeAttempt = target.serialize()
+    const statsAttempt = target.stats()
+    const secondOpenAttempt = target.open(source.descriptor, bytes)
+    await expect(addAttempt).rejects.toMatchObject({code: 'invalid_config'})
+    await expect(removeAttempt).rejects.toMatchObject({code: 'invalid_config'})
+    await expect(searchAttempt).rejects.toMatchObject({code: 'invalid_config'})
+    await expect(serializeAttempt).rejects.toMatchObject({code: 'invalid_config'})
+    await expect(statsAttempt).rejects.toMatchObject({code: 'invalid_config'})
+    await expect(secondOpenAttempt).rejects.toMatchObject({code: 'invalid_config'})
+
+    await opening
+    expect((await target.search({query: 'music'})).total).toBe(20)
+  })
+
+  it('does not commit an open that finishes after close', async () => {
+    const docs = bulkDocuments(20)
+    const source = newIndex()
+    await source.add(docs)
+    const bytes = await source.serialize()
+    const target = newIndex()
+
+    const opening = target.open(source.descriptor, bytes)
+    const closing = target.close()
+    await expect(opening).rejects.toMatchObject({code: 'invalid_config'})
+    await closing
+    await expect(target.search({query: 'music'})).rejects.toMatchObject({code: 'invalid_config'})
+    await expect(target.serialize()).rejects.toMatchObject({code: 'invalid_config'})
+  })
+})
+
+describe('engine ids and ordering', () => {
+  it('writes bmfts.frozen for Frozen payloads and bmfts.minisearch for JSON payloads', async () => {
+    const frozenIndex = newIndex()
+    await frozenIndex.add(documents)
+    const frozenBytes = await frozenIndex.serialize()
+    expect(frozenIndex.id).toBe(FROZEN_ENGINE_ID)
+    expect(frozenIndex.descriptor.engine.id).toBe(FROZEN_ENGINE_ID)
+    expect(fromBinary(IndexEnvelopeSchema, frozenBytes).engine?.id).toBe(FROZEN_ENGINE_ID)
+
+    const jsonIndex = newIndexWithOptions({payloadCodec: 'json-deflate'})
+    await jsonIndex.add(documents)
+    const jsonBytes = await jsonIndex.serialize()
+    expect(jsonIndex.id).toBe(ENGINE_ID)
+    expect(jsonIndex.descriptor.engine.id).toBe(ENGINE_ID)
+    expect(fromBinary(IndexEnvelopeSchema, jsonBytes).engine?.id).toBe(ENGINE_ID)
+
+    const frozenTarget = newIndex()
+    await frozenTarget.open(frozenIndex.descriptor, frozenBytes)
+    expect((await frozenTarget.search({query: 'music'})).total).toBe(2)
+    expect(await frozenTarget.serialize()).toEqual(frozenBytes)
+    await expect(frozenTarget.add(documents)).rejects.toMatchObject({code: 'invalid_config'})
+
+    const jsonTarget = newIndexWithOptions({payloadCodec: 'json'})
+    await jsonTarget.open(jsonIndex.descriptor, jsonBytes)
+    expect((await jsonTarget.search({query: 'music'})).total).toBe(2)
+    expect(await jsonTarget.serialize()).toEqual(jsonBytes)
+    await expect(jsonTarget.add(documents)).rejects.toMatchObject({code: 'invalid_config'})
+  })
+
+  it('rejects cross engine id and payload body combinations', async () => {
+    const frozenIndex = newIndex()
+    await frozenIndex.add(documents)
+    const frozenBytes = await frozenIndex.serialize()
+    const jsonIndex = newIndexWithOptions({payloadCodec: 'json'})
+    await jsonIndex.add(documents)
+    const jsonBytes = await jsonIndex.serialize()
+    const frozenDescriptor = frozenIndex.descriptor
+    const target = newIndex()
+
+    const frozenAsMini = rewriteEnvelope(frozenBytes, message => {
+      if (message.engine !== undefined) message.engine.id = ENGINE_ID
+    })
+    const miniFrozenDescriptor = {...frozenDescriptor, engine: {...frozenDescriptor.engine, id: ENGINE_ID}}
+    await expect(target.open(frozenDescriptor, frozenAsMini)).rejects.toMatchObject({code: 'unsupported_format'})
+    await expect(target.open(miniFrozenDescriptor, frozenAsMini)).rejects.toMatchObject({code: 'unsupported_format'})
+
+    const jsonAsFrozen = rewriteEnvelope(jsonBytes, message => {
+      if (message.engine !== undefined) message.engine.id = FROZEN_ENGINE_ID
+    })
+    const frozenJsonDescriptor = {
+      ...jsonIndex.descriptor,
+      engine: {...jsonIndex.descriptor.engine, id: FROZEN_ENGINE_ID}
+    }
+    await expect(target.open(jsonIndex.descriptor, jsonAsFrozen)).rejects.toMatchObject({code: 'unsupported_format'})
+    await expect(target.open(frozenJsonDescriptor, jsonAsFrozen)).rejects.toMatchObject({code: 'unsupported_format'})
+
+    const frozenPayload = fromBinary(IndexEnvelopeSchema, frozenBytes).payload
+    await expect(
+      target.open(jsonIndex.descriptor, replaceEnvelopePayload(jsonBytes, frozenPayload))
+    ).rejects.toMatchObject({code: 'unsupported_format'})
+    const jsonPayload = fromBinary(IndexEnvelopeSchema, jsonBytes).payload
+    await expect(target.open(frozenDescriptor, replaceEnvelopePayload(frozenBytes, jsonPayload))).rejects.toMatchObject(
+      {
+        code: 'unsupported_format'
+      }
+    )
+
+    const legacyJson = decodePayload(jsonPayload, {
+      allowedFormatVersions: [PAYLOAD_FORMAT_VERSION_JSON],
+      acceptLegacyJson: false
+    }).raw
+    await expect(target.open(frozenDescriptor, replaceEnvelopePayload(frozenBytes, legacyJson))).rejects.toMatchObject({
+      code: 'unsupported_format'
+    })
+  })
+
+  it('reports the same document and term counts as the JSON path', async () => {
+    const corpus: FtsDocument[] = [
+      ...bulkDocuments(12),
+      {id: 'cjk-1', title: '音乐 播放器', body: '听音乐 播客'},
+      {id: 'cjk-2', title: '城市 夜色', body: 'piano 音乐'}
+    ]
+    const corpusConfig: FtsConfig = {
+      fields: ['title', 'body'],
+      storeFields: ['title'],
+      tokenizerId: CJK_BIGRAM_V1_ID
+    }
+    const frozen = createIndex(corpusConfig)
+    const json = createIndex(corpusConfig, {payloadCodec: 'json'})
+    await frozen.add(corpus)
+    await json.add(corpus)
+
+    const frozenStats = await frozen.stats()
+    const jsonStats = await json.stats()
+    expect(frozenStats.documents).toBe(jsonStats.documents)
+    expect(frozenStats.terms).toBe(jsonStats.terms)
+
+    const reopened = createIndex(corpusConfig)
+    await reopened.open(frozen.descriptor, await frozen.serialize())
+    const reopenedStats = await reopened.stats()
+    expect(reopenedStats.documents).toBe(frozenStats.documents)
+    expect(reopenedStats.terms).toBe(frozenStats.terms)
+  })
+
+  it('sorts ids by Unicode code point order and freezes them deterministically', async () => {
+    expect(sorted(['\u{1F600}', '\uFF00', '\uE000'])).toEqual(['\uE000', '\uFF00', '\u{1F600}'])
+
+    const ids = ['\u{1F600}', '\uFF00', '\uE000']
+    const fallback = createIndex({fields: ['title'], tokenizerId: CJK_BIGRAM_V1_ID})
+    await fallback.add(ids.map(id => ({id, title: '音'})))
+    const response = await fallback.search({query: '音'})
+    expect(response.hits.map(hit => hit.docId)).toEqual(['\uE000', '\uFF00', '\u{1F600}'])
+
+    const docs = ids.map(id => ({id, title: 'music', body: 'music'}))
+    const forward = newIndex()
+    await forward.add(docs)
+    const reverse = newIndex()
+    await reverse.add([...docs].reverse())
+    expect(await reverse.serialize()).toEqual(await forward.serialize())
   })
 })
 

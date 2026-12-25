@@ -71,8 +71,9 @@ FTS-04 / FTS-05 提供最小闭环：
   `fields` / `storeFields` 与 `tokenizerId`，供 manifest 持久化。
 - 信封（FTS-07）：`serialize()` 输出完整的 `bmfts/1` Protobuf 信封，`stats.bytes`
   是包含 header 的精确信封长度；`open(descriptor, payload)` 按契约顺序校验
-  解码、`format`/`schemaVersion`、`engine.id`、descriptor 与信封的 header、`configHash`、`tokenizerId`、
-  `fields`/`storeFields` 顺序、`stats` 与 payload 一致性，分别映射到
+  解码、`format`/`schemaVersion`、`engine.id` 与 `engine.version`、
+  `engine.id` 与 payload 体是否匹配、descriptor 形状与信封 header、`configHash`、
+  `tokenizerId`、`fields`/`storeFields` 顺序、`stats` 与 payload 一致性，分别映射到
   `parse_error`、`unsupported_format`、`config_mismatch`、`invalid_config`。
   打开前索引必须为空，且只能成功打开一次。`engine.version` 是快照 schema 与
   Frozen 二进制格式轴（包与引擎版本均为 `0.7.0`）：`open()` 要求信封版本与当前
@@ -81,13 +82,31 @@ FTS-04 / FTS-05 提供最小闭环：
   重建。`open()` 之后要持久化引擎自己的 `descriptor`（`index.descriptor`），
   不要沿用传入的旧 descriptor：再次 `serialize()` 写的是当前引擎版本，两者混用会被
   header 一致性校验拒绝。
+- 引擎 id（FTS-17a）：`engine.id` 与 payload 体严格配对。写 Frozen 快照时写入
+  `bmfts.frozen`（导出的 `FROZEN_ENGINE_ID`）；写 BMPC v1 JSON 回退时写入
+  `bmfts.minisearch`（`ENGINE_ID`，也是构建期/JSON 回退的 id）。`open()` 接受
+  两个 id，但 `bmfts.frozen` 只读 Frozen v3 体，`bmfts.minisearch` 只读 JSON v1
+  体或历史无头 JSON；交叉组合（包括旧预发布版本的 `bmfts.minisearch` + Frozen
+  体）返回 `unsupported_format`，需要按 D1 重建。
+- 排序与分页顺序（FTS-17a）：序列化前的文档排序与搜索命中分数相同时的
+  tie-break 共用同一比较器，按 Unicode 码点（code point）升序排列；规范字符串
+  等价于 UTF-8 字节序，未配对的代理项使用其自身 UTF-16 码元值，不使用默认
+  UTF-16 `<` 或 `localeCompare`。回归覆盖 `U+E000 < U+FF00 < U+1F600`。
 - Frozen 快照（FTS-17a）：构建期保留 MiniSearch 处理 `add`/`remove`/`search`；
   `serialize()` 把源文档按 id 排序后冻结为 `@yoch/frozenminisearch` 1.13.0 的
   Frozen 快照（BMPC v3，默认 raw deflate）。`open()` 加载 Frozen 快照后进入
   **服务期只读**：`add`/`remove` 以及再次 `open()` 都抛 `invalid_config`，需要更新时
   按 source 重建并打开新快照；`open()` 后的 `serialize()` 直接重放打开时的 payload
-  字节。Frozen 内部 `MSv5` 版本不受支持映射为 `unsupported_format`，其余 Frozen
-  损坏（magic/截断/CRC 等）映射为 `parse_error`。
+  字节。Frozen 的 `stats.documents` 等于源文档数，`stats.terms` 与同配置
+  MiniSearch JSON 的 `index.length` 对齐。Frozen 内部 `MSv5` 版本或格式修订
+  （`unsupported frozen snapshot version` / `MSv5 unsupported format revision`）
+  映射为 `unsupported_format`，其余 Frozen 损坏（magic/截断/CRC 等）映射为
+  `parse_error`。
+- 并发与关闭（FTS-17a）：`open()` 是异步加载；进行期间的 `add`/`remove`/`search`/
+  `serialize`/`stats`/再次 `open()` 立即以 `invalid_config` 拒绝，不允许写入或读到
+  半初始化状态。`open()` 进行中允许 `close()`，这次 `open()` 在其 await 返回后
+  以 `invalid_config` 失败且不会复活已关闭实例；`open()` 成功后再次 `close()` 释放
+  只读资源。
 - 存储（FTS-08）：`createMemoryIndexStore()` 与子路径 `bmfts-minisearch/node` 的
   `createFileIndexStore(directory)` 实现契约的 `read` / `write` / `delete` / `list`。
   内存实现读写在边界复制字节；文件实现把 key 编码为 base64url 文件名，写入
@@ -123,8 +142,8 @@ FTS-04 / FTS-05 提供最小闭环：
 codec `0=none` / `1=deflate-raw`、flags=0、headerLength=16，以及 u32 LE 的
 `uncompressedLength` 与 `compressedLength`）加 body。
 
-- 默认 `payloadCodec: 'frozen-deflate'`：`serialize()` 按 id 的 UTF-16 码元顺序排序
-  源文档，交给 `@yoch/frozenminisearch`（browser 入口）`fromDocuments` →
+- 默认 `payloadCodec: 'frozen-deflate'`：`serialize()` 按 id 的 Unicode 码点顺序
+  排序源文档，交给 `@yoch/frozenminisearch`（browser 入口）`fromDocuments` →
   `saveBinaryAsync({compression:'raw'})`，再以 `payloadFormatVersion=3` 封装；
   body 达到 `payloadCompressionThresholdBytes`（默认 4096）且 raw deflate 后严格
   变小时，用 `fflate` 0.8.4（`payloadCompressionLevel` 默认 6，范围 1..9）压缩，
@@ -137,14 +156,18 @@ codec `0=none` / `1=deflate-raw`、flags=0、headerLength=16，以及 u32 LE 的
 - 读端先校验头与长度：未知 `payloadFormatVersion`、codec 或非零 flags 映射为
   `unsupported_format`；`uncompressedLength` 超过 32 MiB 或 `compressedLength`
   不符等在分配或解压前映射为 `parse_error`。inflate 使用 `declared + 1` 的有界
-  缓冲并校验解压长度，损坏、截断或谎报长度映射为 `parse_error`。v3 body 交给
-  Frozen 加载：`MSv5` 内部快照版本不受支持映射为 `unsupported_format`，
-  magic/长度/CRC 等损坏映射为 `parse_error`；错误消息不包含底层异常文本。
+  缓冲并校验解压长度，损坏、截断或谎报长度映射为 `parse_error`；当前 raw deflate
+  流结束后的多余压缩字节会被忽略并接受（完整字节级拒绝与 fuzz 留给 FTS-18）。
+  v3 body 交给 Frozen 加载：`MSv5` 内部快照版本或格式修订不受支持映射为
+  `unsupported_format`，magic/长度/CRC 等损坏映射为 `parse_error`；错误消息不包含
+  底层异常文本。
 - `open()` 成功后只读：`add`/`remove` 与再次 `open()` 抛 `invalid_config`；
   随后 `serialize()` 重放打开时的 payload 字节并用当前元数据重新封装，字节不变。
   `stats.bytes` 始终是完整 `bmfts/1` 信封长度。没有 BMPC magic 的历史无头 UTF-8
-  JSON payload 仅作为开发/测试读回退；由于 `engine.version` 精确匹配，旧生产索引
-  在 payload 解码前就会被拒绝，读端不会写回旧格式。
+  JSON payload 仅作为开发/测试读回退，且只允许 `bmfts.minisearch` 信封读取，
+  `bmfts.frozen` 会以 `unsupported_format` 拒绝；由于 `engine.version` 精确匹配，
+  旧 0.6.x 生产索引在 payload 解码前就会被拒绝，读端不会写回旧格式。生产写入方
+  （`@sunsy30-repo/bmfts`）只生成带 BMPC 头的 payload。
 - `@yoch/frozenminisearch` 固定为 `1.13.0`（catalog pin）；`MSv5` 是内部二进制
   格式，升级依赖前须回归兼容测试，不兼容时提升 `engine.version` 并要求重建。
   许可证与版权见仓库 `THIRD_PARTY_NOTICES.md`。

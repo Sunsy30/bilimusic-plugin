@@ -27,17 +27,22 @@ import {
   decodePayload,
   encodePayload,
   normalizePayloadOptions,
+  payloadBodyKind,
   PAYLOAD_FORMAT_VERSION_FROZEN,
   PAYLOAD_FORMAT_VERSION_JSON,
   type BmftsMinisearchPayloadOptions,
   type PayloadCodec
 } from './payload.js'
+import {compareIds} from './sort.js'
 import {resolveTokenizer} from './tokenizers.js'
 
 /* eslint-disable @typescript-eslint/require-await -- FtsEngine methods are asynchronous by contract while MiniSearch is synchronous; this adapter returns already-settled promises. */
 
-/** Registered engine id recorded in {@link IndexDescriptor.engine}. */
+/** Build-time and JSON/fallback engine id recorded in {@link IndexDescriptor.engine}. */
 export const ENGINE_ID = 'bmfts.minisearch'
+
+/** Frozen snapshot engine id written by Frozen payload codecs. */
+export const FROZEN_ENGINE_ID = 'bmfts.frozen'
 
 /** Engine implementation and snapshot schema version; it must match the published package version. */
 export const ENGINE_VERSION = '0.7.0'
@@ -110,13 +115,6 @@ function expectDocumentId(document: Record<string, unknown>, idField: string, la
   return id
 }
 
-/** Compares ids by UTF-16 code units, which is stable across platforms. */
-function compareIds(left: string, right: string): number {
-  if (left < right) return -1
-  if (left > right) return 1
-  return 0
-}
-
 function sameStrings(left: readonly unknown[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index])
 }
@@ -127,7 +125,7 @@ function isFrozenCodec(codec: PayloadCodec): boolean {
 
 function mapFrozenLoadError(error: unknown): Error {
   const message = error instanceof Error ? error.message : String(error)
-  if (/unsupported frozen snapshot version/i.test(message)) {
+  if (/unsupported frozen snapshot version|MSv5 unsupported format revision/i.test(message)) {
     return ftsError('unsupported_format', 'unsupported frozen snapshot version')
   }
   return ftsError('parse_error', 'index payload is not a valid Frozen snapshot')
@@ -263,13 +261,22 @@ function decodeOpenEnvelope(payload: unknown): {
     )
   }
   const engine = envelope.engine
-  if (engine === undefined || engine.id !== ENGINE_ID) {
+  if (engine === undefined || (engine.id !== ENGINE_ID && engine.id !== FROZEN_ENGINE_ID)) {
     throw ftsError(
       'unsupported_format',
       `unsupported engine ${engine?.id ?? '(missing)'}@${engine?.version ?? '(missing)'}`
     )
   }
   return {envelope, engine}
+}
+
+function assertEngineBodyMatch(engineId: string, payload: Uint8Array): void {
+  const kind = payloadBodyKind(payload)
+  if (kind === undefined) return
+  const expected = engineId === FROZEN_ENGINE_ID ? 'frozen' : 'json'
+  if (kind !== expected) {
+    throw ftsError('unsupported_format', `engine ${engineId} cannot read a ${kind} payload`)
+  }
 }
 
 function validateEnvelopeStats(envelope: IndexEnvelope, payloadLength: number): {documents: bigint; terms: bigint} {
@@ -383,6 +390,7 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
   const normalized = normalizeFtsConfig(config)
   const payloadOptions = normalizePayloadOptions(options ?? {})
   const frozenPayload = isFrozenCodec(payloadOptions.codec)
+  const writerEngineId = frozenPayload ? FROZEN_ENGINE_ID : ENGINE_ID
   if (normalized.fields.length === 0) throw ftsError('invalid_config', 'fts config.fields must not be empty')
   const tokenizer =
     options?.tokenizer === undefined ? resolveTokenizer(normalized.tokenizerId) : validateTokenizer(options.tokenizer)
@@ -415,14 +423,16 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
   })
   let mini: MiniSearch<FtsDocument> | undefined = new MiniSearch<FtsDocument>(miniOptions())
   let frozenIndex: FrozenMiniSearch<FtsDocument> | undefined
+  let opening = false
   let opened = false
   let openedPayload: Uint8Array | undefined
   let openedStats: {documents: number; terms: number} | undefined
+  let openedEngine: {id: string; version: string} | undefined
 
   const descriptor: IndexDescriptor = Object.freeze({
     format: ENVELOPE_FORMAT,
     schemaVersion: ENVELOPE_SCHEMA_VERSION,
-    engine: Object.freeze({id: ENGINE_ID, version: ENGINE_VERSION}),
+    engine: Object.freeze({id: writerEngineId, version: ENGINE_VERSION}),
     configHash: computeConfigHash(normalized),
     fields: [...normalized.fields],
     storeFields: [...normalized.storeFields],
@@ -434,8 +444,12 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
   const assertOpen = (): void => {
     if (closed) throw ftsError('invalid_config', 'index is closed')
   }
+  const assertNotOpening = (): void => {
+    if (opening) throw ftsError('invalid_config', 'index is opening')
+  }
   const assertWritable = (): void => {
     assertOpen()
+    assertNotOpening()
     if (opened) {
       throw ftsError('invalid_config', 'index is read-only after open(); rebuild and reopen the index to update it')
     }
@@ -461,9 +475,14 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
   const invalidateEnvelope = (): void => {
     cachedEnvelope = undefined
   }
-  const envelopeMetadata = (documents: number, terms: number) => ({
-    engineId: ENGINE_ID,
-    engineVersion: ENGINE_VERSION,
+  const envelopeMetadata = (
+    documents: number,
+    terms: number,
+    engineId = writerEngineId,
+    engineVersion = ENGINE_VERSION
+  ) => ({
+    engineId,
+    engineVersion,
     configHash: descriptor.configHash,
     tokenizerId: descriptor.tokenizerId,
     documents,
@@ -507,12 +526,15 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
   const envelopeData = async (): Promise<{bytes: Uint8Array; documents: number; terms: number}> => {
     if (cachedEnvelope !== undefined) return cachedEnvelope
     if (opened) {
-      if (openedPayload === undefined || openedStats === undefined) {
+      if (openedPayload === undefined || openedStats === undefined || openedEngine === undefined) {
         throw ftsError('invalid_config', 'index is closed')
       }
       // The read-only snapshot did not change, so re-wrap the opened payload
       // bytes instead of re-freezing or retaining the source documents.
-      const bytes = encodeEnvelope(envelopeMetadata(openedStats.documents, openedStats.terms), openedPayload)
+      const bytes = encodeEnvelope(
+        envelopeMetadata(openedStats.documents, openedStats.terms, openedEngine.id, openedEngine.version),
+        openedPayload
+      )
       cachedEnvelope = {bytes, documents: openedStats.documents, terms: openedStats.terms}
       return cachedEnvelope
     }
@@ -585,7 +607,8 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
 
   const loadOpenedPayload = async (
     payload: Uint8Array,
-    expected: {documents: bigint; terms: bigint}
+    expected: {documents: bigint; terms: bigint},
+    engineId: string
   ): Promise<
     | {frozen: FrozenMiniSearch<FtsDocument>; mini: undefined; documents: number; terms: number}
     | {frozen: undefined; mini: MiniSearch<FtsDocument>; documents: number; terms: number}
@@ -594,7 +617,11 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
       allowedFormatVersions: [PAYLOAD_FORMAT_VERSION_JSON, PAYLOAD_FORMAT_VERSION_FROZEN],
       acceptLegacyJson: true
     })
-    if (decoded.formatVersion === PAYLOAD_FORMAT_VERSION_FROZEN) {
+    const frozenBody = decoded.formatVersion === PAYLOAD_FORMAT_VERSION_FROZEN
+    if ((engineId === FROZEN_ENGINE_ID) !== frozenBody) {
+      throw ftsError('unsupported_format', `engine ${engineId} cannot read this payload body`)
+    }
+    if (frozenBody) {
       let loaded: FrozenMiniSearch<FtsDocument>
       try {
         loaded = await FrozenMiniSearch.loadBinaryAsync<FtsDocument>(decoded.raw, frozenOptions())
@@ -620,7 +647,7 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
   }
 
   const engine: BmftsIndex = {
-    id: ENGINE_ID,
+    id: writerEngineId,
     version: ENGINE_VERSION,
     descriptor,
 
@@ -671,6 +698,7 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
 
     async search(request: SearchRequest): Promise<SearchResponse> {
       assertOpen()
+      assertNotOpening()
       const input = expectRecord(request, 'search request')
       const query = expectString(input.query, 'search.query')
       if (query.trim().length === 0) throw ftsError('invalid_config', 'search.query must not be empty')
@@ -694,41 +722,52 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
 
     async serialize(): Promise<Uint8Array> {
       assertOpen()
+      assertNotOpening()
       const current = await envelopeData()
       return new Uint8Array(current.bytes)
     },
 
     async open(descriptor: IndexDescriptor, payload: Uint8Array): Promise<void> {
       assertOpen()
+      if (opening) throw ftsError('invalid_config', 'index is already opening')
       if (opened) throw ftsError('invalid_config', 'index has already been opened')
       if ((mini?.documentCount ?? 0) > 0 || searchableDocuments.size > 0) {
         throw ftsError('invalid_config', 'open requires an empty index')
       }
-      const {envelope, engine: envelopeEngine} = decodeOpenEnvelope(payload)
-      const target = expectRecord(descriptor, 'index descriptor')
-      const parsed = parseDescriptorShape(target)
-      validateDescriptorHeader(parsed, envelope, envelopeEngine)
-      // The engine version is part of the snapshot schema axis: the Frozen
-      // body is an internal binary format pinned to the exact FrozenMiniSearch
-      // release, so readers accept only their own version and require a
-      // rebuild for indexes written by another release.
-      if (envelopeEngine.version !== ENGINE_VERSION) {
-        throw ftsError('unsupported_format', `unsupported engine version ${envelopeEngine.version}`)
+      opening = true
+      try {
+        const {envelope, engine: envelopeEngine} = decodeOpenEnvelope(payload)
+        // The engine version is part of the snapshot schema axis: the Frozen
+        // body is an internal binary format pinned to the exact FrozenMiniSearch
+        // release, so readers accept only their own version and require a
+        // rebuild for indexes written by another release.
+        if (envelopeEngine.version !== ENGINE_VERSION) {
+          throw ftsError('unsupported_format', `unsupported engine version ${envelopeEngine.version}`)
+        }
+        assertEngineBodyMatch(envelopeEngine.id, envelope.payload)
+        const target = expectRecord(descriptor, 'index descriptor')
+        const parsed = parseDescriptorShape(target)
+        validateDescriptorHeader(parsed, envelope, envelopeEngine)
+        validateDescriptorConfig(parsed, envelope, normalized)
+        const expected = validateEnvelopeStats(envelope, payload.byteLength)
+        const loaded = await loadOpenedPayload(envelope.payload, expected, envelopeEngine.id)
+        if (closed) throw ftsError('invalid_config', 'index is closed')
+        frozenIndex = loaded.frozen
+        mini = loaded.mini
+        openedStats = {documents: loaded.documents, terms: loaded.terms}
+        openedEngine = {id: envelopeEngine.id, version: envelopeEngine.version}
+        opened = true
+        openedPayload = new Uint8Array(envelope.payload)
+        searchableDocuments.clear()
+        invalidateEnvelope()
+      } finally {
+        opening = false
       }
-      validateDescriptorConfig(parsed, envelope, normalized)
-      const expected = validateEnvelopeStats(envelope, payload.byteLength)
-      const loaded = await loadOpenedPayload(envelope.payload, expected)
-      frozenIndex = loaded.frozen
-      mini = loaded.mini
-      openedStats = {documents: loaded.documents, terms: loaded.terms}
-      opened = true
-      openedPayload = new Uint8Array(envelope.payload)
-      searchableDocuments.clear()
-      invalidateEnvelope()
     },
 
     async stats(): Promise<FtsStats> {
       assertOpen()
+      assertNotOpening()
       const current = await envelopeData()
       return {documents: current.documents, terms: current.terms, bytes: current.bytes.length}
     },
@@ -741,6 +780,7 @@ export function createIndex(config: FtsConfig, options?: CreateIndexOptions): Bm
       opened = false
       openedPayload = undefined
       openedStats = undefined
+      openedEngine = undefined
       searchableDocuments.clear()
       invalidateEnvelope()
       closed = true
