@@ -5,6 +5,24 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- FTS-17b parity and benchmark harness: committed `bmfts-reference-tracks-3k`
+  v1 fixtures and deterministic generator, a Frozen/JSON parity test over
+  both corpus variants and both store-field variants (hit counts, ordered doc
+  ids, `terms`, stats, score deltas below `1e-4`), and an interleaved
+  fresh-process payload benchmark reading `perf-budget.json` (`--json`,
+  `--gate`, `--samples`). README documents the Frozen Float32/no-`df` score
+  difference and the measured gate results.
+
+### Changed
+
+- JSON/JSON-deflate `open()` now validates the loaded term count with
+  `MiniSearch.termCount` instead of materializing `toJSON()`, and the pure-JS
+  UTF-8 snapshot decoder writes 4k-code-unit chunks instead of concatenating
+  one code point at a time. Both paths stay free of `TextDecoder` dependencies
+  and cut JSON fallback open time and heap churn substantially.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added
@@ -29,13 +47,6 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   body and rejects cross combinations with `unsupported_format`. Frozen
   snapshot version or format revision mismatches map to `unsupported_format`;
   other Frozen load failures map to `parse_error`.
-- FTS-17b parity and benchmark harness: committed `bmfts-reference-tracks-3k`
-  v1 fixtures and deterministic generator, a Frozen/JSON parity test over
-  both corpus variants and both store-field variants (hit counts, ordered doc
-  ids, `terms`, stats, score deltas below `1e-4`), and an interleaved
-  fresh-process payload benchmark reading `perf-budget.json` (`--json`,
-  `--gate`, `--samples`). README documents the Frozen Float32/no-`df` score
-  difference and the measured gate results.
 
 ### Changed
 
@@ -53,11 +64,6 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Package and `engine.version` are bumped to `0.7.0`. `open()` requires an
   exact engine version match and rejects indexes from older versions (including
   0.6.x) with `unsupported_format`, requiring a rebuild.
-- JSON/JSON-deflate `open()` now validates the loaded term count with
-  `MiniSearch.termCount` instead of materializing `toJSON()`, and the pure-JS
-  UTF-8 snapshot decoder writes 4k-code-unit chunks instead of concatenating
-  one code point at a time. Both paths stay free of `TextDecoder` dependencies
-  and cut JSON fallback open time and heap churn substantially.
 
 ## [0.6.1] - 2026-12-12
 
