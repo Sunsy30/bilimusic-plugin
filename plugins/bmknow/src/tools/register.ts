@@ -1,5 +1,6 @@
 import type {Json, Sdk} from '@bilimusic/plugin-sdk'
 import {assertToolCatalog, KNOWLEDGE_TOOLS} from './catalog.ts'
+import type {ReindexGate} from '../index/serving.ts'
 import {sdkCodeOf} from '../index/storage.ts'
 import {contextTool, CONTEXT_TOOL} from './context.ts'
 import type {ToolDescriptor} from './descriptor.ts'
@@ -20,10 +21,11 @@ export const REGISTERED_TOOLS = [SEARCH_TOOL, READ_TOOL, CONTEXT_TOOL, STATUS_TO
  * told that a configuration exists. */
 export const SOURCE_REGISTRATIONS = [LIST_SOURCES_TOOL, DESCRIBE_SOURCE_TOOL] as const
 
-type ToolHandler = (sdk: Sdk, args: Json) => Promise<Json>
+type ToolHandler = (sdk: Sdk, args: Json, lifecycle?: ReindexGate) => Promise<Json>
 
 const HANDLERS: Readonly<Record<string, ToolHandler>> = {
-  [SEARCH_TOOL.name]: (sdk, args) => searchTool({blob: sdk.blob, storage: sdk.storage}, args),
+  [SEARCH_TOOL.name]: (sdk, args, lifecycle) =>
+    searchTool({blob: sdk.blob, storage: sdk.storage, ...(lifecycle === undefined ? {} : {lifecycle})}, args),
   [READ_TOOL.name]: (sdk, args) => readTool({blob: sdk.blob, storage: sdk.storage}, args),
   [CONTEXT_TOOL.name]: (sdk, args) => contextTool({blob: sdk.blob, storage: sdk.storage}, args),
   [STATUS_TOOL.name]: (sdk, args) => statusTool({blob: sdk.blob, storage: sdk.storage}, args),
@@ -39,9 +41,13 @@ const HANDLERS: Readonly<Record<string, ToolHandler>> = {
  * tool must not take the settings page and index down with it.
  *
  * @param sdk - Activated plugin SDK; `mcp.serve` must be granted.
- * @param options - `sources: true` registers the persisted-source tools too.
+ * @param options - `sources: true` registers the persisted-source tools too;
+ *   `lifecycle` lets pause/serve-old rebuilds coordinate with search.
  */
-export async function registerKnowledgeTools(sdk: Sdk, options: {sources?: boolean} = {}): Promise<void> {
+export async function registerKnowledgeTools(
+  sdk: Sdk,
+  options: {sources?: boolean; lifecycle?: ReindexGate} = {}
+): Promise<void> {
   assertToolCatalog(KNOWLEDGE_TOOLS)
   const tools: readonly ToolDescriptor[] = options.sources
     ? [...REGISTERED_TOOLS, ...SOURCE_REGISTRATIONS]
@@ -50,7 +56,7 @@ export async function registerKnowledgeTools(sdk: Sdk, options: {sources?: boole
     const handler = HANDLERS[tool.name]
     if (handler === undefined) throw new Error(`missing handler for ${tool.name}`)
     try {
-      await sdk.mcp.registerTool(tool, args => handler(sdk, args))
+      await sdk.mcp.registerTool(tool, args => handler(sdk, args, options.lifecycle))
     } catch (error) {
       await sdk.diagnostics
         .log('warning', 'mcp.tool.registration_failed', {

@@ -1,7 +1,18 @@
-import type {Sdk} from '@bilimusic/plugin-sdk'
+import type {Json, Platform, Sdk} from '@bilimusic/plugin-sdk'
 import {bmknowError} from '../contracts/errors.ts'
 import type {KnowledgeStatus} from '../contracts/results.ts'
 import {rebuildIndex, type RebuildResult} from '../index/rebuild.ts'
+import {
+  defaultReindexServicePolicy,
+  isReindexServicePolicy,
+  loadReindexServicePolicy,
+  readHeapUsage,
+  saveReindexServicePolicy,
+  type HeapProbe,
+  type RebuildMetricsReport,
+  type ReindexGate,
+  type ReindexServicePolicy
+} from '../index/serving.ts'
 import {statusKnowledge} from '../index/status.ts'
 import {deleteSourceDocuments, loadSourceDocumentInfo, saveSourceDocuments} from '../sources/documents.ts'
 import {pickLocalMarkdown} from '../sources/local.ts'
@@ -38,6 +49,7 @@ export type SettingsActions = {
   cancel: null
   importLocal: null
   rebuild: null
+  setPolicy: string
 }
 
 /** Blob operations used by status, document storage and index builds. */
@@ -60,6 +72,16 @@ export interface SettingsDeps {
   generation?: () => string
   /** Document batch id generator; defaults to a time and random based id. */
   batch?: () => string
+  /** Host platform used for the policy default; omitted keeps the desktop default. */
+  platform?: Platform
+  /** Shared rebuild gate so paused searches coordinate with the search tool. */
+  lifecycle?: ReindexGate
+  /** Heap-usage probe for rebuild metrics; defaults to `readHeapUsage`. */
+  heapProbe?: HeapProbe
+  /** Heap ceiling for rebuilds; defaults to the 48 MiB Tier 0 limit. */
+  memoryLimitBytes?: number
+  /** Diagnostic logger for rebuild metrics; omitted skips logging. */
+  diagnostics?: Pick<Sdk['diagnostics'], 'log'>
 }
 
 function isField(value: unknown): value is DraftField {
@@ -122,7 +144,9 @@ const OPERATION_MESSAGES: Record<string, string> = {
   permission_denied: '没有读取本地文件的权限。',
   user_cancelled: '已取消。',
   cancelled: '已取消。',
-  parse_error: '已保存的数据无法读取，请重新导入来源文档。'
+  parse_error: '已保存的数据无法读取，请重新导入来源文档。',
+  memory_limit: '内存不足，已保留原索引；可改用暂停搜索策略或减少来源后重试。',
+  timeout: '操作超时或正在重建，请稍后重试。'
 }
 
 function invalidConfigMessage(reason: unknown): string {
@@ -189,7 +213,10 @@ function sourceItem(source: SourceConfig, documents: number, bytes: number): Sou
  * @returns Action handlers for the settings view.
  */
 export function createSettings(deps: SettingsDeps) {
-  const {storage, blob, files, now, generation, batch} = deps
+  const {storage, blob, files, now, generation, batch, lifecycle, memoryLimitBytes, diagnostics} = deps
+  const platform = deps.platform
+  const heapProbe = deps.heapProbe ?? readHeapUsage
+  let policy: ReindexServicePolicy = defaultReindexServicePolicy(platform)
   let draft: SourceDraft = {...DEFAULT_DRAFT}
   let revision = 0
   let recoverable = false
@@ -211,7 +238,8 @@ export function createSettings(deps: SettingsDeps) {
     index: {...indexSummary},
     needsRebuild,
     confirmDelete,
-    confirmImport
+    confirmImport,
+    reindexServicePolicy: policy
   })
 
   const fail = (caught: unknown): SettingsState => {
@@ -221,11 +249,44 @@ export function createSettings(deps: SettingsDeps) {
     return snapshot(failure.message)
   }
 
-  const rebuildOptions = () => ({
+  const logRebuildMetrics = (report: RebuildMetricsReport): void => {
+    if (diagnostics === undefined) return
+    const {metrics} = report
+    const fields: Record<string, Json> = {
+      policy: metrics.policy,
+      ok: report.ok,
+      durationMs: metrics.durationMs,
+      downtimeMs: metrics.downtimeMs,
+      memoryLimitBytes: metrics.memoryLimitBytes
+    }
+    if (metrics.peakHeapBytes !== null) fields.peakHeapBytes = metrics.peakHeapBytes
+    if (report.errorCode !== undefined) fields.errorCode = report.errorCode
+    if (metrics.unavailable !== undefined) {
+      fields.unavailableSourceCount = metrics.unavailable.sources.length
+      fields.unavailableMs = metrics.unavailable.durationMs
+    }
+    diagnostics.log(report.ok ? 'info' : 'warning', 'index.rebuild', fields).catch(() => undefined)
+  }
+
+  const resolvePolicy = async (): Promise<ReindexServicePolicy> => {
+    try {
+      policy = await loadReindexServicePolicy(storage, platform)
+    } catch {
+      // A failed policy read keeps the last known choice.
+    }
+    return policy
+  }
+
+  const rebuildOptions = (effectivePolicy: ReindexServicePolicy) => ({
     storage,
     blob,
+    policy: effectivePolicy,
     ...(now === undefined ? {} : {now}),
-    ...(generation === undefined ? {} : {generation})
+    ...(generation === undefined ? {} : {generation}),
+    ...(lifecycle === undefined ? {} : {lifecycle}),
+    heapProbe,
+    ...(memoryLimitBytes === undefined ? {} : {memoryLimitBytes}),
+    metricsSink: logRebuildMetrics
   })
 
   const readItems = async (sources: readonly SourceConfig[]): Promise<{items: SourceListItem[]; problem: string}> => {
@@ -271,6 +332,7 @@ export function createSettings(deps: SettingsDeps) {
     confirmDelete = ''
     confirmImport = false
     const error = await reloadSources()
+    policy = await resolvePolicy()
     try {
       indexSummary = summarizeStatus(await statusKnowledge({storage, blob}))
     } catch (caught) {
@@ -297,7 +359,7 @@ export function createSettings(deps: SettingsDeps) {
   const finishRebuild = async (prefix: string, suffix = ''): Promise<SettingsState> => {
     await reloadSources()
     try {
-      const result = await rebuildIndex(rebuildOptions())
+      const result = await rebuildIndex(rebuildOptions(await resolvePolicy()))
       indexSummary = summarizeStatus(result.status)
       needsRebuild = false
       const note = indexNote(result)
@@ -523,12 +585,25 @@ export function createSettings(deps: SettingsDeps) {
       )
     },
 
+    async setPolicy(value: string): Promise<SettingsState> {
+      if (!isReindexServicePolicy(value)) {
+        return snapshot('重索引服务策略无效，未保存。')
+      }
+      try {
+        policy = await saveReindexServicePolicy(storage, value)
+      } catch (caught) {
+        return snapshot(operationMessage(caught))
+      }
+      revision += 1
+      return snapshot('', '已更新重索引期间的搜索策略。')
+    },
+
     async rebuild(): Promise<SettingsState> {
       confirmDelete = ''
       confirmImport = false
       await reloadSources()
       try {
-        const result = await rebuildIndex(rebuildOptions())
+        const result = await rebuildIndex(rebuildOptions(await resolvePolicy()))
         indexSummary = summarizeStatus(result.status)
         needsRebuild = false
         const note = indexNote(result)

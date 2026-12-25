@@ -1,3 +1,9 @@
+/** How search behaves while a new index generation is being built. */
+export type ReindexServicePolicy = 'pause' | 'serve-old'
+
+/** Desktop default; mobile hosts default to `pause` in the backend. */
+export const DEFAULT_REINDEX_POLICY: ReindexServicePolicy = 'serve-old'
+
 /** How a source is read; mirrors the backend model. */
 export type SourceKind = 'manual' | 'http'
 
@@ -72,6 +78,8 @@ export type SettingsState = {
   confirmDelete: string
   /** True while an import would replace the existing documents of the draft source. */
   confirmImport: boolean
+  /** User choice for how rebuilds treat searches. */
+  reindexServicePolicy: ReindexServicePolicy
 }
 
 /** Defaults shown before the backend answers and after a reset. */
