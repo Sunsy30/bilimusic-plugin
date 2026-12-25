@@ -50,6 +50,30 @@ export interface LoadedGeneration {
   engine: Uint8Array
 }
 
+/** Raw manifests of one generation, read by id for rollback validation. */
+export interface StoredGeneration {
+  /** Encoded `bmknow/1` manifest envelope. */
+  manifest: Uint8Array
+  /** Encoded `bmfts/1` engine envelope. */
+  engine: Uint8Array
+}
+
+/** Inputs for switching the pointer back to the previous generation. */
+export interface RollbackGenerationInput {
+  /** Pointer revision observed before validation; omitted reads it just before switching. */
+  expectedRevision?: string | null
+}
+
+/** Outcome of one pointer rollback. */
+export interface RollbackGenerationResult {
+  /** Pointer now serving the previous generation. */
+  pointer: GenerationPointer
+  /** Generation that was current before the rollback. */
+  from: string
+  /** Generation restored by the rollback. */
+  to: string
+}
+
 /** Inputs for committing a new generation. */
 export interface CommitGenerationInput {
   /** New, unique generation id. */
@@ -86,10 +110,16 @@ export interface CleanupOptions {
 export interface GenerationStore {
   /** Reads the current generation, or `null` before the first commit. */
   loadCurrent(): Promise<LoadedGeneration | null>
+  /** Reads the current pointer without loading its envelopes, or `null`. */
+  currentPointer(): Promise<GenerationPointer | null>
   /** Reads the pointer revision used to fence {@link commit}. */
   currentRevision(): Promise<string | null>
+  /** Reads the raw envelopes of one generation id, or `null` when either is missing. */
+  readGeneration(generation: string): Promise<StoredGeneration | null>
   /** Writes both envelopes, then switches the pointer. */
   commit(input: CommitGenerationInput): Promise<GenerationPointer>
+  /** Atomically switches the pointer back to `previous[0]` when intact. */
+  rollback(input?: RollbackGenerationInput): Promise<RollbackGenerationResult>
   /** Deletes stale generations, keeping the current one and `keepOld` others. */
   cleanup(options?: CleanupOptions): Promise<void>
 }
@@ -204,6 +234,16 @@ async function readPointerFrom(
   const [item] = await storage.get([POINTER_KEY])
   if (item === undefined) return null
   return {pointer: expectPointer(item.value), revision: item.revision}
+}
+
+async function readStoredGeneration(
+  blob: GenerationStoreOptions['blob'],
+  generation: string
+): Promise<StoredGeneration | null> {
+  const keys = generationKeys(generation)
+  const [manifest, engine] = await Promise.all([blob.get({key: keys.manifestKey}), blob.get({key: keys.engineKey})])
+  if (manifest === null || engine === null) return null
+  return {manifest, engine}
 }
 
 /**
@@ -374,8 +414,16 @@ export function createGenerationStore(options: GenerationStoreOptions): Generati
       throw bmknowError('timeout', 'generation pointer: kept changing while loading')
     },
 
+    async currentPointer(): Promise<GenerationPointer | null> {
+      return (await readPointer())?.pointer ?? null
+    },
+
     async currentRevision(): Promise<string | null> {
       return (await readPointer())?.revision ?? null
+    },
+
+    async readGeneration(generation: string): Promise<StoredGeneration | null> {
+      return readStoredGeneration(blob, generation)
     },
 
     async commit(input: CommitGenerationInput): Promise<GenerationPointer> {
@@ -429,6 +477,56 @@ export function createGenerationStore(options: GenerationStoreOptions): Generati
         throw error
       }
       return pointer
+    },
+
+    async rollback(input: RollbackGenerationInput = {}): Promise<RollbackGenerationResult> {
+      const current = await readPointer()
+      if (current === null) {
+        throw bmknowError('invalid_config', 'rollback: no current generation', {reason: 'no_current_generation'})
+      }
+      const target = current.pointer.previous[0]
+      if (target === undefined) {
+        throw bmknowError('invalid_config', 'rollback: no previous generation', {reason: 'no_previous_generation'})
+      }
+      const stored = await readStoredGeneration(blob, target)
+      if (
+        stored === null ||
+        stored.manifest.byteLength === 0 ||
+        stored.engine.byteLength === 0 ||
+        stored.manifest.byteLength > MAX_INDEX_BYTES ||
+        stored.engine.byteLength > MAX_INDEX_BYTES
+      ) {
+        throw bmknowError('parse_error', 'rollback: previous generation is incomplete')
+      }
+      const keys = generationKeys(target)
+      const previous = [current.pointer.generation, ...current.pointer.previous.slice(1)]
+        .filter(generation => generation !== target)
+        .slice(0, MAX_HISTORY)
+      const pointer: GenerationPointer = {
+        schema: GENERATION_SCHEMA,
+        generation: target,
+        manifestKey: keys.manifestKey,
+        engineKey: keys.engineKey,
+        manifestBytes: stored.manifest.byteLength,
+        engineBytes: stored.engine.byteLength,
+        createdAt: now(),
+        previous
+      }
+      const expectedRevision = input.expectedRevision !== undefined ? input.expectedRevision : current.revision
+      try {
+        await storage.commit({
+          set: {[POINTER_KEY]: pointer as unknown as Json},
+          expected: {[POINTER_KEY]: expectedRevision}
+        })
+      } catch (error) {
+        if (sdkCodeOf(error) === 'conflict') {
+          throw bmknowError('duplicate_id', 'rollback: another build or rollback committed first', {
+            reason: 'pointer_changed'
+          })
+        }
+        throw error
+      }
+      return {pointer, from: current.pointer.generation, to: target}
     },
 
     async cleanup(cleanup: CleanupOptions = {}): Promise<void> {

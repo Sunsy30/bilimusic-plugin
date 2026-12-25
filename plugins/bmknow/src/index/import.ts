@@ -55,7 +55,12 @@ export interface ImportOptions {
   expectedRevision?: string | null
   /** Clock for `createdAt` and `importedAt`; defaults to `Date.now`. */
   now?: () => number
+  /** Called at build checkpoints so the coordinator can sample heap usage. */
+  onPhase?: (phase: ImportPhase) => void
 }
+
+/** Memory-checkpoints emitted during a build, in execution order. */
+export type ImportPhase = 'added' | 'serialized' | 'before-commit'
 
 /** Outcome of one committed import. */
 export interface ImportResult {
@@ -280,7 +285,9 @@ export async function importSources(options: ImportOptions): Promise<ImportResul
   let manifest: Uint8Array
   try {
     await engine.add(engineDocuments)
+    options.onPhase?.('added')
     engineBytes = await engine.serialize()
+    options.onPhase?.('serialized')
     if (engineBytes.byteLength > MAX_INDEX_BYTES) {
       throw bmknowError('index_too_large', `engine envelope: exceeds ${String(MAX_INDEX_BYTES)} bytes`)
     }
@@ -310,6 +317,7 @@ export async function importSources(options: ImportOptions): Promise<ImportResul
         }
       }
     }
+    options.onPhase?.('before-commit')
   } catch (error) {
     // The commit was never attempted, so the pointer cannot name this build.
     await discardQuietly(blob, generation)

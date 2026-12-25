@@ -1,4 +1,5 @@
 import type {Sdk} from '@bilimusic/plugin-sdk'
+import {createReindexGate} from './index/serving.ts'
 import {sdkCodeOf} from './index/storage.ts'
 import {createSettings, type SettingsActions} from './settings/editor.ts'
 import {loadSources} from './sources/store.ts'
@@ -9,8 +10,10 @@ import {registerKnowledgeTools} from './tools/register.ts'
  * omit `mcp.serve` from capabilities or report `available: false`; registration
  * on such a host would reject activation, so the settings page must still load.
  */
-async function canServeMcp(sdk: Sdk): Promise<boolean> {
-  const {capabilities} = await sdk.host.getInfo()
+async function canServeMcp(
+  sdk: Sdk,
+  capabilities: Awaited<ReturnType<Sdk['host']['getInfo']>>['capabilities']
+): Promise<boolean> {
   const capability = capabilities['mcp.serve']
   return capability?.available === true && capability.granted
 }
@@ -46,7 +49,16 @@ async function hasSourceConfig(sdk: Sdk): Promise<boolean> {
  * been saved.
  */
 export async function activate(sdk: Sdk): Promise<void> {
-  const settings = createSettings({storage: sdk.storage, blob: sdk.blob, files: sdk.files})
+  const info = await sdk.host.getInfo()
+  const lifecycle = createReindexGate()
+  const settings = createSettings({
+    storage: sdk.storage,
+    blob: sdk.blob,
+    files: sdk.files,
+    platform: info.platform,
+    lifecycle,
+    diagnostics: sdk.diagnostics
+  })
   sdk.views.handle<SettingsActions>('settings', settings)
   sdk.views.on('opened', async event => {
     if (event.value.id !== 'settings') return
@@ -54,6 +66,6 @@ export async function activate(sdk: Sdk): Promise<void> {
     await sdk.views.post(event.value.instance, 'state', state)
   })
   const sources = await hasSourceConfig(sdk)
-  if (!(await canServeMcp(sdk))) return
-  await registerKnowledgeTools(sdk, {sources})
+  if (!(await canServeMcp(sdk, info.capabilities))) return
+  await registerKnowledgeTools(sdk, {sources, lifecycle})
 }

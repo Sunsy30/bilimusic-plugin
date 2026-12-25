@@ -2,6 +2,7 @@ import {Button, Grid, Input, Stack, Tabs, Text} from '@bilimusic/plugin-ui/preac
 import {defineStandardView} from '@bilimusic/vite-bmplugin/view'
 import {
   DEFAULT_DRAFT,
+  DEFAULT_REINDEX_POLICY,
   EMPTY_INDEX,
   KIND_ITEMS,
   kindLabel,
@@ -22,7 +23,8 @@ const initial: SettingsState = {
   index: {...EMPTY_INDEX},
   needsRebuild: false,
   confirmDelete: '',
-  confirmImport: false
+  confirmImport: false,
+  reindexServicePolicy: DEFAULT_REINDEX_POLICY
 }
 
 function formatBytes(bytes: number): string {

@@ -105,12 +105,23 @@ function expectOperator(value: unknown): 'OR' | 'AND' | undefined {
  * @param args - Tool arguments; `{query}` is required.
  * @returns Search page with generation, hits and truncation flag.
  */
-export async function searchTool(deps: Pick<SearchOptions, 'blob' | 'storage'>, args: unknown): Promise<SearchResult> {
+export async function searchTool(
+  deps: Pick<SearchOptions, 'blob' | 'storage' | 'lifecycle'>,
+  args: unknown
+): Promise<SearchResult> {
   const record = expectArgs(args)
   expectOnly(record, ['query', 'limit', 'offset', 'operator'])
   const query = expectQuery(record)
   const limit = optionalRangedInteger(record, 'limit', 1, MAX_SEARCH_LIMIT)
   const offset = optionalRangedInteger(record, 'offset', 0)
   const operator = expectOperator(record.operator)
-  return searchKnowledge({blob: deps.blob, storage: deps.storage, query, limit, offset, operator})
+  return searchKnowledge({
+    blob: deps.blob,
+    storage: deps.storage,
+    query,
+    limit,
+    offset,
+    operator,
+    ...(deps.lifecycle === undefined ? {} : {lifecycle: deps.lifecycle})
+  })
 }

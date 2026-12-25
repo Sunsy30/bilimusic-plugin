@@ -5,6 +5,7 @@ import type {ChunkRef, DocumentMeta, SourceMeta} from '../contracts/types.ts'
 import {readChunkText} from './chunk-text.ts'
 import {createBmknowEngine} from './engine.ts'
 import {createGenerationStore, type GenerationStoreOptions} from './generation.ts'
+import type {ReindexGate} from './serving.ts'
 import {createTextStore} from './text-store.ts'
 
 /** Hits returned when the caller does not choose a limit. */
@@ -26,6 +27,8 @@ export interface SearchOptions extends Pick<GenerationStoreOptions, 'blob' | 'st
   offset?: number
   /** How terms combine. Defaults to `OR`. */
   operator?: 'OR' | 'AND'
+  /** Shared rebuild gate; while a `pause` rebuild is active, returns no hits. */
+  lifecycle?: ReindexGate
 }
 
 interface Match {
@@ -166,61 +169,69 @@ function hitOf(candidate: Candidate, text: string): SearchHit {
  * chunk, document and source. Disabled sources are removed before any text is
  * read, and only the requested page is read from Blob.
  *
- * @param options - Query, pagination, Blob/KV namespaces.
+ * @param options - Query, pagination, Blob/KV namespaces and optional rebuild gate.
  * @returns The page, with `generation: null` before the first import.
  * @throws FtsError with a stable code for an invalid request or damaged index.
  */
 export async function searchKnowledge(options: SearchOptions): Promise<SearchResult> {
   const limit = expectLimit(options.limit)
   const offset = expectOffset(options.offset)
-  const loaded = await createGenerationStore({blob: options.blob, storage: options.storage}).loadCurrent()
-  if (loaded === null) {
-    return {generation: null, hits: [], total: 0, truncated: false}
-  }
-  const payload = decodeBmknowEnvelope(loaded.manifest)
-  const textStore = createTextStore({blob: options.blob, generation: loaded.pointer.generation})
-  const chunks = new Map(payload.chunks.map(chunk => [chunk.id, chunk]))
-  const sources = new Map(payload.sources.map(source => [source.id, source]))
-  const documents = new Map(payload.documents.map(document => [document.id, document]))
-  const engine = createBmknowEngine()
+  const admission = options.lifecycle?.enterSearch()
   try {
-    await engine.open(payload.descriptor, loaded.engine)
-    const request = {
-      query: options.query,
-      limit: ENGINE_SCAN_LIMIT,
-      ...(options.operator === undefined ? {} : {operator: options.operator})
+    if (admission?.paused === true) {
+      return {generation: null, hits: [], total: 0, truncated: false}
     }
-    const response = await engine.search(request)
-    const candidates: Candidate[] = []
-    for (const hit of response.hits) {
-      const chunk = chunks.get(hit.docId)
-      if (chunk === undefined) throw bmknowError('parse_error', 'search: engine hit is not in the manifest')
-      const source = sources.get(chunk.sourceId)
-      const document = documents.get(chunk.docId)
-      if (source === undefined || document === undefined) {
-        throw bmknowError('parse_error', 'search: hit metadata is missing')
+    const loaded = await createGenerationStore({blob: options.blob, storage: options.storage}).loadCurrent()
+    if (loaded === null) {
+      return {generation: null, hits: [], total: 0, truncated: false}
+    }
+    const payload = decodeBmknowEnvelope(loaded.manifest)
+    const textStore = createTextStore({blob: options.blob, generation: loaded.pointer.generation})
+    const chunks = new Map(payload.chunks.map(chunk => [chunk.id, chunk]))
+    const sources = new Map(payload.sources.map(source => [source.id, source]))
+    const documents = new Map(payload.documents.map(document => [document.id, document]))
+    const engine = createBmknowEngine()
+    try {
+      await engine.open(payload.descriptor, loaded.engine)
+      const request = {
+        query: options.query,
+        limit: ENGINE_SCAN_LIMIT,
+        ...(options.operator === undefined ? {} : {operator: options.operator})
       }
-      if (!source.enabled) continue
-      candidates.push({chunk, source, document, score: hit.score, terms: hit.terms})
-    }
-    const page = candidates.slice(offset, offset + limit)
-    const cache = new Map<string, string>()
-    const hits: SearchHit[] = []
-    for (const candidate of page) {
-      let text = cache.get(candidate.chunk.hash)
-      if (text === undefined) {
-        text = await readChunkText(textStore, payload, candidate.chunk)
-        cache.set(candidate.chunk.hash, text)
+      const response = await engine.search(request)
+      const candidates: Candidate[] = []
+      for (const hit of response.hits) {
+        const chunk = chunks.get(hit.docId)
+        if (chunk === undefined) throw bmknowError('parse_error', 'search: engine hit is not in the manifest')
+        const source = sources.get(chunk.sourceId)
+        const document = documents.get(chunk.docId)
+        if (source === undefined || document === undefined) {
+          throw bmknowError('parse_error', 'search: hit metadata is missing')
+        }
+        if (!source.enabled) continue
+        candidates.push({chunk, source, document, score: hit.score, terms: hit.terms})
       }
-      hits.push(hitOf(candidate, text))
-    }
-    return {
-      generation: loaded.pointer.generation,
-      hits,
-      total: candidates.length,
-      truncated: response.truncated || offset + page.length < candidates.length
+      const page = candidates.slice(offset, offset + limit)
+      const cache = new Map<string, string>()
+      const hits: SearchHit[] = []
+      for (const candidate of page) {
+        let text = cache.get(candidate.chunk.hash)
+        if (text === undefined) {
+          text = await readChunkText(textStore, payload, candidate.chunk)
+          cache.set(candidate.chunk.hash, text)
+        }
+        hits.push(hitOf(candidate, text))
+      }
+      return {
+        generation: loaded.pointer.generation,
+        hits,
+        total: candidates.length,
+        truncated: response.truncated || offset + page.length < candidates.length
+      }
+    } finally {
+      await engine.close()
     }
   } finally {
-    await engine.close()
+    admission?.done()
   }
 }
