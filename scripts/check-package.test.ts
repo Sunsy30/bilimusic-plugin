@@ -75,12 +75,12 @@ describe('non-published directories', () => {
       'README.md',
       'LICENSE',
       'dist/index.js',
-      'fixtures/music-3k/documents.jsonl',
+      'fixtures/reference-tracks-3k/documents.no-lyrics.jsonl',
       'bench/run.js',
       'scripts/generate.ts'
     ])
     expect(problems).toEqual([
-      'tarball contains a non-published directory: fixtures/music-3k/documents.jsonl',
+      'tarball contains a non-published directory: fixtures/reference-tracks-3k/documents.no-lyrics.jsonl',
       'tarball contains a non-published directory: bench/run.js',
       'tarball contains a non-published directory: scripts/generate.ts'
     ])

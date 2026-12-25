@@ -1,38 +1,62 @@
 {
-  "schema": 1,
-  "status": "draft",
-  "updatedBy": "FTS-12a",
+  "schema": 2,
+  "status": "measured",
+  "updatedBy": "FTS-17b",
   "corpus": {
-    "documents": "fixtures/music-3k/documents.jsonl",
-    "manifest": "fixtures/music-3k/manifest.json",
+    "name": "bmfts-reference-tracks-3k",
+    "manifest": "fixtures/reference-tracks-3k/manifest.json",
+    "variants": {
+      "no-lyrics": "fixtures/reference-tracks-3k/documents.no-lyrics.jsonl",
+      "with-lyrics": "fixtures/reference-tracks-3k/documents.with-lyrics.jsonl"
+    },
     "tokenizerId": "cjk-bigram-v1",
     "storeFields": ["chunkId", "docId", "title", "lineStart"],
     "storeFieldsVariants": [[], ["chunkId", "docId", "title", "lineStart"]]
   },
-  "d3": {
-    "envelopeBytes": 100000,
-    "openMs": 300,
-    "openPeakHeapBytes": 8388608,
-    "serializeMs": 300
+  "codecs": ["json", "json-deflate", "frozen", "frozen-deflate"],
+  "queries": ["音乐", "music", "melody", "城市 夜色", "piano"],
+  "gates": {
+    "envelopeMaxBytes": {
+      "maxBytes": 100000,
+      "cases": [{"corpus": "no-lyrics", "codec": "frozen-deflate", "storeFields": []}],
+      "note": "Decimal 100,000 B complete envelope. Only no-lyrics with storeFields [] is gated; no-lyrics bmknow 4 and lyrics cases are recorded with absolute bytes and change relative to Phase 1 json-deflate."
+    },
+    "open": {
+      "maxMs": 300,
+      "maxPeakHeapBytes": 8388608,
+      "codecs": ["frozen", "frozen-deflate"],
+      "samplesMin": 3,
+      "samplesMax": 5,
+      "borderlineMs": [285, 315],
+      "note": "Hard gates on reference-corpus Frozen snapshots: open() median of at least 3 independent-process samples (up to 5 when the median lands in the borderline band) and open peak heap proxy <= 8 MiB. Open excludes store read and close."
+    },
+    "phase1Relative": {
+      "subject": "json-deflate",
+      "baseline": "json",
+      "openMaxRatio": 1.1,
+      "openPeakHeapMaxRatio": 1.2,
+      "note": "Retained Phase 1 relative gates: json-deflate vs uncompressed json on the same corpus/storeFields, comparing medians."
+    }
   },
-  "serialize": {
-    "jsonDeflate6": {"maxEnvelopeBytes": 100000, "maxMs": 300},
-    "columnarDeflate6": {"maxEnvelopeBytes": 85000, "maxMs": 300}
+  "targets": {
+    "serializeMs": 300,
+    "reindexStopMs": 2000,
+    "reindexStopCodecs": ["frozen-deflate"],
+    "note": "Advisory design targets, reported but not hard gates. reindex stop covers build, freeze/BMPC serialize, core memory store write/read and open to queryable."
   },
-  "open": {
-    "jsonDeflate6": {"maxMs": 300, "maxHeapMB": 8},
-    "columnarPathA": {"maxMs": 300, "maxHeapMB": 8},
-    "columnarPathB": {"maxMs": 300, "maxHeapMB": 8}
-  },
-  "scaling": {"inputMB": 1, "inputMBLarge": 8, "maxRatio": 12},
-  "bundle": {
-    "bmftsMinisearch": {"maxMinifiedBytes": 65536, "maxGzipBytes": 24576},
-    "polyfill": {"maxMinifiedBytes": 4096, "maxGzipBytes": 2048}
+  "recorded": {
+    "bundle": {
+      "gate": false,
+      "note": "Bundle size is recorded in PRs/README only, never a gate of the core library harness. FTS-17b local bmknow build: main.js 285,040 B raw / 85,501 B gzip-6 / 85,328 B gzip-9 (FTS-17a record: 284,657 / 85,355 / 85,180)."
+    }
   },
   "notes": [
-    "D3 values come from the payload plan; FTS-15 and FTS-16 replace them with measurements on this corpus.",
-    "Numbers not yet measured are placeholders from plan/02-perf-gates-and-tests.md.",
-    "utf8Encode and utf8Decode budgets are deferred to FTS-18, which owns the encoder and its heap measurements.",
-    "Update by rerunning the measurement and explaining the delta in the PR; baselines only go down."
+    "Gate definitions follow host-dev-1 FTS-17b decisions: 100 KB decimal complete envelope applies only to reference-tracks-3k no-lyrics with storeFields []; other combinations are recorded without envelope gates.",
+    "DEC-2 144/224/288 KiB envelope thresholds are not activated and must not become blocking gates.",
+    "Node 22 with --expose-gc is the development proxy for open time/heap; final acceptance uses the desktop rquickjs and Android/WebView plugin runtimes (FTS-19).",
+    "Baselines use the same commit, runtime, corpus hash, storeFields, query set and open definition, interleaved side by side: uncompressed json is Phase 0 and json-deflate is Phase 1.",
+    "Each sample runs in a fresh Node process and the report lists min, max and median. Heap is process.memoryUsage heapUsed + external before/after open, not a heap profiler.",
+    "Do not raise a gate to match a measurement; tune the implementation or record the miss explicitly.",
+    "Measured 2026-12-25 on Node v22.22.0: all Frozen envelope/open/heap gates and Phase 1 relative heap pass; retained Phase 1 relative open gate fails at 2.257/1.964/1.600/1.573 vs 1.10 and stays unrelaxed pending a host-dev-1 decision."
   ]
 }
