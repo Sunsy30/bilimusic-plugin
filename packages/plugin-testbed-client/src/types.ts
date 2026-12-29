@@ -1,3 +1,7 @@
+import type {E2eEnvironment} from './environment.js'
+
+export type {TestbedEnv} from './environment.js'
+
 /** Explicit WebSocket endpoint with an optional token file. */
 export interface WebSocketEndpoint {
   /** Loopback WebSocket URL of an already running testbed session endpoint. */
@@ -21,38 +25,6 @@ export interface TestbedLaunchSpec {
   command: string
   /** Extra arguments passed before the client-owned profile arguments. */
   args?: readonly string[]
-}
-
-/**
- * Connection and process environment for a testbed.
- *
- * `watch`, `reload`, `cdp` and other `e2eEnvironment` fields are ignored here.
- */
-export interface TestbedEnv {
-  /** Endpoint selection; explicit `createTestbed({endpoint})` takes precedence. */
-  endpoint?: EndpointOption
-  /** Executable path or launch spec for self-started testbed processes. */
-  testbed?: string | TestbedLaunchSpec
-  /** Assert the testbed reports this outbound-network mode. */
-  offline?: boolean
-  /** Assert the testbed reports this package cache directory. */
-  cacheDir?: string
-  /** Assert the testbed reports this package cache byte budget. */
-  cacheMaxBytes?: number
-  /** Assert the testbed reports exactly this host version. */
-  hostVersion?: string
-  /** Instance selector for run-directory discovery. */
-  instanceId?: string
-  /**
-   * Temporary discovery root containing `instances/*.json`.
-   * Temporary until the host writes instance records; see README.
-   */
-  runDir?: string
-  /**
-   * Temporary data root containing `run/instances/*.json`.
-   * Temporary until the host writes instance records; see README.
-   */
-  dataDir?: string
 }
 
 /** Evaluation configuration defaults. */
@@ -86,7 +58,7 @@ export interface SessionOptions {
 /** Options for `createTestbed`. */
 export interface TestbedOptions {
   /** Connection and process environment; usually an `e2e.config` default export. */
-  env?: TestbedEnv
+  env?: E2eEnvironment
   /** Explicit endpoint selector overriding `env.endpoint`. */
   endpoint?: EndpointOption
   /** Default target for sessions. */
@@ -101,6 +73,16 @@ export interface TestbedOptions {
   requestTimeoutMs?: number
   /** Timeout in milliseconds for answering resolvePackage (default 30000). */
   resolveTimeoutMs?: number
+}
+
+/** Result of observing testbed shutdown and exit after `close()`. */
+export interface TestbedCloseResult {
+  /** How the exit was observed: real process, exit record, or not observed. */
+  observed: 'process' | 'record' | 'none'
+  /** Exit code when observed. */
+  code?: number
+  /** Exit reason from the exit record when available. */
+  reason?: string
 }
 
 /** Result of a successful `openSession` reset/uninstall operation. */

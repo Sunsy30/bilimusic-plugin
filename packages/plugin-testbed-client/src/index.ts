@@ -8,11 +8,13 @@ export {
   PROTOCOL_VERSION,
   TESTBED_CONTRACT
 } from './contract.js'
+export {defineE2eEnvironmentConfig, isAndroidEnvironment} from './environment.js'
 export {TestbedError, isTestbedError} from './errors.js'
 export {isHiddenDeep} from './eval.js'
 export {Session} from './session.js'
 export {Testbed, createTestbed} from './testbed.js'
 export type {
+  ExitRecord,
   HelloMessage,
   HiddenDeep,
   HiddenDeepReason,
@@ -22,6 +24,31 @@ export type {
   TestbedEnvironment,
   TestbedFrontend
 } from './contract.js'
+export type {
+  AndroidApkOptions,
+  AndroidDeviceOption,
+  AndroidE2eEnvironment,
+  AndroidEnvironmentOptions,
+  AndroidProfileOptions,
+  E2eEnvironment,
+  E2eEnvironmentBase,
+  LocalE2eEnvironment,
+  ReloadOptions,
+  TestbedEnv
+} from './environment.js'
+export type {
+  CdpConfig,
+  CdpConnectOptions,
+  CdpConnection,
+  CdpConnector,
+  CdpEndpoint,
+  CdpEnvironmentOptions,
+  CdpSession,
+  CdpTarget,
+  CdpTargetSelector,
+  CdpTransport
+} from './cdp/types.js'
+export type {HostAdapter, HostKind, HostPrepareContext, HostRuntime} from './hosts/types.js'
 export type {
   ActivationResult,
   DependencyEntry,
@@ -43,7 +70,7 @@ export type {
   PluginPlatform,
   ReadyFileEndpoint,
   SessionOptions,
-  TestbedEnv,
+  TestbedCloseResult,
   TestbedLaunchSpec,
   TestbedOptions,
   TestbedState,

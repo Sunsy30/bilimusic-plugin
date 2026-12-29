@@ -57,6 +57,8 @@ export interface TestbedCapabilities {
 /** Frontend debugging descriptor reported in the testbed hello message. */
 export interface TestbedFrontend {
   kind: string
+  url?: string
+  transport?: 'direct' | 'adb-webview'
   capabilities: readonly string[]
   [key: string]: unknown
 }
@@ -75,6 +77,7 @@ export interface HelloMessage {
   type: 'hello'
   contract: string
   hostVersion: string
+  platform?: string
   capabilities: TestbedCapabilities
   frontend: TestbedFrontend
   environment: TestbedEnvironment
@@ -135,4 +138,14 @@ export interface ReadyRecord {
   frontend: TestbedFrontend
   capabilities: TestbedCapabilities
   environment: TestbedEnvironment
+}
+
+/** Exit record written atomically to `<profile>/run/exit.json`. */
+export interface ExitRecord {
+  contract: string
+  instanceId: string
+  code: number
+  reason: string
+  at: string
+  [key: string]: unknown
 }
