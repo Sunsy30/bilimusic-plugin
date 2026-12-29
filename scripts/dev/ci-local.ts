@@ -1,13 +1,19 @@
 #!/usr/bin/env node
 // Single local entry for the checks CI runs. Modes map to the pipeline stages:
-//   push  fast subset, also used by .githooks/pre-push
-//   pr    push + audit, the default for a pull request
-//   full  pr + contract E2E, before a release
-//   fix   apply the automatic fixes (lint --fix, format)
+//   push          full fast subset, also used by .githooks/pre-push and the
+//                 Ubuntu Node 24 CI job
+//   push-runtime  platform/Node-version scoped subset for the extra OS and
+//                 Node jobs; platform-independent checks already ran once in
+//                 the full Ubuntu job and are not repeated on every runner
+//   pr            push + audit, the default for a pull request
+//   full          pr + contract E2E, before a release
+//   fix           apply the automatic fixes (lint --fix, format)
 import {spawnSync} from 'node:child_process'
+import {resolve} from 'node:path'
 import process from 'node:process'
+import {fileURLToPath} from 'node:url'
 
-type Check = [name: string, command: string]
+export type Check = [name: string, command: string]
 
 const run = (name: string, command: string): Check => [name, `pnpm run ${command}`]
 
@@ -27,29 +33,49 @@ const push: Check[] = [
   run('package', 'check:package')
 ]
 
+// Checks that can differ by OS or Node version. Platform-independent checks
+// from `push` still run once in the full Ubuntu Node 24 job.
+const pushRuntime: Check[] = [
+  run('build', 'build'),
+  run('typecheck', 'typecheck'),
+  run('test', 'test'),
+  run('package', 'check:package')
+]
+
 const modes: Record<string, Check[]> = {
   push,
+  'push-runtime': pushRuntime,
   pr: [...push, run('audit', 'audit')],
   full: [...push, run('audit', 'audit'), run('e2e', 'e2e')],
   fix: [run('lint:fix', 'lint:fix'), run('format', 'format')]
 }
 
-const mode = process.argv[2] ?? 'pr'
-const checks = modes[mode]
-if (!checks) {
-  console.error(`Unknown mode ${mode}; use ${Object.keys(modes).join(', ')}`)
-  process.exit(2)
+export function checksForMode(mode: string): Check[] | undefined {
+  return modes[mode]
 }
 
-for (const [name, command] of checks) {
-  console.log(`\n▸ ${name}`)
-  const result = spawnSync(command, {stdio: 'inherit', shell: true})
-  if (result.error ?? result.status !== 0) {
-    const detail = result.error ? result.error.message : `exit ${result.status}`
-    console.error(`\n✗ ${name} failed (${detail})`)
-    process.exit(1)
+function main(): void {
+  const mode = process.argv[2] ?? 'pr'
+  const checks = checksForMode(mode)
+  if (!checks) {
+    console.error(`Unknown mode ${mode}; use ${Object.keys(modes).join(', ')}`)
+    process.exit(2)
   }
-  console.log(`✓ ${name}`)
+
+  for (const [name, command] of checks) {
+    console.log(`\n▸ ${name}`)
+    const result = spawnSync(command, {stdio: 'inherit', shell: true})
+    if (result.error ?? result.status !== 0) {
+      const detail = result.error ? result.error.message : `exit ${result.status}`
+      console.error(`\n✗ ${name} failed (${detail})`)
+      process.exit(1)
+    }
+    console.log(`✓ ${name}`)
+  }
+
+  console.log(`\n${mode} checks passed`)
 }
 
-console.log(`\n${mode} checks passed`)
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+  main()
+}
