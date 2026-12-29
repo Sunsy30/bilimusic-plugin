@@ -15,7 +15,13 @@ import {
   type HelloMessage,
   type TestbedError
 } from '../../src/index.js'
-import {connectCdp, resolveAndroidCdpConfig, resolveDirectCdp, selectCdpTarget} from '../../src/cdp/cdp.js'
+import {
+  connectCdp,
+  connectWithPlaywright,
+  resolveAndroidCdpConfig,
+  resolveDirectCdp,
+  selectCdpTarget
+} from '../../src/cdp/cdp.js'
 import {fetchCdpTargets} from '../../src/cdp/http.js'
 import {AndroidHostAdapter} from '../../src/hosts/android/host.js'
 import {createTestbedWithAdapters} from '../../src/testbed.js'
@@ -362,6 +368,59 @@ describe('CDP target selection and connection', () => {
     ]) {
       expectSyncCode(() => selectCdpTarget(targets, invalid), 'invalid_argument')
     }
+  })
+
+  it('maps the selected target to the matching Playwright page among multiple pages and fails closed', async () => {
+    const mainPage = {url: () => 'https://main.localhost/', title: () => Promise.resolve('BiliMusic')}
+    const pluginPage = {url: () => 'https://plugin-two.localhost/', title: () => Promise.resolve('Plugin Two')}
+    const pages = [mainPage, pluginPage]
+    const closes: number[] = []
+    const module = {
+      chromium: {
+        connectOverCDP: () =>
+          Promise.resolve({
+            contexts: () => [{pages: () => pages}],
+            close: () => {
+              closes.push(1)
+              return Promise.resolve()
+            }
+          })
+      }
+    }
+    const targets = sampleTargets()
+    const pluginTarget = targets.find(target => target.id === 'target-plugin') as CdpTarget
+    const connection = await connectWithPlaywright(module, 'http://127.0.0.1:9223', pluginTarget)
+    expect(connection.page).toBe(pluginPage)
+    expect(closes).toHaveLength(0)
+    await connection.close?.()
+    expect(closes).toHaveLength(1)
+
+    const missingTarget = {...pluginTarget, url: 'https://missing.localhost/', title: 'Missing'}
+    await expectCode(connectWithPlaywright(module, 'http://127.0.0.1:9223', missingTarget), 'cdp_target_not_found')
+    expect(closes).toHaveLength(2)
+
+    const workerTarget = targets.find(target => target.id === 'target-worker') as CdpTarget
+    await expectCode(connectWithPlaywright(module, 'http://127.0.0.1:9223', workerTarget), 'cdp_target_not_found')
+    expect(closes).toHaveLength(3)
+  })
+
+  it('uses the target title to disambiguate Playwright pages that share a URL', async () => {
+    const firstPage = {url: () => 'https://main.localhost/', title: () => Promise.resolve('Main')}
+    const secondPage = {url: () => 'https://main.localhost/', title: () => Promise.resolve('Plugin')}
+    const module = {
+      chromium: {
+        connectOverCDP: () => Promise.resolve({contexts: () => [{pages: () => [firstPage, secondPage]}]})
+      }
+    }
+    const target = {
+      id: 'target-plugin',
+      type: 'page',
+      title: 'Plugin',
+      url: 'https://main.localhost/',
+      endpointUrl: 'http://127.0.0.1:9223'
+    }
+    const connection = await connectWithPlaywright(module, target.endpointUrl, target)
+    expect(connection.page).toBe(secondPage)
   })
 
   it('connects with a custom connector and closes connector and config once', async () => {

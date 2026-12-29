@@ -23,7 +23,6 @@ interface PlaywrightPageLike {
 
 interface PlaywrightContextLike {
   pages?: () => PlaywrightPageLike[]
-  newPage?: () => Promise<PlaywrightPageLike>
 }
 
 interface PlaywrightBrowserLike {
@@ -265,17 +264,93 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string)
   })
 }
 
-async function defaultConnector(url: string): Promise<CdpConnection> {
-  let module: PlaywrightModuleLike
+async function loadPlaywrightModule(): Promise<PlaywrightModuleLike> {
   try {
     const specifier: string = 'playwright-core'
-    module = (await import(specifier)) as PlaywrightModuleLike
+    return (await import(specifier)) as PlaywrightModuleLike
   } catch {
     throw new TestbedError(
       'cdp_connector_unavailable',
       'playwright-core is not installed; install it or pass a custom connector'
     )
   }
+}
+
+function collectPlaywrightPages(browser: PlaywrightBrowserLike): PlaywrightPageLike[] {
+  const contexts = browser.contexts?.() ?? []
+  return contexts.flatMap(context => context.pages?.() ?? [])
+}
+
+function readPageUrl(page: PlaywrightPageLike): string | undefined {
+  if (typeof page.url !== 'function') return undefined
+  try {
+    const url = page.url()
+    return typeof url === 'string' ? url : undefined
+  } catch {
+    return undefined
+  }
+}
+
+async function readPageTitle(page: PlaywrightPageLike): Promise<string | undefined> {
+  if (typeof page.title !== 'function') return undefined
+  try {
+    const title = await page.title()
+    return typeof title === 'string' ? title : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function isPageTarget(target: CdpTarget): boolean {
+  return target.type === undefined || target.type === 'page' || target.type === 'webview'
+}
+
+async function pagesMatchingTitle(pages: readonly PlaywrightPageLike[], title: string): Promise<PlaywrightPageLike[]> {
+  const matches: PlaywrightPageLike[] = []
+  for (const page of pages) {
+    if ((await readPageTitle(page)) === title) matches.push(page)
+  }
+  return matches
+}
+
+function selectUniquePage(matches: readonly PlaywrightPageLike[]): PlaywrightPageLike | undefined {
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+async function matchMultiplePages(
+  pages: readonly PlaywrightPageLike[],
+  target: CdpTarget
+): Promise<PlaywrightPageLike | undefined> {
+  if (target.url !== undefined) {
+    const urlMatches = pages.filter(page => readPageUrl(page) === target.url)
+    if (urlMatches.length === 0) return undefined
+    if (urlMatches.length === 1) return urlMatches[0]
+    if (target.title === undefined) return undefined
+    return selectUniquePage(await pagesMatchingTitle(urlMatches, target.title))
+  }
+  if (target.title === undefined) return undefined
+  return selectUniquePage(await pagesMatchingTitle(pages, target.title))
+}
+
+async function matchPlaywrightPage(
+  pages: readonly PlaywrightPageLike[],
+  target: CdpTarget
+): Promise<PlaywrightPageLike | undefined> {
+  if (pages.length === 0 || !isPageTarget(target)) return undefined
+  if (pages.length === 1) {
+    const only = pages[0] as PlaywrightPageLike
+    if (target.url !== undefined && readPageUrl(only) !== target.url) return undefined
+    return only
+  }
+  return matchMultiplePages(pages, target)
+}
+
+/** Connects with a loaded Playwright-like module and maps the selected target to one page. */
+export async function connectWithPlaywright(
+  module: PlaywrightModuleLike,
+  url: string,
+  target: CdpTarget
+): Promise<CdpConnection> {
   const connect = module.chromium?.connectOverCDP
   if (typeof connect !== 'function') {
     throw new TestbedError('cdp_connector_unavailable', 'playwright-core does not expose chromium.connectOverCDP')
@@ -286,26 +361,17 @@ async function defaultConnector(url: string): Promise<CdpConnection> {
   } catch {
     throw new TestbedError('cdp_unavailable', 'unable to connect to the CDP endpoint')
   }
-  const contexts = browser.contexts?.() ?? []
-  const pages = contexts.flatMap(context => context.pages?.() ?? [])
-  let page: PlaywrightPageLike | undefined = pages[0]
-  if (page === undefined) {
-    const context = contexts[0]
-    if (context?.newPage !== undefined) {
-      try {
-        page = await context.newPage()
-      } catch {
-        page = undefined
-      }
-    }
-  }
+  const pages = collectPlaywrightPages(browser)
+  const page = await matchPlaywrightPage(pages, target)
   if (page === undefined) {
     try {
       await browser.close?.()
     } catch {
-      // Best-effort cleanup of a connection without pages.
+      // Best-effort cleanup of a connection whose pages do not match the selected target.
     }
-    throw new TestbedError('cdp_target_not_found', 'CDP endpoint exposed no page for the selected target')
+    throw new TestbedError('cdp_target_not_found', 'CDP target could not be matched to a unique page', {
+      details: {targetId: target.id, pageCount: pages.length}
+    })
   }
   return {
     page,
@@ -314,6 +380,11 @@ async function defaultConnector(url: string): Promise<CdpConnection> {
       await browser.close?.()
     }
   }
+}
+
+async function defaultConnector(url: string, target: CdpTarget): Promise<CdpConnection> {
+  const module = await loadPlaywrightModule()
+  return connectWithPlaywright(module, url, target)
 }
 
 function validateTimeout(value: unknown): number {

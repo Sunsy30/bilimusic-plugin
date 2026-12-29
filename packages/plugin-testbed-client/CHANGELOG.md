@@ -24,7 +24,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ports, exit-record observation and best-effort resource cleanup.
 - CDP helpers `testbed.cdp.config()` / `testbed.cdp.connect()`: direct and Android
   `adb-webview` discovery, target selection, lazy optional `playwright-core` peer
-  (`>=1.40.0`) and custom connectors, with tracked config/session cleanup on close.
+  (`>=1.66.0 <2`) and custom connectors; the default connector matches the selected
+  target's page by URL/title and fails closed with `cdp_target_not_found`, with tracked
+  config/session cleanup on close.
 - `HostAdapter`/`HostRuntime` abstraction shared by local and Android hosts,
   `ExitRecord`/`TestbedCloseResult` public types and Android/CDP error codes; Android
   first version is covered by fake adb/runtime contract tests without requiring a device.

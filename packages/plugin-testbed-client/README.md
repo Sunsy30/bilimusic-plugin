@@ -26,7 +26,7 @@ npm install --save-dev @bilimusic/plugin-testbed-client@{{version}}
 pnpm install
 ```
 
-默认 CDP 连接器惰性加载可选 peer 依赖 `playwright-core`（`>=1.40.0`）；不安装时仍可使用自定义 connector，只有在调用默认 CDP 连接且缺少该依赖时才报 `cdp_connector_unavailable`。
+默认 CDP 连接器惰性加载可选 peer 依赖 `playwright-core`（`>=1.66.0 <2`，宿主基线 1.66.0，当前测试基线 1.66.1）；不安装时仍可使用自定义 connector，只有在调用默认 CDP 连接且缺少该依赖时才报 `cdp_connector_unavailable`。
 
 在仓库内开发时先构建：
 
@@ -149,6 +149,8 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
   `{applicationId, versionName, versionCode, hostVersion, hostApiVersion, contract, sha256}`；
   合同不匹配报 `contract_mismatch`，APK 文件或 sidecar 缺失报 `testbed_apk_missing`，
   sha256 不符或安装签名冲突报 `apk_signature_mismatch`，APK 文本无法解析报 `invalid_argument`。
+  **注意：`<apk>.sidecar.json`/`<apk>.json` 是客户端当前假定，待 licpp 宿主 spike 确认
+  sidecar 的最终位置与命名；若宿主采用其它方案需同步更新客户端、fixtures 与兼容矩阵。**
 - 未指定 `package` 时使用 sidecar 的 `applicationId`；包名必须符合 Android 包名形状。
   指定包名或 APK 时先读取 `dumpsys package`：要求已安装、`DEBUGGABLE` 且版本匹配，
   否则按需 `adb install -r` 并回读校验。缺失且不允许安装报 `testbed_not_installed`，
@@ -167,6 +169,9 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
   （失败回退 `<pkg>/.MainActivity`），用
   `am start -n <component> --es bilimusic.plugin.testbed.bootstrap '<json>'` 启动；
   bootstrap JSON 为 `{contract, profile: 'profiles/<id>', offline: true, cdp: boolean, idleTimeoutMs}`。
+  **注意：intent extra 名 `bilimusic.plugin.testbed.bootstrap` 是客户端当前假定，待 licpp 宿主
+  spike 确认最终采用 intent extras 还是 `run-as` 私有文件载体；若宿主采用其它载体或键名，
+  客户端将无法识别并需同步更新。**
   `am start` 非零、错误行或 `Exception` / `Unable to find` / `does not exist` 映射为 `launch_failed`。
 - 设备端文件位于应用数据目录下的
   `bilimusic-testbed/profiles/<id>/run/{ready.json, exit.json, control.token}`，
@@ -198,7 +203,7 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
 ### CDP 辅助
 
 `testbed.cdp` 提供与宿主前端相关的 CDP 发现与连接辅助；默认连接器惰性加载可选 peer
-`playwright-core`（`>=1.40.0`，未安装时仍可使用自定义 connector）。
+`playwright-core`（`>=1.66.0 <2`，宿主基线 1.66.0，当前测试基线 1.66.1；未安装时仍可使用自定义 connector）。
 
 ```ts
 const config = await testbed.cdp.config()
@@ -233,10 +238,14 @@ await cdp.close()
   无匹配报 `cdp_target_not_found`，多个匹配报 `cdp_target_ambiguous`，选择器形状错误报
   `invalid_argument`。
 - connector：`options.connector(url, target)` 可返回 `{page, browser?, close?}`（同步或 Promise），
-  也可使用默认 `chromium.connectOverCDP(url)`；默认连接器取第一个已有页面，没有页面时尝试
-  `newPage()`，仍无页面则在关闭浏览器连接后报 `cdp_target_not_found`。未安装 `playwright-core`、
-  缺少 `connectOverCDP` 或 connector 抛错/未返回合法 page 报 `cdp_connector_unavailable`；
-  连接超时或 CDP 连接失败报 `cdp_unavailable`，失败时自动关闭配置释放转发。
+  也可使用默认 `chromium.connectOverCDP(url)`。默认连接器会把已选 `target` 传入，并按
+  `target.url`（多个页面共享 URL 时再用 `target.title`）匹配 Playwright 页面，绝不默认取第一页；
+  仅当该端点只有一个页面且与已知 URL/title 不冲突时接受该页。目标不是 page/webview、端点无页面
+  或无法唯一匹配时，关闭浏览器连接并报 `cdp_target_not_found`。Playwright 公共 Page API 不暴露
+  CDP target id，因此同一端点上 URL 与 title 均相同的多个页面无法区分（fail-closed，需使用自定义
+  connector）。未安装 `playwright-core`、缺少 `connectOverCDP` 或 connector 抛错/未返回合法 page
+  报 `cdp_connector_unavailable`；连接超时或 CDP 连接失败报 `cdp_unavailable`，失败时自动关闭
+  配置释放转发。
 - 返回的 `CdpSession` 为 `{page, browser?, target, config, close}`；`close()` 幂等，依次关闭 connector
   与配置（并释放 Android 转发）。`testbed.close()` 也会关闭仍打开的 `CdpSession`。
 
@@ -298,7 +307,8 @@ Android 与 CDP 相关错误码：`adb_unavailable`、`device_not_found`、`devi
 - Grant 当前合同为 `{name, scope?}`（宿主 `deny_unknown_fields`）；`allowDangerous`/审计扩展属于宿主 DEV-02b，客户端暂不发送或校验，保留扩展点；
 - 共享合同场景 fixture 由 `testbed-contract-fixtures` 提供；本包的 stub 合同测试目前为客户端内部实现，fixture 落地后需按固定 revision/hash 引入并对齐共享场景 ID。测试、fixture 与文档示例不得引用本机绝对路径、worktree 或本地开发目录；需要外部文件时使用相对占位路径或固定 upstream commit/version 的 pinned 副本（校验 hash）或公开地址。
 - Android 第一版仅由 fake adb/runtime 单元与 stub 合同测试覆盖，尚未在真实设备/模拟器上执行 E2E；无设备的 CI 必须显式跳过并记录该 gap，不能以 fake 测试冒充真机通过。
-- Android bootstrap 载体当前选用 intent extra `bilimusic.plugin.testbed.bootstrap`（`am start --es`），APK sidecar 位置当前选用 `<apk>.sidecar.json` 并回退 `<apk>.json`；两项为待宿主 spike 最终确认的合同口径，若宿主采用其它载体/位置需同步更新客户端与本矩阵。
+- Android bootstrap 载体当前选用 intent extra `bilimusic.plugin.testbed.bootstrap`（`am start --es`），APK sidecar 位置当前选用 `<apk>.sidecar.json` 并回退 `<apk>.json`；两项是**客户端尚未与宿主实现对齐的假设**，待 licpp 宿主 spike 最终确认（intent extras 或 `run-as` 私有文件；sidecar 位置/命名），若宿主采用其它方案需同步更新客户端、fixtures 与本矩阵。
+- 默认 CDP connector 只能通过 Playwright 公共 Page API 的 URL/title 映射目标，无法读取 CDP target id；同一端点上 URL 与 title 均相同的多个页面、或目标不是 page/webview 时会 fail-closed 报 `cdp_target_not_found`，需使用自定义 connector（明确 gap）。
 - Android 关闭时仅对仍打开的会话发送 `shutdown` 才等待 exit 记录；若调用方先手动关闭了会话再调用 `Testbed.close()`，客户端只读取一次已有 `exit.json`，没有记录时返回 `{observed: 'none'}` 并执行清理。
 
 ## 测试
@@ -307,4 +317,4 @@ Android 与 CDP 相关错误码：`adb_unavailable`、`device_not_found`、`devi
 pnpm exec vitest run --project contract packages/plugin-testbed-client
 ```
 
-仓库内测试使用 `test/helpers/stub-server.ts` 作为内部合同测试替身，不随包发布；Android 测试通过 `test/helpers/fake-android.ts` 注入 fake adb/模拟器 runtime，不要求本机安装 adb 或连接设备。CDP 测试使用本地 loopback HTTP 测试桩与自定义 connector，并在未安装 `playwright-core` 时显式跳过默认连接器安装测试。它们与真实宿主的合同一致性由共享场景 ID 与后续的 pinned fixture 副本/真实宿主/真实设备 E2E 共同约束；stub 与 fake 测试通过不等于真实宿主或真机覆盖。
+仓库内测试使用 `test/helpers/stub-server.ts` 作为内部合同测试替身，不随包发布；Android 测试通过 `test/helpers/fake-android.ts` 注入 fake adb/模拟器 runtime，不要求本机安装 adb 或连接设备。CDP 测试使用本地 loopback HTTP 测试桩、注入的假 Playwright 模块与自定义 connector（覆盖多页面目标映射与 fail-closed），并在未安装 `playwright-core` 时显式跳过默认连接器安装测试。它们与真实宿主的合同一致性由共享场景 ID 与后续的 pinned fixture 副本/真实宿主/真实设备 E2E 共同约束；stub 与 fake 测试通过不等于真实宿主或真机覆盖。
