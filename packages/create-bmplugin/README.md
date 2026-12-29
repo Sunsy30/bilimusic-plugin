@@ -4,7 +4,7 @@
 
 ## 安装
 
-发布到 npm 后直接创建项目：
+从 npm 直接创建项目：
 
 ```sh
 pnpm create bmplugin@{{version}} my-plugin
@@ -12,8 +12,8 @@ pnpm create bmplugin@{{version}} my-plugin
 npx create-bmplugin@{{version}} my-plugin
 ```
 
-没有发布到 npm 时，把本次 GitHub Release 的 tarball 写成开发依赖（npm 与 pnpm 都支持），
-再用本地 bin 运行：
+只在 GitHub Release 发布或尚未发布到 npm 的版本，把对应 Release 的 tarball 写成开发依赖
+（npm 与 pnpm 都支持），再用本地 bin 运行：
 
 ```json
 {

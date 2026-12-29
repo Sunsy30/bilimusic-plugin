@@ -158,10 +158,18 @@ npm publish .release/sunsy30-repo-bmfts-0.4.0.tgz --access public
 `npm publish` 才会绑定，过期后只能删除重建。首次发布版本对应的 tag 运行只会跳过 npm publish
 并补建 Release，不会完成绑定，所以绑定要等该包的下一个版本。
 
+2026-12-12：`@sunsy30-repo/bmfts` 与 `@sunsy30-repo/bmfts-minisearch` 首次发布到 npm。
 2026-12-13：`@bilimusic/vite-bmplugin` 与 `create-bmplugin` 的 0.2.0 由维护者手工首次发布，
-同日按“维护者一次性配置”的字段添加了 Trusted Publisher。下一次版本发布是这两个包第一次
-走 OIDC，publish job 成功后连接才真正生效；发布日志里出现 `ENEEDAUTH` 时，先按“OIDC 发布
-的实现要求”排查仓库、workflow 文件名与环境名是否与调用方一致。
+同日按“维护者一次性配置”的字段添加了 Trusted Publisher。这两个包的下一次版本发布（0.3.0）
+是第一次走 OIDC，发布产物带 npm provenance attestation；发布日志里出现 `ENEEDAUTH` 时，
+先按“OIDC 发布的实现要求”排查仓库、workflow 文件名与环境名是否与调用方一致。
+
+截至 2026-12-29，`@sunsy30-repo/bmfts`、`@sunsy30-repo/bmfts-minisearch`、`@bilimusic/vite-bmplugin`
+与 `create-bmplugin` 已在 npm 发布过版本（npm 上的最新版本分别为 0.4.1、0.6.1、0.3.0、0.3.0，
+均带 provenance attestation）；`@bilimusic/plugin-testbed-client` 尚待首次发布。工作区版本号可能
+领先于 npm（例如尚未发布的 `@sunsy30-repo/bmfts-minisearch` 0.7.0），未发布版本可按“不发 npm 的发布”
+先产出 GitHub Release tarball。`@bilimusic/plugin-testbed-client` 的首次发布仍按上面的手工流程，
+发布完成并配置 Trusted Publisher 后再迁移到 OIDC。
 
 ## 维护者一次性配置
 

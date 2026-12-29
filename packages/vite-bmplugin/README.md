@@ -121,7 +121,8 @@ export default defineBmpluginConfig({
 }
 ```
 
-本次 GitHub Release 的 tarball 也可以直接作为依赖地址，npm 与 pnpm 都支持：
+尚未发布到 npm 的版本，也可以直接使用对应 GitHub Release 的 tarball 作为依赖地址，
+npm 与 pnpm 都支持：
 
 ```json
 {
