@@ -1,0 +1,33 @@
+{
+  "name": "@bilimusic/plugin-testbed-client",
+  "version": "0.1.0",
+  "description": "plugin testbed contract client / E2E driver for BiliMusic plugins",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sunsy30/bilimusic-plugin.git",
+    "directory": "packages/plugin-testbed-client"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

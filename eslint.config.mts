@@ -127,6 +127,25 @@ export default defineConfig(
     }
   },
   {
+    // The testbed client reads testbed-owned ready/token files and spawns a
+    // testbed process by design; paths come from the caller or ready records.
+    files: ['packages/plugin-testbed-client/src/**/*.ts', 'packages/plugin-testbed-client/test/helpers/**/*.{ts,mjs}'],
+    rules: {
+      'security/detect-child-process': 'off',
+      'security/detect-non-literal-fs-filename': 'off',
+      'sonarjs/hashing': 'off',
+      'sonarjs/no-os-command-from-path': 'off'
+    }
+  },
+  {
+    // RFC 6455 frame decoding and the in-memory stub host are single-pass
+    // protocol state machines whose branches mirror the wire format.
+    files: ['packages/plugin-testbed-client/src/ws.ts', 'packages/plugin-testbed-client/test/helpers/stub-server.ts'],
+    rules: {
+      'sonarjs/cognitive-complexity': 'off'
+    }
+  },
+  {
     // The standard-view extractor is a recursive AST interpreter: one branch
     // per node kind is the algorithm, not accidental nesting. Splitting the
     // switch tables into more functions would not make the node handling
