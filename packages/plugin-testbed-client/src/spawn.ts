@@ -25,6 +25,8 @@ export interface SpawnedTestbed {
   readyFile: string
   /** Wait for the process to exit; resolves false on timeout. */
   waitForExit(timeoutMs: number): Promise<boolean>
+  /** Observed process exit code, or null while running or after a signal. */
+  exitCode(): number | null
   /** Force-stop the process tree and remove the temporary workspace. */
   terminate(): Promise<void>
 }
@@ -257,6 +259,7 @@ export async function spawnTestbed(env: TestbedEnv, readyTimeoutMs: number): Pro
     tempDir,
     readyFile,
     waitForExit,
+    exitCode: () => child.exitCode,
     terminate
   }
 }

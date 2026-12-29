@@ -5,7 +5,7 @@ import {afterEach, describe, expect, it} from 'vitest'
 import {createTestbed, isTestbedError, TestbedError, type ReadyRecord} from '../../src/index.js'
 import {StubTestbed, startStub, type StubHandler, type StubOptions} from '../helpers/stub-server.js'
 
-const cleanups: Array<() => Promise<void> | void> = []
+const cleanups: Array<() => unknown> = []
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) {

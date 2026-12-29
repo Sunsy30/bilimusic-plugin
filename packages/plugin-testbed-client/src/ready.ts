@@ -42,13 +42,36 @@ export function validateReadyRecord(value: unknown): ReadyRecord {
     throw new TestbedError('invalid_ready_file', 'testbed ready record is missing hostVersion')
   }
   validateReadyEnvironment(value.environment)
+  validateReadyOptionalFields(value)
+  return value as unknown as ReadyRecord
+}
+
+function validateReadyOptionalFields(value: Record<string, unknown>): void {
+  if (value.platform !== undefined && (typeof value.platform !== 'string' || value.platform.length === 0)) {
+    throw new TestbedError('invalid_ready_file', 'testbed ready record platform is invalid')
+  }
+  if (value.frontend !== undefined) validateReadyFrontend(value.frontend)
   if (value.url !== undefined && typeof value.url !== 'string') {
     throw new TestbedError('invalid_ready_file', 'testbed ready record url is invalid')
   }
   if (value.port !== undefined && (typeof value.port !== 'number' || !Number.isInteger(value.port))) {
     throw new TestbedError('invalid_ready_file', 'testbed ready record port is invalid')
   }
-  return value as unknown as ReadyRecord
+}
+
+function validateReadyFrontend(frontend: unknown): void {
+  if (!isObject(frontend) || typeof frontend.kind !== 'string') {
+    throw new TestbedError('invalid_ready_file', 'testbed ready record frontend is invalid')
+  }
+  if (!Array.isArray(frontend.capabilities) || !frontend.capabilities.every(item => typeof item === 'string')) {
+    throw new TestbedError('invalid_ready_file', 'testbed ready record frontend capabilities are invalid')
+  }
+  if (frontend.url !== undefined && typeof frontend.url !== 'string') {
+    throw new TestbedError('invalid_ready_file', 'testbed ready record frontend url is invalid')
+  }
+  if (frontend.transport !== undefined && frontend.transport !== 'direct' && frontend.transport !== 'adb-webview') {
+    throw new TestbedError('invalid_ready_file', 'testbed ready record frontend transport is invalid')
+  }
 }
 
 function validateReadyEnvironment(environment: unknown): void {

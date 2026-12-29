@@ -8,7 +8,7 @@ import {isProcessAlive} from '../../src/ready.js'
 import {StubTestbed, startStub, type StubOptions} from '../helpers/stub-server.js'
 
 const fakeScript = fileURLToPath(new URL('../helpers/fake-testbed.mjs', import.meta.url))
-const cleanups: Array<() => Promise<void> | void> = []
+const cleanups: Array<() => unknown> = []
 const envKeys = [
   'BILIMUSIC_PLUGIN_TESTBED',
   'BILIMUSIC_PLUGIN_TESTBED_DATA_DIR',

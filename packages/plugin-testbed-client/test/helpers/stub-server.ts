@@ -33,6 +33,8 @@ export type StubHandler = (
 
 export interface StubOptions {
   hostVersion?: string
+  platform?: string
+  hostApiVersion?: number
   contract?: string
   sessionId?: string
   instanceId?: string
@@ -379,6 +381,7 @@ export class StubTestbed {
       type: 'hello',
       contract: this.contract,
       hostVersion: this.options.hostVersion ?? '0.0.0-stub',
+      ...(this.options.platform === undefined ? {} : {platform: this.options.platform}),
       capabilities: this.capabilities,
       frontend: this.frontend,
       environment: this.environment,
@@ -398,8 +401,8 @@ export class StubTestbed {
       identifier: this.options.identifier ?? 'app.bilimusic.stub',
       dataDir: this.options.dataDir ?? '/stub/data',
       hostVersion: this.options.hostVersion ?? '0.0.0-stub',
-      hostApiVersion: 2,
-      platform: process.platform,
+      hostApiVersion: this.options.hostApiVersion ?? 2,
+      platform: this.options.platform ?? process.platform,
       frontend: this.frontend,
       capabilities: this.capabilities,
       environment: this.environment

@@ -1,6 +1,6 @@
 # plugin testbed contract client / E2E driver
 
-`@bilimusic/plugin-testbed-client` 是 BiliMusic 插件测试床合同 `bilimusic.plugin-testbed/1` 的客户端与 E2E 驱动。它负责连接本机 testbed、完成一次性的 Bearer token 控制握手、管理会话生命周期，并在需要时自行启动与清理 testbed 进程。
+`@bilimusic/plugin-testbed-client` 是 BiliMusic 插件测试床合同 `bilimusic.plugin-testbed/1` 的客户端与 E2E 驱动。它负责连接本机 testbed 或 Android 测试床、完成一次性的 Bearer token 控制握手、管理会话生命周期、在需要时启动与清理 testbed 进程/设备资源，并提供可选的 CDP 前端发现与连接辅助。
 
 ## 安装
 
@@ -25,6 +25,8 @@ npm install --save-dev @bilimusic/plugin-testbed-client@{{version}}
 ```sh
 pnpm install
 ```
+
+默认 CDP 连接器惰性加载可选 peer 依赖 `playwright-core`（`>=1.40.0`）；不安装时仍可使用自定义 connector，只有在调用默认 CDP 连接且缺少该依赖时才报 `cdp_connector_unavailable`。
 
 在仓库内开发时先构建：
 
@@ -69,19 +71,20 @@ console.log(session.hello.hostVersion, session.sessionId)
 
 实例发现只接受 loopback 地址、`bilimusic.plugin-testbed/1` 合同且 `/health` 探测通过的进程；失效记录会被忽略。指定 `env.instanceId` 但没有匹配实例时抛出 `instance_not_found`，不会回退到启动进程；没有选择器且存在多个存活实例时抛出 `instance_ambiguous`（`details.instanceIds` 按字典序排列，不包含路径）。
 
-### `TestbedEnv`
+### `E2eEnvironment`
 
-`TestbedEnv` 与宿主构建层的 `E2eEnvironment` 使用相同字段名；`createTestbed({env})` 只读取下表字段，`watch`、`reload`、`cdp` 等其余字段会被忽略：
+`E2eEnvironment` 与宿主构建层使用相同字段名，分为本地（`LocalE2eEnvironment`）与 Android（`AndroidE2eEnvironment`）两个分支；`TestbedEnv` 保留为本地环境类型的兼容别名。`createTestbed({env})` 读取下表的通用/本地字段，`watch`、`reload` 会被忽略；`cdp` 用于 CDP 辅助配置：
 
-| 字段                         | 说明                                                                                                     |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `endpoint`                   | `'auto'`、`'spawn'`、`{ws, tokenFile?}` 或 `{readyFile}`，默认 `'auto'`                                  |
-| `testbed`                    | 可执行文件路径，或 `{command, args?}` 启动规格；目录会报 `testbed_unavailable` 并提示 D-38，不会静默构建 |
-| `offline`                    | 提供时严格断言 `hello.environment.offline`；`true` 时向子进程设置 `BILIMUSIC_PLUGIN_TESTBED_OFFLINE=1`   |
-| `cacheDir` / `cacheMaxBytes` | 提供时分别严格断言 `hello.environment` 对应字段                                                          |
-| `hostVersion`                | 提供时严格断言 `hello.hostVersion`；不提供时不比较                                                       |
-| `instanceId`                 | 实例发现选择器                                                                                           |
-| `runDir` / `dataDir`         | 实例发现根目录；`dataDir` 同时是显式指定的 testbed profile 目录                                          |
+| 字段                         | 说明                                                                                                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `endpoint`                   | 本地：`'auto'`、`'spawn'`、`{ws, tokenFile?}` 或 `{readyFile}`，默认 `'auto'`；Android 使用 `{android: ...}`（见 Android 测试床）                                |
+| `testbed`                    | 本地：可执行文件路径，或 `{command, args?}` 启动规格；目录会报 `testbed_unavailable` 并提示 D-38，不会静默构建；Android 环境禁止设置                             |
+| `offline`                    | 本地：提供时严格断言 `hello.environment.offline`；`true` 时向子进程设置 `BILIMUSIC_PLUGIN_TESTBED_OFFLINE=1`。Android：只支持离线，`false` 报 `invalid_argument` |
+| `cacheDir` / `cacheMaxBytes` | 提供时分别严格断言 `hello.environment` 对应字段                                                                                                                  |
+| `hostVersion`                | 提供时严格断言 `hello.hostVersion`；不提供时不比较；Android 还用于匹配 ready/已安装 APK 版本                                                                     |
+| `cdp`                        | `{enabled?, target?}`：是否启用前端 CDP、默认目标选择器（见 CDP 辅助）；Android 默认启用                                                                         |
+| `instanceId`                 | 本地实例发现选择器                                                                                                                                               |
+| `runDir` / `dataDir`         | 本地实例发现根目录；`dataDir` 同时是显式指定的 testbed profile 目录                                                                                              |
 
 宿主 `hello` 或 ready 记录与断言不一致时抛出 `environment_mismatch`（`details` 包含 `field`、`expected`、`actual`）。当前宿主仅支持 `offline: true`。
 
@@ -95,6 +98,148 @@ console.log(session.hello.hostVersion, session.sessionId)
 
 `host-testbed.json` 的来源构建、版本 pin 与 `--testbed-bin` 解析尚未实现（D-38）；当前只接受已构建的可执行文件。
 
+### Android 测试床
+
+Android 环境使用 `E2eEnvironment` 的 Android 分支（`endpoint.android`），由 `AndroidHostAdapter` 通过
+`adb` 和可选的 `emulator` 完成设备选择、APK 预检/安装、启动、端口转发与清理。第一版不依赖本机预先启动
+testbed，也不要求 CI 连接真实设备；无设备环境应显式跳过或记录 gap。
+
+```ts
+import {createTestbed, defineE2eEnvironmentConfig} from '@bilimusic/plugin-testbed-client'
+
+const env = defineE2eEnvironmentConfig({
+  offline: true,
+  hostVersion: '1.2.3',
+  cdp: {enabled: true, target: {plugin: 'bilimusic.demo'}},
+  endpoint: {
+    android: {
+      // 'auto' 要求仅连接一台已授权且在线设备；也可写 {serial: '...'}
+      device: {avd: 'Pixel_Test', cold: false, keepRunning: false},
+      adb: 'adb', // 可选；默认读取 ANDROID_HOME / ANDROID_SDK_ROOT / PATH
+      // 可选：提供 APK 时按 sidecar 校验版本与 sha256
+      apk: {path: './build/bilimusic-testbed.apk', version: '1.2.3'},
+      autoInstall: true, // 配置 apk 时默认 true
+      profile: {mode: 'ephemeral'}, // 或 {mode: 'named', name: 'persist-one'}
+      idleTimeoutMs: 60000
+    }
+  }
+})
+
+await using testbed = await createTestbed({env})
+```
+
+Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument` 拒绝；`hello.platform` 必须为
+`'android'`，`hello.environment.offline` 必须为 `true`（否则报 `environment_mismatch`）。`env.testbed`
+不能被 Android 环境设置，显式 `createTestbed({endpoint})` 对 Android 环境也会报 `invalid_argument`。
+
+#### 设备与 AVD
+
+- `device: 'auto'`（默认）：仅当存在唯一已授权在线设备时选中；多台在线设备报 `device_ambiguous`，
+  `unauthorized` / `offline` 分别报 `device_unauthorized` / `device_offline`，无设备报 `device_not_found`。
+- `{serial}`：按序列号选择并校验其在线状态。
+- `{avd, cold?, keepRunning?}`：先查找已在线且 AVD 名称匹配的模拟器并复用；否则从
+  `ANDROID_HOME` / `ANDROID_SDK_ROOT`（`emulator/emulator(.exe)`）或 `PATH` 启动 `emulator`。
+  `cold: true` 追加 `-no-snapshot-load`；等待 `sys.boot_completed=1`，超时报 `launch_failed`。
+  客户端启动的 AVD 默认在关闭时停止（`adb emu kill` 并兜底终止子进程）；`keepRunning: true` 时保留。
+  复用的既有 AVD 不会被客户端停止。
+
+#### APK、版本与多版本共存
+
+- APK sidecar 按 `<apk>.sidecar.json`、回退 `<apk>.json` 读取，字段为
+  `{applicationId, versionName, versionCode, hostVersion, hostApiVersion, contract, sha256}`；
+  合同不匹配报 `contract_mismatch`，APK 文件或 sidecar 缺失报 `testbed_apk_missing`，
+  sha256 不符或安装签名冲突报 `apk_signature_mismatch`，APK 文本无法解析报 `invalid_argument`。
+- 未指定 `package` 时使用 sidecar 的 `applicationId`；包名必须符合 Android 包名形状。
+  指定包名或 APK 时先读取 `dumpsys package`：要求已安装、`DEBUGGABLE` 且版本匹配，
+  否则按需 `adb install -r` 并回读校验。缺失且不允许安装报 `testbed_not_installed`，
+  非 debug 包报 `testbed_not_debuggable`，版本不符报 `testbed_version_mismatch`，
+  安装失败报 `apk_install_failed`。安装失败输出包含签名冲突模式时映射为 `apk_signature_mismatch`。
+- 未指定 `package` 与 `apk` 时，从 `pm list packages` 中查找
+  `app.bilimusic.mobile.testbed*` 已安装包，按 `env.hostVersion` 过滤；多个候选报
+  `instance_ambiguous`，无匹配报 `testbed_not_installed` / `testbed_version_mismatch`。
+- 不同版本使用不同 `applicationId`（例如 `app.bilimusic.mobile.testbed.v<versionCode>`）即可共存。
+  客户端不会自动 `uninstall`、`pm clear` 或删除其它版本/其它 profile 的数据；同一包名重装只使用
+  `adb install -r`，不清理应用数据。
+
+#### 启动、文件与端口转发
+
+- 客户端通过 `cmd package resolve-activity --brief -c android.intent.category.LAUNCHER <pkg>` 解析入口
+  （失败回退 `<pkg>/.MainActivity`），用
+  `am start -n <component> --es bilimusic.plugin.testbed.bootstrap '<json>'` 启动；
+  bootstrap JSON 为 `{contract, profile: 'profiles/<id>', offline: true, cdp: boolean, idleTimeoutMs}`。
+  `am start` 非零、错误行或 `Exception` / `Unable to find` / `does not exist` 映射为 `launch_failed`。
+- 设备端文件位于应用数据目录下的
+  `bilimusic-testbed/profiles/<id>/run/{ready.json, exit.json, control.token}`，
+  均通过 `run-as <pkg> cat` 读取。profile 默认每次随机生成 `ephemeral-<hex>`，关闭时尝试
+  `run-as <pkg> rm -rf` 清理；`{mode: 'named', name}` 接受
+  `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` 并在关闭时保留。
+- ready 记录必须报告 `platform: 'android'`、合法端口并与期望的 `hostVersion` / 已知
+  `hostApiVersion` 一致（不匹配报 `testbed_version_mismatch`）；轮询超时报 `ready_timeout`。
+  客户端使用设备端固定的 `run/control.token` 路径，忽略 ready 中仅用于本地协议的 `tokenFile`。
+- 控制端口通过 `adb forward tcp:0 tcp:<ready.port>`（不支持时回退到本机空闲端口 +
+  `adb forward tcp:<port> ...`）绑定 loopback，并把 ready 中的 WebSocket URL 重写为
+  `ws://127.0.0.1:<localPort>/<path>`；全部转发在关闭或失败清理时移除。
+
+#### 关闭、exit 记录与清理
+
+- `Testbed.close(): Promise<TestbedCloseResult>` 幂等；返回 `{observed: 'process' | 'record' | 'none', code?, reason?}`。
+  Android 关闭时先关闭本客户端创建的 CDP 会话/配置，再对仍打开的会话发送 `shutdown(0)`，
+  最多等待约 3 秒读取 `<profile>/run/exit.json`（原子写入的
+  `{contract, instanceId, code, reason, at}`；`code` 为 `0..125` 整数，合同与 `instanceId` 校验）。
+  读到记录返回 `{observed: 'record', code, reason}`。
+- 若本应有 shutdown 的打开会话未写出 exit 记录（例如进程被强杀），清理后抛出
+  `terminated_without_record`。没有打开会话时只读取一次现有 exit 记录；没有记录则清理并返回
+  `{observed: 'none'}`。
+- 清理顺序：移除全部 `adb forward`；仅当本客户端启动过且进程仍在运行时对目标包执行
+  `am force-stop`（通过 `pidof <pkg>` 与 `pidof <pkg>:plugin_renderer` 发现，失败回退 `ps -A`）；
+  删除 ephemeral profile；对客户端启动且未设置 `keepRunning` 的 AVD 执行 `adb emu kill`/终止进程。
+  清理不执行 uninstall、clear 或删除命名 profile。
+
+### CDP 辅助
+
+`testbed.cdp` 提供与宿主前端相关的 CDP 发现与连接辅助；默认连接器惰性加载可选 peer
+`playwright-core`（`>=1.40.0`，未安装时仍可使用自定义 connector）。
+
+```ts
+const config = await testbed.cdp.config()
+console.log(
+  config.transport,
+  config.targets.map(target => target.id)
+)
+
+const cdp = await testbed.cdp.connect({
+  target: {plugin: 'bilimusic.demo'}, // 或 url/title/id/index/predicate；默认使用 env.cdp.target
+  timeoutMs: 10000
+})
+// 使用 cdp.page（默认 connector 为 Playwright Page）...
+await cdp.close()
+```
+
+- `config()`：读取并校验 hello（若尚未打开会话，会建立一次临时控制连接以获取 hello，依赖宿主
+  一次性 token 轮换），要求 `frontend.kind === 'cdp'`、`capabilities.frontendCdp === true`；
+  `env.cdp.enabled === false`、前端不支持 CDP、URL 非 loopback/非 HTTP 或没有可达端点时报
+  `cdp_unavailable`。
+  - 本地 transport 为 `direct`（省略时按 direct）：从 `frontend.url` 请求 `/json/list`，
+    限制单响应 8 MiB、最多 256 个目标；目标附带 `endpointUrl`。
+  - Android transport 必须为 `adb-webview`：通过 `pidof <pkg>` 与
+    `pidof <pkg>:plugin_renderer` 查找进程（失败回退 `ps -A`），对每个进程创建
+    `localabstract:webview_devtools_remote_<pid>` 转发并聚合可达目标；无响应或非 DevTools
+    的陈旧 socket 会被跳过，所有端点都不可达时报 `cdp_unavailable`。目标附带 `pid` 与 `socket`。
+  - 返回的 `CdpConfig` 包含 `{url, endpoints, targets, capabilities, transport, close}`；
+    `close()` 幂等并释放该配置创建的 Android 转发。`testbed.close()` 会关闭仍被跟踪的配置。
+- `connect(options?)`：按 `options.target`（否则 `env.cdp.target`；都未提供时仅当恰好一个目标时选中）
+  选择目标；`plugin` 对目标 `id`/`title`/`url` 做不区分大小写的子串匹配，`url`/`title` 支持精确字符串
+  或 `RegExp`，`id` 精确匹配，`index` 为过滤后目标的零基下标，`predicate` 为自定义函数。
+  无匹配报 `cdp_target_not_found`，多个匹配报 `cdp_target_ambiguous`，选择器形状错误报
+  `invalid_argument`。
+- connector：`options.connector(url, target)` 可返回 `{page, browser?, close?}`（同步或 Promise），
+  也可使用默认 `chromium.connectOverCDP(url)`；默认连接器取第一个已有页面，没有页面时尝试
+  `newPage()`，仍无页面则在关闭浏览器连接后报 `cdp_target_not_found`。未安装 `playwright-core`、
+  缺少 `connectOverCDP` 或 connector 抛错/未返回合法 page 报 `cdp_connector_unavailable`；
+  连接超时或 CDP 连接失败报 `cdp_unavailable`，失败时自动关闭配置释放转发。
+- 返回的 `CdpSession` 为 `{page, browser?, target, config, close}`；`close()` 幂等，依次关闭 connector
+  与配置（并释放 Android 转发）。`testbed.close()` 也会关闭仍打开的 `CdpSession`。
+
 ### 会话与生命周期
 
 - `testbed.openSession({target?, root?, evalConfig?, reset?})` 建立单会话控制连接。每次连接都会重新读取 ready/ready 记录中的 token 文件；token 在首次握手时被宿主消费，断开后宿主轮换。
@@ -102,6 +247,7 @@ console.log(session.hello.hostVersion, session.sessionId)
 - `reset` 默认 `'both'`：进入时与退出时执行 `state` + 逐项 `uninstall {id, retainPrivate: false}`，覆盖已安装与激活插件。`'enter'` / `'exit'` 只执行一侧，`false` 跳过。`target` 或 `root` 变化时要求 `reset` 为 `'enter'` 或 `'both'`，否则在连接前抛出 `target_change_requires_reset`。
 - `session.shutdown(code?)` 发送 `shutdown` 请求；`code` 必须是 `0..125` 的整数，默认 `0`。成功后连接关闭；再次调用抛出 `session_closed`。
 - `TestbedOptions` 的 `readyTimeoutMs`、`requestTimeoutMs`、`resolveTimeoutMs` 是客户端扩展，默认均为 30000ms，必须是正的有限数。
+- `Testbed.close(): Promise<TestbedCloseResult>` 幂等；`await using` 退出时调用同一关闭流程。本地自启动进程返回 `{observed: 'process', code?}`，附着连接返回 `{observed: 'none'}`，Android 返回 exit 记录结果（见 Android 测试床）。
 
 ### 安装、激活与状态
 
@@ -134,6 +280,8 @@ console.log(session.hello.hostVersion, session.sessionId)
 
 `auth_required`、`invalid_token`、`busy`、`stopped`（HTTP 握手透传）；`contract_mismatch`、`environment_mismatch`、`instance_ambiguous`、`instance_not_found`、`ready_file_not_found`、`invalid_ready_file`、`auth_token_unavailable`、`testbed_unavailable`、`spawn_failed`、`ready_timeout`、`request_timeout`、`connection_closed`、`protocol_error`、`frame_too_large`、`invalid_argument`、`session_closed`、`target_change_requires_reset`、`hide_deep_access`、`eval_result_too_large`、`target_in_dependencies`、`plugin_path_not_found`、`plugin_build_not_found`、`local_package_invalid`、`local_package_id_mismatch`、`dependency_range_unsatisfied`、`package_incompatible`、`local_package_ambiguous`、`resolve_timeout`。
 
+Android 与 CDP 相关错误码：`adb_unavailable`、`device_not_found`、`device_unauthorized`、`device_offline`、`device_ambiguous`、`testbed_not_installed`、`testbed_version_mismatch`、`testbed_not_debuggable`、`testbed_apk_missing`、`apk_install_failed`、`apk_signature_mismatch`、`launch_failed`、`forward_failed`、`cdp_unavailable`、`cdp_target_not_found`、`cdp_target_ambiguous`、`cdp_connector_unavailable`、`terminated_without_record`。
+
 ## 兼容矩阵与已知缺口
 
 按 testbed 合同版本与宿主版本维护的兼容矩阵（支持的方法、能力位、fixture revision、共享行为场景覆盖与已知缺口）记录在项目 pm-channel 文档 `plugin-testbed-client-compat-matrix` 中。当前临时口径与缺口：
@@ -148,7 +296,10 @@ console.log(session.hello.hostVersion, session.sessionId)
 - `localOverrides` 合同已确认：列出所有通过 `resolvePackage` override 提供字节的插件 id，包含目标插件（宿主按 `*` 解析，且目标 id 不出现在 `dependencies` 与 `patchInstall.override` 中）及非目标路径固定直接依赖；
 - 宿主已确认将把 `plugin_path_not_found`、`plugin_build_not_found`、`package_incompatible`、`local_package_ambiguous` 加入 resolve 错误白名单（宿主侧更新待合入）；客户端对未登记错误码仍按 fail-closed 映射为 `invalid_package`；
 - Grant 当前合同为 `{name, scope?}`（宿主 `deny_unknown_fields`）；`allowDangerous`/审计扩展属于宿主 DEV-02b，客户端暂不发送或校验，保留扩展点；
-- 共享合同场景 fixture 由 `testbed-contract-fixtures` 提供；本包的 stub 合同测试目前为客户端内部实现，fixture 落地后需按固定 revision/hash 引入并对齐共享场景 ID。
+- 共享合同场景 fixture 由 `testbed-contract-fixtures` 提供；本包的 stub 合同测试目前为客户端内部实现，fixture 落地后需按固定 revision/hash 引入并对齐共享场景 ID。测试、fixture 与文档示例不得引用本机绝对路径、worktree 或本地开发目录；需要外部文件时使用相对占位路径或固定 upstream commit/version 的 pinned 副本（校验 hash）或公开地址。
+- Android 第一版仅由 fake adb/runtime 单元与 stub 合同测试覆盖，尚未在真实设备/模拟器上执行 E2E；无设备的 CI 必须显式跳过并记录该 gap，不能以 fake 测试冒充真机通过。
+- Android bootstrap 载体当前选用 intent extra `bilimusic.plugin.testbed.bootstrap`（`am start --es`），APK sidecar 位置当前选用 `<apk>.sidecar.json` 并回退 `<apk>.json`；两项为待宿主 spike 最终确认的合同口径，若宿主采用其它载体/位置需同步更新客户端与本矩阵。
+- Android 关闭时仅对仍打开的会话发送 `shutdown` 才等待 exit 记录；若调用方先手动关闭了会话再调用 `Testbed.close()`，客户端只读取一次已有 `exit.json`，没有记录时返回 `{observed: 'none'}` 并执行清理。
 
 ## 测试
 
@@ -156,4 +307,4 @@ console.log(session.hello.hostVersion, session.sessionId)
 pnpm exec vitest run --project contract packages/plugin-testbed-client
 ```
 
-仓库内测试使用 `test/helpers/stub-server.ts` 作为内部合同测试替身，不随包发布。它与真实宿主的合同一致性由共享场景 ID 与后续的 pinned fixture 副本/真实宿主 E2E 共同约束；stub 通过不等于真实宿主覆盖。
+仓库内测试使用 `test/helpers/stub-server.ts` 作为内部合同测试替身，不随包发布；Android 测试通过 `test/helpers/fake-android.ts` 注入 fake adb/模拟器 runtime，不要求本机安装 adb 或连接设备。CDP 测试使用本地 loopback HTTP 测试桩与自定义 connector，并在未安装 `playwright-core` 时显式跳过默认连接器安装测试。它们与真实宿主的合同一致性由共享场景 ID 与后续的 pinned fixture 副本/真实宿主/真实设备 E2E 共同约束；stub 与 fake 测试通过不等于真实宿主或真机覆盖。

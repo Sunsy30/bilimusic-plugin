@@ -1,7 +1,8 @@
 import {FRAME_LIMIT, PROTOCOL_VERSION, TESTBED_CONTRACT} from './contract.js'
 import type {HelloMessage, WireErrorPayload} from './contract.js'
 import {TestbedError} from './errors.js'
-import type {TestbedEnv} from './types.js'
+import {hasAndroidEndpoint} from './environment.js'
+import type {E2eEnvironment} from './environment.js'
 import {connectWebSocket, type SocketMessage, type TestbedSocket} from './ws.js'
 
 interface PendingRequest {
@@ -57,6 +58,21 @@ function readErrorPayload(value: unknown): WireErrorPayload {
   }
 }
 
+function validateHelloFrontend(frontend: unknown): void {
+  if (!isObject(frontend) || typeof frontend.kind !== 'string') {
+    throw new TestbedError('protocol_error', 'testbed hello is missing frontend')
+  }
+  if (!Array.isArray(frontend.capabilities) || !frontend.capabilities.every(item => typeof item === 'string')) {
+    throw new TestbedError('protocol_error', 'testbed hello frontend capabilities are invalid')
+  }
+  if (frontend.url !== undefined && typeof frontend.url !== 'string') {
+    throw new TestbedError('protocol_error', 'testbed hello frontend url is invalid')
+  }
+  if (frontend.transport !== undefined && frontend.transport !== 'direct' && frontend.transport !== 'adb-webview') {
+    throw new TestbedError('protocol_error', 'testbed hello frontend transport is invalid')
+  }
+}
+
 function parseHello(value: unknown): HelloMessage {
   if (!isObject(value) || value.type !== 'hello') {
     throw new TestbedError('protocol_error', 'testbed did not send a hello message')
@@ -70,21 +86,16 @@ function parseHello(value: unknown): HelloMessage {
   if (typeof value.hostVersion !== 'string' || value.hostVersion.length === 0) {
     throw new TestbedError('protocol_error', 'testbed hello is missing hostVersion')
   }
+  if (value.platform !== undefined && (typeof value.platform !== 'string' || value.platform.length === 0)) {
+    throw new TestbedError('protocol_error', 'testbed hello platform is invalid')
+  }
   if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) {
     throw new TestbedError('protocol_error', 'testbed hello is missing sessionId')
   }
   if (!isObject(value.capabilities)) {
     throw new TestbedError('protocol_error', 'testbed hello is missing capabilities')
   }
-  if (!isObject(value.frontend) || typeof value.frontend.kind !== 'string') {
-    throw new TestbedError('protocol_error', 'testbed hello is missing frontend')
-  }
-  if (
-    !Array.isArray(value.frontend.capabilities) ||
-    !value.frontend.capabilities.every(item => typeof item === 'string')
-  ) {
-    throw new TestbedError('protocol_error', 'testbed hello frontend capabilities are invalid')
-  }
+  validateHelloFrontend(value.frontend)
   if (!isObject(value.environment) || typeof value.environment.offline !== 'boolean') {
     throw new TestbedError('protocol_error', 'testbed hello is missing environment')
   }
@@ -99,8 +110,12 @@ function parseHello(value: unknown): HelloMessage {
 }
 
 /** Compares requested environment assertions with the hello report. */
-export function validateHelloEnvironment(hello: HelloMessage, env: TestbedEnv): void {
+export function validateHelloEnvironment(hello: HelloMessage, env: E2eEnvironment): void {
   const checks: {field: string; expected: unknown; actual: unknown}[] = []
+  if (hasAndroidEndpoint(env)) {
+    checks.push({field: 'platform', expected: 'android', actual: hello.platform ?? null})
+    checks.push({field: 'offline', expected: true, actual: hello.environment.offline})
+  }
   if (env.hostVersion !== undefined) {
     checks.push({field: 'hostVersion', expected: env.hostVersion, actual: hello.hostVersion})
   }
