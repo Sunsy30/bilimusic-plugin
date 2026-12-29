@@ -6,7 +6,8 @@ const versions = new Map([
   ['@sunsy30-repo/bmfts', '0.4.0'],
   ['@sunsy30-repo/bmfts-minisearch', '0.6.0'],
   ['@bilimusic/vite-bmplugin', '0.1.0'],
-  ['create-bmplugin', '0.1.0']
+  ['create-bmplugin', '0.1.0'],
+  ['@bilimusic/plugin-testbed-client', '0.1.0']
 ])
 
 function candidate(name: string, onNpm: boolean): ReleaseCandidate {
@@ -28,7 +29,8 @@ describe('release train', () => {
       '@sunsy30-repo/bmfts',
       '@sunsy30-repo/bmfts-minisearch',
       '@bilimusic/vite-bmplugin',
-      'create-bmplugin'
+      'create-bmplugin',
+      '@bilimusic/plugin-testbed-client'
     ])
   })
 

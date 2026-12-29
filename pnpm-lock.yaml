@@ -401,6 +401,12 @@ importers:
         specifier: 2.17.0
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
 
+  packages/plugin-testbed-client:
+    dependencies:
+      '@bilimusic/plugin-tools':
+        specifier: 1.5.0
+        version: 1.5.0
+
   packages/plugin-testkit:
     dependencies:
       '@bilimusic/plugin-sdk':

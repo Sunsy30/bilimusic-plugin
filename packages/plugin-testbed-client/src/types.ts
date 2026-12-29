@@ -59,8 +59,16 @@ export interface TestbedEnv {
 export interface EvalConfig {
   /** Maximum depth kept in an eval result; integer >= 2. */
   maxDepth?: number
-  /** Maximum serialized UTF-8 byte length of the eval result. */
+  /** Maximum serialized UTF-8 byte length of the eval result (at most FRAME_LIMIT). */
   maxLength?: number
+}
+
+/** Per-call evaluation options. */
+export interface EvalOptions extends EvalConfig {
+  /** Target plugin id; defaults to the session target plugin. */
+  plugin?: string
+  /** Evaluation timeout in milliseconds (1..10000, default 2000). */
+  timeoutMs?: number
 }
 
 /** Options for {@link Testbed.openSession}. */
@@ -129,4 +137,99 @@ export interface InstalledPluginState {
 export interface Grant {
   name: string
   scope?: unknown
+}
+
+/** Supported plugin platforms. */
+export type PluginPlatform = 'macos' | 'windows' | 'linux' | 'ios' | 'android' | 'car' | 'harmony'
+
+/** Dependency entry from bmplugin config or install options. */
+export interface DependencyEntry {
+  /** Semver requirement range. */
+  range: string
+  /** Optional dependencies may be skipped when a configured local path is missing. */
+  optional?: boolean
+  /** Platforms on which the dependency is required. */
+  platforms?: readonly PluginPlatform[]
+  /** Hard local override path (client-only, not sent to the testbed). */
+  path?: string
+  /** Entry-level fallback path used only after cache/registry misses. */
+  fallbackPath?: string
+}
+
+/** Dependency declaration: a semver range string or an entry object. */
+export type DependencyValue = string | DependencyEntry
+
+/** Direct dependency map keyed by plugin id. */
+export type DependencyMap = Readonly<Record<string, DependencyValue>>
+
+/** Grant mapping keyed by plugin id. */
+export type GrantsMap = Readonly<Record<string, readonly Grant[]>>
+
+/** Grant selection for install/patchInstall: declared defaults, none, or explicit grants. */
+export type GrantsOption = 'declared' | 'none' | GrantsMap
+
+/** Options for {@link Session.install}. */
+export interface InstallOptions {
+  /** Direct dependencies; defaults to the nearest bmplugin.config.ts dependencies. */
+  dependencies?: DependencyMap
+  /** Override top-level fallback roots; defaults to bmplugin.config.ts fallbackPaths. */
+  fallbackPaths?: readonly string[]
+  /** Plugin ids omitted from the install plan. */
+  omit?: readonly string[]
+  /** Grant selection; defaults to 'declared'. */
+  grants?: GrantsOption
+  /** Plan only; do not apply the install. */
+  preview?: boolean
+}
+
+/** Options for {@link Session.patchInstall}. */
+export interface PatchInstallOptions {
+  /** Direct dependency overrides keyed by plugin id; omitted path cancels a pin. */
+  override?: DependencyMap
+  /** Plugin ids removed from the direct dependency map. */
+  remove?: readonly string[]
+  /** Grant selection; defaults to 'declared'. */
+  grants?: GrantsOption
+}
+
+/** A package entry in an install plan. */
+export interface InstallPlanItem {
+  id: string
+  name: string
+  author: unknown
+  version: string
+  digest: string
+  required: boolean
+  alreadyActive: boolean
+  permissions: readonly unknown[]
+}
+
+/** Install plan returned by install/patchInstall. */
+export interface InstallPlan {
+  id: string
+  snapshotDigest: string
+  installRevision: string
+  packages: readonly InstallPlanItem[]
+  optionalIds: readonly string[]
+  skipped: Readonly<Record<string, string>>
+}
+
+/** Result of a preview-only install. */
+export interface InstallPreview {
+  plan: InstallPlan
+}
+
+/** Result of an applied install or patchInstall. */
+export interface InstallResult extends InstallPreview {
+  snapshot: TestbedState
+  resolved: Readonly<Record<string, string>>
+  changed: boolean
+  granted: Readonly<Record<string, readonly Grant[]>>
+}
+
+/** Result of activate/deactivate. */
+export interface ActivationResult {
+  ok: true
+  id: string
+  active: boolean
 }

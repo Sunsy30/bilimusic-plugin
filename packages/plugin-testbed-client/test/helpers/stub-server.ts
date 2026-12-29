@@ -52,20 +52,28 @@ export interface StubOptions {
   serverMaxMessageSize?: number
 }
 
-type StubSessionMessage = {type: 'text'; data: string} | {type: 'binary'; data: Buffer}
+export type StubSessionMessage = {type: 'text'; data: string} | {type: 'binary'; data: Buffer}
 
 export interface StubConnection {
   readonly id: number
   readonly messages: StubSessionMessage[]
   readonly requests: Array<{method: string; params: unknown; id: unknown}>
+  readonly serverResponses: Array<Record<string, unknown>>
   readonly closed: boolean
   sendText(text: string): void
   sendBinary(data: Uint8Array): void
   sendRaw(data: Uint8Array): void
+  sendResult(id: unknown, result: unknown): void
+  sendError(id: unknown, code: string, message: string, details?: unknown): void
   close(code?: number, reason?: string): void
   destroy(): void
   waitForMessage(index: number, timeoutMs?: number): Promise<StubSessionMessage>
   sendServerRequest(method: string, params: unknown, id: string): void
+  requestResolve(
+    params: unknown,
+    id?: string,
+    timeoutMs?: number
+  ): Promise<{id: string; reply: Record<string, unknown>; binary?: Buffer; index: number}>
 }
 
 const defaultCapabilities: TestbedCapabilities = {
@@ -624,6 +632,7 @@ export class StubConnectionImpl implements StubConnection {
   readonly id: number
   readonly messages: StubSessionMessage[] = []
   readonly requests: Array<{method: string; params: unknown; id: unknown}> = []
+  readonly serverResponses: Array<Record<string, unknown>> = []
   private readonly closeCallbacks: Array<() => void> = []
   private readonly waiters: Array<{index: number; resolve: (message: StubSessionMessage) => void}> = []
   private resolveCounter = 0
@@ -699,6 +708,25 @@ export class StubConnectionImpl implements StubConnection {
     return `resolve-${String(this.resolveCounter)}`
   }
 
+  async requestResolve(
+    params: unknown,
+    id = this.nextResolveId(),
+    timeoutMs = 5000
+  ): Promise<{id: string; reply: Record<string, unknown>; binary?: Buffer; index: number}> {
+    const index = this.messages.length
+    this.sendServerRequest('resolvePackage', params, id)
+    const textMessage = await this.waitForMessage(index, timeoutMs)
+    if (textMessage.type !== 'text') throw new Error('expected text reply for resolvePackage')
+    const parsed: unknown = JSON.parse(textMessage.data)
+    if (!isObject(parsed)) throw new Error('expected object reply for resolvePackage')
+    const result = parsed.result
+    const expectsBinary = parsed.error === undefined && isObject(result) && result.not_found !== true
+    if (!expectsBinary) return {id, reply: parsed, index}
+    const binaryMessage = await this.waitForMessage(index + 1, timeoutMs)
+    if (binaryMessage.type !== 'binary') throw new Error('expected binary frame after resolvePackage header')
+    return {id, reply: parsed, binary: binaryMessage.data, index}
+  }
+
   private deliverWaiters(message: StubSessionMessage): void {
     for (let index = this.waiters.length - 1; index >= 0; index -= 1) {
       const waiter = this.waiters[index]
@@ -727,6 +755,10 @@ export class StubConnectionImpl implements StubConnection {
       return
     }
     if (typeof parsed.method !== 'string') {
+      if (Object.hasOwn(parsed, 'result') || Object.hasOwn(parsed, 'error')) {
+        this.serverResponses.push(parsed)
+        return
+      }
       this.sendError(id, 'invalid_request', 'method is required')
       return
     }

@@ -1,0 +1,34 @@
+# Only the trigger and package identity live here; the pipeline is shared in
+# release-package.yml. npm trusted publishing validates the *calling* workflow's
+# filename, so the trusted publisher for @bilimusic/plugin-testbed-client must name
+# this file and the npm-release environment. See docs/releasing.md.
+name: release plugin-testbed-client
+on:
+  push:
+    tags: ['plugin-testbed-client-v*']
+  workflow_dispatch:
+    inputs:
+      publish_npm:
+        description: Publish the packed tarball to npm after the npm-release approval
+        type: boolean
+        default: false
+      version:
+        description: Version to release when running on main (must match package.json)
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: release-plugin-testbed-client
+  cancel-in-progress: false
+jobs:
+  release:
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release-package.yml
+    with:
+      package: '@bilimusic/plugin-testbed-client'
+      tag_prefix: 'plugin-testbed-client'
+      publish_npm: ${{ inputs.publish_npm || false }}
+      version: ${{ inputs.version }}

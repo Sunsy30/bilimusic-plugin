@@ -103,11 +103,36 @@ console.log(session.hello.hostVersion, session.sessionId)
 - `session.shutdown(code?)` 发送 `shutdown` 请求；`code` 必须是 `0..125` 的整数，默认 `0`。成功后连接关闭；再次调用抛出 `session_closed`。
 - `TestbedOptions` 的 `readyTimeoutMs`、`requestTimeoutMs`、`resolveTimeoutMs` 是客户端扩展，默认均为 30000ms，必须是正的有限数。
 
+### 安装、激活与状态
+
+- `session.state()` 返回 `TestbedState`：`catalog`（或 `null`）、`installed`、`active` 与 `mcp`；响应结构不完整时抛出 `protocol_error`。
+- `session.activate(id)` / `session.deactivate(id)` 返回 `{ok, id, active}`，`session.uninstall(id, {retainPrivate?})` 返回 `{ok, id}`；`id` 必须是 `author.tool` 形式。
+- `session.install(options?)` 加载目标包并发送 `install`：
+  - 目标包默认取会话的 `target`/`root` 解析结果，支持 `.bmplugin` 文件、含 `manifest.json` 的包目录，以及包含 `dist/plugin/dev/build`（优先）或 `dist/plugin/production/build` 的插件项目目录；不会隐式构建，路径或构建缺失分别抛出 `plugin_path_not_found`、`plugin_build_not_found`。目录会按 `@bilimusic/plugin-tools/core` 的 `buildPluginArchive` 打包并校验。
+  - 未显式传入 `dependencies` 时，从目标目录向上查找最近的 `bmplugin.config.{ts,mts,mjs,js}` 并读取 `dependencies` 与 `fallbackPaths`；显式选项覆盖对应配置字段，配置仅在被隐式需要时必填，缺失抛出 `invalid_argument`。
+  - `dependencies` 最多 24 项，值可以是 semver 范围字符串，或 `{range, optional?, platforms?, path?, fallbackPath?}`。`path`、`fallbackPath` 与 `platforms` 只用于客户端本地解析，不会作为字段发给宿主；目标插件 id 出现在依赖中抛出 `target_in_dependencies`。`omit` 中的 id 不进入安装计划，且不能包含目标插件。
+  - 带 `path` 的 `optional` 依赖在路径缺失或目录中没有构建时会被跳过并加入 `omit`；路径存在但包损坏仍是硬错误。
+  - 本地 `path` 依赖通过宿主发起的 `resolvePackage`（`source: 'override'`）回传归档字节与 header；`fallbackPath` 与顶层 `fallbackPaths` 依次作为 `source: 'fallback'` 的候选根，递归最多 4 层、最多 256 个候选、单个包不超过 16 MiB，忽略 `node_modules`、`.git`、`.bilimusic`。不匹配 id/范围/平台或损坏的候选会被跳过，同 id+version 不同 sha256 抛出 `local_package_ambiguous`，多个匹配版本取满足范围的最高版本，未找到回 `{not_found: true}`。线上 `localOverrides` 列出所有通过 `resolvePackage` override 提供字节的插件 id：包含目标插件 id（宿主按范围 `*` 解析目标，且目标 id 不出现在 `dependencies` 中）以及带 `path` 的直接依赖。
+  - `preview: true` 只返回 `{plan}`；应用后返回 `{plan, snapshot, resolved, changed, granted}`，并把本次有效配置记为后续 `patchInstall` 的基线。
+- `session.patchInstall({override?, remove?, grants?})` 在当前配置（尚无则为发现的配置）上合并直接依赖：`override` 覆盖或新增依赖，值为不带 `path` 的范围字符串/对象时取消本地 pin；`remove` 中的 id 被移除且不能包含目标插件；返回完整的 `InstallResult`。线上形状为 `{override: Record<id, range>, remove: string[], localOverrides?, grants?}`，不含 `target` 或 `preview`；`remove` 优先，同一 id 不会同时写入 `override` 与 `remove`；`localOverrides` 只列非目标且带 `path` 的直接依赖；缺失本地路径的 optional 条目会被跳过，不写入 `override`/`remove`，也不会删除当前已安装的依赖。
+- `grants` 默认 `'declared'`；`'none'` 发送 `{}`；也可传 `Record<pluginId, Array<{name, scope?}>>`，`scope` 必须是 JSON 可序列化值。宿主目前只接受 `{name, scope?}` 形式的 Grant 对象。
+- `resolvePackage` 协议：宿主发来 `{id, range, platform, source}`；客户端回 `{v:1, id, result: {id, version, sha256, size}}` 并紧跟同一条连接的二进制帧，或 fallback 未命中时只回 `{result: {not_found: true}}`。回复在执行 `install`/`patchInstall` 请求期间有效，同一时间只接受一个未完成的解析请求（并发请求回 `invalid_request`），超时按 `resolveTimeoutMs` 回 `resolve_timeout`。宿主只收到错误 `code` 与截断后的 `message`（非 `TestbedError` 统一映射为 `invalid_package`，不泄露本地路径或内部异常）；header 的 id/version/sha256/size 不一致或二进制长度不符时回 `local_package_invalid`。
+
+### `eval`
+
+`session.eval<Value>(expression, options?)` 调用宿主 `eval` 并返回 `Raw` 值。配置优先级为调用参数 > `openSession` 的 `evalConfig` > `createTestbed` 的 `evalConfig` > 默认值：`maxDepth` 默认 5（整数且 ≥2），`maxLength` 默认 `FRAME_LIMIT`（1..`FRAME_LIMIT`），`timeoutMs` 默认 2000（1..10000 的整数）；`plugin` 省略时由宿主使用会话目标插件。每次请求都会发送解析后的 `{expression, timeoutMs, maxDepth, maxLength, plugin?}`，本地参数不合法直接抛出 `invalid_argument`，不发送请求。
+
+成功响应为 `{value, hideDeep}`（当前合同不要求也不生成 `ok`、`durationMs`，未知字段会被忽略）；`{ok: false, error}` 或仅含 `error` 的帧会抛出保留 `code`、`message`、`details` 的 `TestbedError`。`hideDeep` 中的 RFC 6901 指针必须指向 `null` 占位符，客户端会把这些位置替换为隐藏深度哨兵：
+
+- 哨兵可用 `isHiddenDeep(value)` 判断；读取 `path`、`reason`（当前为 `'maxDepth'`）或 `HIDE_DEEP` 符号返回元数据，其余属性读取或数值转换抛出 `hide_deep_access`（`details` 包含 `path`、`property`）。
+- `JSON.stringify`、`toString()`、`String()`、模板字符串与 `util.inspect` 显示为 `<hideDeep>`；哨兵没有 `then`，`Promise.resolve` 不会误判；`structuredClone` 会失败。
+- 结果按 `JSON.stringify({value, hideDeep})` 的 UTF-8 字节数校验 `maxLength`，超出抛出 `eval_result_too_large`（`details` 包含 `estimatedLength`、`maxLength`）；响应结构或指针不合法抛出 `protocol_error`。
+
 ### 错误
 
 所有客户端与远程错误都是 `TestbedError`（可用 `isTestbedError` 判断），调用方应按 `error.code` 分支，不要解析 `message`。远程错误保留宿主返回的 `code`、`message` 与可选 `details`。客户端本地错误码包括：
 
-`auth_required`、`invalid_token`、`busy`、`stopped`（HTTP 握手透传）；`contract_mismatch`、`environment_mismatch`、`instance_ambiguous`、`instance_not_found`、`ready_file_not_found`、`invalid_ready_file`、`auth_token_unavailable`、`testbed_unavailable`、`spawn_failed`、`ready_timeout`、`request_timeout`、`connection_closed`、`protocol_error`、`frame_too_large`、`invalid_argument`、`session_closed`、`target_change_requires_reset`。
+`auth_required`、`invalid_token`、`busy`、`stopped`（HTTP 握手透传）；`contract_mismatch`、`environment_mismatch`、`instance_ambiguous`、`instance_not_found`、`ready_file_not_found`、`invalid_ready_file`、`auth_token_unavailable`、`testbed_unavailable`、`spawn_failed`、`ready_timeout`、`request_timeout`、`connection_closed`、`protocol_error`、`frame_too_large`、`invalid_argument`、`session_closed`、`target_change_requires_reset`、`hide_deep_access`、`eval_result_too_large`、`target_in_dependencies`、`plugin_path_not_found`、`plugin_build_not_found`、`local_package_invalid`、`local_package_id_mismatch`、`dependency_range_unsatisfied`、`package_incompatible`、`local_package_ambiguous`、`resolve_timeout`。
 
 ## 兼容矩阵与已知缺口
 
@@ -117,7 +142,13 @@ console.log(session.hello.hostVersion, session.sessionId)
 - `hostVersion` 只有调用方提供时才比较；hello 中缺失 `hostVersion` 仍按协议错误处理；
 - `env.testbed` 暂不解析 D-38 的 `host-testbed.json` pin，也没有源码构建回退；
 - 宿主目前仅支持 `offline: true`；
-- 本地失败清理依赖进程树终止（Windows 使用系统 `taskkill /T /F`），不读取或修改用户默认数据目录。
+- 本地失败清理依赖进程树终止（Windows 使用系统 `taskkill /T /F`），不读取或修改用户默认数据目录；
+- 宿主当前分支尚未实现 `patchInstall` 与 `eval`（`hello.capabilities.eval` 仍为 `false`）：客户端按已确认的合同实现并通过 stub 合同测试覆盖，真实宿主行为待宿主实现合入后验证；
+- `patchInstall` wire 合同已确认：`{override: Record<id, range>, remove, localOverrides?, grants?}`，不含 `target` 或 `preview`；`remove` 优先，同一 id 不会同时出现在 `override` 与 `remove`；缺失路径的 optional 条目会被跳过且不会写入 `override`/`remove` 或删除当前已安装依赖；宿主侧实现待合入；
+- `localOverrides` 合同已确认：列出所有通过 `resolvePackage` override 提供字节的插件 id，包含目标插件（宿主按 `*` 解析，且目标 id 不出现在 `dependencies` 与 `patchInstall.override` 中）及非目标路径固定直接依赖；
+- 宿主已确认将把 `plugin_path_not_found`、`plugin_build_not_found`、`package_incompatible`、`local_package_ambiguous` 加入 resolve 错误白名单（宿主侧更新待合入）；客户端对未登记错误码仍按 fail-closed 映射为 `invalid_package`；
+- Grant 当前合同为 `{name, scope?}`（宿主 `deny_unknown_fields`）；`allowDangerous`/审计扩展属于宿主 DEV-02b，客户端暂不发送或校验，保留扩展点；
+- 共享合同场景 fixture 由 `testbed-contract-fixtures` 提供；本包的 stub 合同测试目前为客户端内部实现，fixture 落地后需按固定 revision/hash 引入并对齐共享场景 ID。
 
 ## 测试
 
