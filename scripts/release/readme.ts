@@ -36,7 +36,8 @@ export const INSTALL_PACKAGES = [
   {name: '@sunsy30-repo/bmfts', dev: false},
   {name: '@sunsy30-repo/bmfts-minisearch', dev: false},
   {name: '@bilimusic/vite-bmplugin', dev: true},
-  {name: 'create-bmplugin', dev: true}
+  {name: 'create-bmplugin', dev: true},
+  {name: '@bilimusic/plugin-testbed-client', dev: true}
 ] as const
 
 export interface InstallExample {

@@ -22,11 +22,11 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、实用插件源�
 ```sh
 # pnpm
 pnpm add @sunsy30-repo/bmfts@^0.4.1 @sunsy30-repo/bmfts-minisearch@^0.7.0
-pnpm add -D @bilimusic/vite-bmplugin@^0.3.0 create-bmplugin@^0.3.0
+pnpm add -D @bilimusic/vite-bmplugin@^0.3.0 create-bmplugin@^0.3.0 @bilimusic/plugin-testbed-client@^0.1.0
 
 # npm
 npm install @sunsy30-repo/bmfts@^0.4.1 @sunsy30-repo/bmfts-minisearch@^0.7.0
-npm install --save-dev @bilimusic/vite-bmplugin@^0.3.0 create-bmplugin@^0.3.0
+npm install --save-dev @bilimusic/vite-bmplugin@^0.3.0 create-bmplugin@^0.3.0 @bilimusic/plugin-testbed-client@^0.1.0
 ```
 
 <!-- install:npm:end -->
@@ -42,12 +42,14 @@ pnpm add https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v0.
 pnpm add https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-minisearch-v0.7.0/sunsy30-repo-bmfts-minisearch-0.7.0.tgz
 pnpm add -D https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.3.0/bilimusic-vite-bmplugin-0.3.0.tgz
 pnpm add -D https://github.com/Sunsy30/bilimusic-plugin/releases/download/create-bmplugin-v0.3.0/create-bmplugin-0.3.0.tgz
+pnpm add -D https://github.com/Sunsy30/bilimusic-plugin/releases/download/plugin-testbed-client-v0.1.0/bilimusic-plugin-testbed-client-0.1.0.tgz
 
 # npm
 npm install https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-v0.4.1/sunsy30-repo-bmfts-0.4.1.tgz
 npm install https://github.com/Sunsy30/bilimusic-plugin/releases/download/bmfts-minisearch-v0.7.0/sunsy30-repo-bmfts-minisearch-0.7.0.tgz
 npm install --save-dev https://github.com/Sunsy30/bilimusic-plugin/releases/download/vite-bmplugin-v0.3.0/bilimusic-vite-bmplugin-0.3.0.tgz
 npm install --save-dev https://github.com/Sunsy30/bilimusic-plugin/releases/download/create-bmplugin-v0.3.0/create-bmplugin-0.3.0.tgz
+npm install --save-dev https://github.com/Sunsy30/bilimusic-plugin/releases/download/plugin-testbed-client-v0.1.0/bilimusic-plugin-testbed-client-0.1.0.tgz
 ```
 
 <!-- install:tarball:end -->

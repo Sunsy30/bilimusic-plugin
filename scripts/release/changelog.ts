@@ -57,7 +57,7 @@ function categoryOf(line: string): string | undefined {
 const UNRELEASED = 'Unreleased'
 
 /** Release tooling packages are installed as devDependencies in the examples. */
-const DEV_PACKAGES = new Set(['@bilimusic/vite-bmplugin', 'create-bmplugin'])
+const DEV_PACKAGES = new Set(['@bilimusic/vite-bmplugin', 'create-bmplugin', '@bilimusic/plugin-testbed-client'])
 
 export interface ChangelogSection {
   version: string

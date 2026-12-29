@@ -6,12 +6,12 @@
 
 ## 版本轴
 
-| 轴           | 位置                                                                                                   | 规则                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| npm 包版本   | `@sunsy30-repo/bmfts`、`@sunsy30-repo/bmfts-minisearch`、`@bilimusic/vite-bmplugin`、`create-bmplugin` | 各自独立 semver，独立发版；一个包升级不要求另一个同步升级                                       |
-| 工具链依赖   | `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools`                                                     | 由 `packages/create-bmplugin/src/pins.ts` 固定版本，本仓库不随其版本联动                        |
-| 宿主 API     | manifest `hostApiVersion`、`minAppVersion`                                                             | 描述插件与宿主应用的 API 契约，升级需要宿主侧同步                                               |
-| 插件产物契约 | payload `schemaVersion`、信封 `format`、`engine.id`                                                    | 各自独立；任一变化都必须显式升级并说明迁移方式；`engine.version` 只记录写入版本，不参与兼容判断 |
+| 轴           | 位置                                                                                                                                       | 规则                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| npm 包版本   | `@sunsy30-repo/bmfts`、`@sunsy30-repo/bmfts-minisearch`、`@bilimusic/vite-bmplugin`、`create-bmplugin`、`@bilimusic/plugin-testbed-client` | 各自独立 semver，独立发版；一个包升级不要求另一个同步升级                                       |
+| 工具链依赖   | `@bilimusic/plugin-sdk`、`@bilimusic/plugin-tools`                                                                                         | 由 `packages/create-bmplugin/src/pins.ts` 固定版本，本仓库不随其版本联动                        |
+| 宿主 API     | manifest `hostApiVersion`、`minAppVersion`                                                                                                 | 描述插件与宿主应用的 API 契约，升级需要宿主侧同步                                               |
+| 插件产物契约 | payload `schemaVersion`、信封 `format`、`engine.id`                                                                                        | 各自独立；任一变化都必须显式升级并说明迁移方式；`engine.version` 只记录写入版本，不参与兼容判断 |
 
 跨包升级依赖时，同时更新 `pins.ts`、生成模板和本文件，`pins.test.ts` 会拦住漂移。
 
@@ -19,12 +19,13 @@
 
 每个公开包都有自己的 tag、workflow 和 npm trusted publisher：
 
-| 包                               | tag                           | workflow                       | 顺序 |
-| -------------------------------- | ----------------------------- | ------------------------------ | ---- |
-| `@sunsy30-repo/bmfts`            | `bmfts-v<version>`            | `release-bmfts.yml`            | 1    |
-| `@sunsy30-repo/bmfts-minisearch` | `bmfts-minisearch-v<version>` | `release-bmfts-minisearch.yml` | 2    |
-| `@bilimusic/vite-bmplugin`       | `vite-bmplugin-v<version>`    | `release-vite-bmplugin.yml`    | 3    |
-| `create-bmplugin`                | `create-bmplugin-v<version>`  | `release-create-bmplugin.yml`  | 4    |
+| 包                                 | tag                                | workflow                            | 顺序 |
+| ---------------------------------- | ---------------------------------- | ----------------------------------- | ---- |
+| `@sunsy30-repo/bmfts`              | `bmfts-v<version>`                 | `release-bmfts.yml`                 | 1    |
+| `@sunsy30-repo/bmfts-minisearch`   | `bmfts-minisearch-v<version>`      | `release-bmfts-minisearch.yml`      | 2    |
+| `@bilimusic/vite-bmplugin`         | `vite-bmplugin-v<version>`         | `release-vite-bmplugin.yml`         | 3    |
+| `create-bmplugin`                  | `create-bmplugin-v<version>`       | `release-create-bmplugin.yml`       | 4    |
+| `@bilimusic/plugin-testbed-client` | `plugin-testbed-client-v<version>` | `release-plugin-testbed-client.yml` | 5    |
 
 - 顺序由已发布依赖决定：`@sunsy30-repo/bmfts-minisearch` 的 `@sunsy30-repo/bmfts` 范围、生成模板里固定的
   `@bilimusic/vite-bmplugin` 版本都必须先能安装；倒序发布会留下装不上的版本。
@@ -62,7 +63,7 @@ Release 或失败重跑）；字节不同则直接失败，不会覆盖已发布
 
 ## CHANGELOG 与 Release notes
 
-四个公开包各自维护 `CHANGELOG.md`，格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)：
+五个公开包各自维护 `CHANGELOG.md`，格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)：
 
 - `## [Unreleased]` 记录尚未发布的改动；发版时把条目移到 `## [<version>] - <YYYY-MM-DD>`。
 - 分类只使用 `### Added`、`Changed`、`Deprecated`、`Removed`、`Fixed`、`Security`。
@@ -98,7 +99,7 @@ git push origin release-v2026-12-11
 2. 读取各包 `package.json` 的版本，用 `npm view <pkg>@<version>` 判断这个精确版本是否已在
    npm；
 3. 只对版本号有变更（npm 上还没有该版本）的包，按 `@sunsy30-repo/bmfts` → `@sunsy30-repo/bmfts-minisearch` → vite-bmplugin
-   → create-bmplugin 的顺序，在同一个提交上创建 `<包名>-v<版本>` tag，并用
+   → create-bmplugin → plugin-testbed-client 的顺序，在同一个提交上创建 `<包名>-v<版本>` tag，并用
    `workflow_dispatch` 调用该包的 workflow（`publish_npm=true`）；
 4. 版本号没变的包保持原样，不构建、不发布；
 5. 对需要发布的包，等它的 run 结束（含 `npm-release` 审批），并确认 npm 上出现该版本后，
@@ -140,7 +141,7 @@ npm（聚合发布也走 `publish_npm=true`）；`workflow_dispatch` 默认（`p
 
 ## 首次发布
 
-npm 的 Trusted Publisher 只能配置在已存在的包上，OIDC 不能创建新包。四个包的首次发布
+npm 的 Trusted Publisher 只能配置在已存在的包上，OIDC 不能创建新包。五个包的首次发布
 由拥有对应包发布权限的维护者手工完成，顺序同上：
 
 ```sh

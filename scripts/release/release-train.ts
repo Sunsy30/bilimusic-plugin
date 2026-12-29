@@ -24,7 +24,8 @@ export const RELEASE_UNITS: readonly ReleaseUnit[] = [
   {name: '@sunsy30-repo/bmfts', workflow: 'release-bmfts.yml'},
   {name: '@sunsy30-repo/bmfts-minisearch', workflow: 'release-bmfts-minisearch.yml'},
   {name: '@bilimusic/vite-bmplugin', workflow: 'release-vite-bmplugin.yml'},
-  {name: 'create-bmplugin', workflow: 'release-create-bmplugin.yml'}
+  {name: 'create-bmplugin', workflow: 'release-create-bmplugin.yml'},
+  {name: '@bilimusic/plugin-testbed-client', workflow: 'release-plugin-testbed-client.yml'}
 ]
 
 export interface PackageVersion {
