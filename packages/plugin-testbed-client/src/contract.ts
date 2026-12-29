@@ -23,7 +23,7 @@ export const MAX_SHUTDOWN_CODE = 125
 export type Raw = string | number | boolean | null | Raw[] | {[key: string]: Raw}
 
 /** Environment switch for eval hidden-depth restoration. */
-export const HIDE_DEEP: unique symbol = Symbol.for('bilimusic.plugin-testbed-client.hideDeep')
+export const HIDE_DEEP: unique symbol = Symbol('bilimusic.plugin-testbed-client.hideDeep')
 
 /** Reason a nested container was replaced by a hidden marker. */
 export type HiddenDeepReason = 'maxDepth'

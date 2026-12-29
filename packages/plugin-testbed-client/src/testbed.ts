@@ -4,7 +4,9 @@ import type {HelloMessage} from './contract.js'
 import {openControlConnection, validateHelloEnvironment} from './connection.js'
 import {resolveEndpoint} from './endpoint.js'
 import type {ResolvedEndpoint} from './endpoint.js'
+import {normalizeEvalConfig, resolveEvalConfig} from './eval.js'
 import {TestbedError} from './errors.js'
+import {LocalPackageResolver} from './local-packages.js'
 import {readTokenFile} from './ready.js'
 import {Session, resetTestbedState} from './session.js'
 import {spawnTestbed} from './spawn.js'
@@ -88,7 +90,7 @@ export class Testbed {
     this.spawned = init.spawned
     this.target = init.target
     this.root = init.root
-    this.evalConfig = init.evalConfig
+    this.evalConfig = init.evalConfig === undefined ? undefined : normalizeEvalConfig(init.evalConfig)
     this.readyTimeoutMs = init.readyTimeoutMs
     this.requestTimeoutMs = init.requestTimeoutMs
     this.resolveTimeoutMs = init.resolveTimeoutMs
@@ -101,15 +103,24 @@ export class Testbed {
     if (targetChanged(this.root, this.target, options.root, options.target) && reset !== 'enter' && reset !== 'both') {
       throw new TestbedError('target_change_requires_reset', 'changing target or root requires reset "enter" or "both"')
     }
+    const sessionEval =
+      options.evalConfig === undefined ? undefined : normalizeEvalConfig(options.evalConfig, 'session evalConfig')
+    const resolvedEval = resolveEvalConfig(this.evalConfig, sessionEval)
+    const cwd = process.cwd()
+    const rootDir = options.root === undefined ? resolve(cwd, this.root ?? '.') : resolve(cwd, options.root)
+    const targetPath = resolve(rootDir, options.target ?? this.target ?? '.')
     const ws = this.endpoint.ws
     if (ws === undefined) {
       throw new TestbedError('protocol_error', 'testbed endpoint is not resolved')
     }
     const token = this.endpoint.tokenFile === undefined ? undefined : await readTokenFile(this.endpoint.tokenFile)
+    const resolver = new LocalPackageResolver()
     const connection = await openControlConnection({
       ws,
       ...(token === undefined ? {} : {token}),
-      timeoutMs: this.requestTimeoutMs
+      timeoutMs: this.requestTimeoutMs,
+      resolveTimeoutMs: this.resolveTimeoutMs,
+      resolvePackage: params => resolver.handle(params)
     })
     let hello: HelloMessage
     try {
@@ -130,7 +141,10 @@ export class Testbed {
     const session = new Session({
       connection,
       hello,
-      ...(this.evalConfig === undefined ? {} : {evalConfig: this.evalConfig}),
+      evalConfig: resolvedEval,
+      targetPath,
+      rootDir,
+      resolver,
       resetOnExit: reset === 'exit' || reset === 'both',
       requestTimeoutMs: this.requestTimeoutMs,
       onClosed: () => {
@@ -211,6 +225,8 @@ export async function createTestbed(options: TestbedOptions = {}): Promise<Testb
   const requestTimeoutMs = validateTimeout(options.requestTimeoutMs, DEFAULT_REQUEST_TIMEOUT_MS, 'requestTimeoutMs')
   const resolveTimeoutMs = validateTimeout(options.resolveTimeoutMs, DEFAULT_RESOLVE_TIMEOUT_MS, 'resolveTimeoutMs')
   const env = options.env ?? {}
+  const evalConfig =
+    options.evalConfig === undefined ? undefined : normalizeEvalConfig(options.evalConfig, 'testbed evalConfig')
   let endpoint = await resolveEndpoint(env, options.endpoint)
   let spawned: SpawnedTestbed | undefined
   if (endpoint.mode === 'spawn') {
@@ -229,7 +245,7 @@ export async function createTestbed(options: TestbedOptions = {}): Promise<Testb
     ...(spawned === undefined ? {} : {spawned}),
     ...(options.target === undefined ? {} : {target: options.target}),
     ...(options.root === undefined ? {} : {root: options.root}),
-    ...(options.evalConfig === undefined ? {} : {evalConfig: options.evalConfig}),
+    ...(evalConfig === undefined ? {} : {evalConfig}),
     readyTimeoutMs,
     requestTimeoutMs,
     resolveTimeoutMs

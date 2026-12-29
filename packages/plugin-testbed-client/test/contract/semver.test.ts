@@ -1,0 +1,88 @@
+import {describe, expect, it} from 'vitest'
+import {compareVersions, isValidVersion, parseRange, parseVersion, satisfiesVersion} from '../../src/semver.js'
+
+function compare(left: string, right: string): number {
+  const a = parseVersion(left)
+  const b = parseVersion(right)
+  if (a === undefined || b === undefined) throw new Error('invalid version in fixture')
+  return Math.sign(compareVersions(a, b))
+}
+
+describe('semver helpers', () => {
+  it('parses exact versions and ignores build metadata ordering', () => {
+    expect(isValidVersion('1.2.3')).toBe(true)
+    expect(isValidVersion('1.2.3-beta.1+build.5')).toBe(true)
+    expect(isValidVersion('01.2.3')).toBe(false)
+    expect(isValidVersion('1.2')).toBe(false)
+    expect(isValidVersion('1.2.3-01')).toBe(false)
+    expect(isValidVersion('v1.2.3')).toBe(false)
+  })
+
+  it('compares precedence including prerelease identifiers', () => {
+    expect(compare('1.0.0', '2.0.0')).toBe(-1)
+    expect(compare('1.2.3+build.1', '1.2.3+build.2')).toBe(0)
+    expect(compare('1.0.0-alpha', '1.0.0-alpha.1')).toBe(-1)
+    expect(compare('1.0.0-alpha.1', '1.0.0-alpha.beta')).toBe(-1)
+    expect(compare('1.0.0-beta.2', '1.0.0-beta.11')).toBe(-1)
+    expect(compare('1.0.0-rc.1', '1.0.0')).toBe(-1)
+    expect(compare('2.0.0', '1.0.0-rc.1')).toBe(1)
+  })
+
+  it('parses Cargo-style comma ranges and rejects malformed ranges', () => {
+    expect(parseRange('*')).toBeDefined()
+    expect(parseRange('^1.2')).toBeDefined()
+    expect(parseRange('>=1.0.0, <2.0.0')).toBeDefined()
+    expect(parseRange('~0.2.3')).toBeDefined()
+    expect(parseRange('1.2.x')).toBeDefined()
+    expect(parseRange('  =1.2.3  ')).toBeDefined()
+    expect(parseRange('')).toBeUndefined()
+    expect(parseRange('>=')).toBeUndefined()
+    expect(parseRange(['1', '2', '3', '4'].join('.'))).toBeUndefined()
+    expect(parseRange('^1.2,')).toBeUndefined()
+    expect(parseRange('>=1.0.0 || <2.0.0')).toBeUndefined()
+  })
+
+  it('matches caret, tilde, wildcard, exact and comparison ranges', () => {
+    expect(satisfiesVersion('1.9.9', '^1.2.3')).toBe(true)
+    expect(satisfiesVersion('2.0.0', '^1.2.3')).toBe(false)
+    expect(satisfiesVersion('0.2.9', '^0.2.3')).toBe(true)
+    expect(satisfiesVersion('0.3.0', '^0.2.3')).toBe(false)
+    expect(satisfiesVersion('0.0.3', '^0.0.3')).toBe(true)
+    expect(satisfiesVersion('0.0.4', '^0.0.3')).toBe(false)
+    expect(satisfiesVersion('0.2.9', '^0.2')).toBe(true)
+    expect(satisfiesVersion('0.3.0', '^0.2')).toBe(false)
+    expect(satisfiesVersion('1.5.0', '^1')).toBe(true)
+    expect(satisfiesVersion('1.2.9', '~1.2.3')).toBe(true)
+    expect(satisfiesVersion('1.3.0', '~1.2.3')).toBe(false)
+    expect(satisfiesVersion('1.2.3', '=1.2.3')).toBe(true)
+    expect(satisfiesVersion('1.2.4', '=1.2.3')).toBe(false)
+    expect(satisfiesVersion('1.2.7', '=1.2')).toBe(true)
+    expect(satisfiesVersion('1.3.0', '=1.2')).toBe(false)
+    expect(satisfiesVersion('1.2.3', '1.2.3')).toBe(true)
+    expect(satisfiesVersion('1.9.0', '1.2.3')).toBe(true)
+    expect(satisfiesVersion('2.0.0', '1.2.3')).toBe(false)
+    expect(satisfiesVersion('1.2.7', '1.2.x')).toBe(true)
+    expect(satisfiesVersion('1.3.0', '1.2.x')).toBe(false)
+    expect(satisfiesVersion('9.9.9', '*')).toBe(true)
+    expect(satisfiesVersion('1.2.4', '>1.2.3')).toBe(true)
+    expect(satisfiesVersion('1.2.3', '>1.2.3')).toBe(false)
+    expect(satisfiesVersion('1.2.3', '>=1.2.3')).toBe(true)
+    expect(satisfiesVersion('1.2.3', '<1.2.3')).toBe(false)
+    expect(satisfiesVersion('1.2.3', '<=1.2.3')).toBe(true)
+    expect(satisfiesVersion('1.3.0', '>1.2')).toBe(true)
+    expect(satisfiesVersion('1.2.9', '>1.2')).toBe(false)
+    expect(satisfiesVersion('1.2.9', '<=1.2')).toBe(true)
+    expect(satisfiesVersion('1.3.0', '<=1.2')).toBe(false)
+    expect(satisfiesVersion('1.5.0', '>=1.0.0, <2.0.0')).toBe(true)
+    expect(satisfiesVersion('2.0.0', '>=1.0.0, <2.0.0')).toBe(false)
+  })
+
+  it('applies prerelease gating', () => {
+    expect(satisfiesVersion('1.2.4-beta.1', '^1.2.3')).toBe(false)
+    expect(satisfiesVersion('1.2.3-beta.2', '^1.2.3-beta.1')).toBe(true)
+    expect(satisfiesVersion('1.2.4-beta.2', '^1.2.3-beta.1')).toBe(false)
+    expect(satisfiesVersion('1.2.3-beta.1', '*')).toBe(false)
+    expect(satisfiesVersion('not-a-version', '*')).toBe(false)
+    expect(satisfiesVersion('1.2.3', 'bad range')).toBe(false)
+  })
+})

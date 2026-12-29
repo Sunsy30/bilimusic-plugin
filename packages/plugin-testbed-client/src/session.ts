@@ -1,20 +1,41 @@
-import type {HelloMessage} from './contract.js'
+import type {HelloMessage, Raw} from './contract.js'
 import {MAX_SHUTDOWN_CODE} from './contract.js'
 import type {ControlConnection} from './connection.js'
+import type {LocalPluginConfig} from './config.js'
 import {TestbedError} from './errors.js'
-import type {EvalConfig} from './types.js'
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
+import {buildEvalRequest, parseEvalResult} from './eval.js'
+import type {ResolvedEvalConfig} from './eval.js'
+import {
+  parseActivationResult,
+  parseInstallPreview,
+  parseInstallResult,
+  parseTestbedState,
+  parseUninstallResult,
+  prepareInstall,
+  preparePatchInstall
+} from './install.js'
+import type {PreparedInstall, PreparedPatch} from './install.js'
+import {loadTargetPackage} from './local-packages.js'
+import type {LocalPackageResolver} from './local-packages.js'
+import type {
+  ActivationResult,
+  EvalOptions,
+  InstallOptions,
+  InstallPreview,
+  InstallResult,
+  PatchInstallOptions,
+  TestbedState,
+  UninstallResult
+} from './types.js'
+import {assertPluginId, isRecord} from './validate.js'
 
 function collectResetIds(state: unknown): string[] {
-  if (!isObject(state) || !Array.isArray(state.installed) || !Array.isArray(state.active)) {
+  if (!isRecord(state) || !Array.isArray(state.installed) || !Array.isArray(state.active)) {
     throw new TestbedError('protocol_error', 'testbed returned an invalid state summary')
   }
   const ids = new Set<string>()
   for (const entry of state.installed) {
-    if (!isObject(entry) || typeof entry.id !== 'string' || entry.id.length === 0) {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || entry.id.length === 0) {
       throw new TestbedError('protocol_error', 'testbed state contains an invalid installed entry')
     }
     ids.add(entry.id)
@@ -38,7 +59,7 @@ export async function resetTestbedState(connection: ControlConnection, timeoutMs
   for (const id of ids) {
     try {
       const result = await connection.request<unknown>('uninstall', {id, retainPrivate: false}, timeoutMs)
-      if (!isObject(result) || result.ok !== true) {
+      if (!isRecord(result) || result.ok !== true) {
         throw new TestbedError('protocol_error', 'testbed returned an invalid uninstall result')
       }
     } catch (error) {
@@ -48,11 +69,28 @@ export async function resetTestbedState(connection: ControlConnection, timeoutMs
   }
 }
 
+function validateUninstallOptions(options: unknown): {retainPrivate?: boolean} {
+  if (options === undefined) return {}
+  if (!isRecord(options)) throw new TestbedError('invalid_argument', 'uninstall options must be an object')
+  for (const key of Object.keys(options)) {
+    if (key !== 'retainPrivate') {
+      throw new TestbedError('invalid_argument', `uninstall options has an unknown field: ${key}`)
+    }
+  }
+  if (options.retainPrivate !== undefined && typeof options.retainPrivate !== 'boolean') {
+    throw new TestbedError('invalid_argument', 'uninstall retainPrivate must be a boolean')
+  }
+  return options.retainPrivate === undefined ? {} : {retainPrivate: options.retainPrivate}
+}
+
 /** Options passed from the owning testbed into a session. */
 export interface SessionInit {
   connection: ControlConnection
   hello: HelloMessage
-  evalConfig?: EvalConfig
+  evalConfig: ResolvedEvalConfig
+  targetPath: string
+  rootDir: string
+  resolver: LocalPackageResolver
   resetOnExit: boolean
   requestTimeoutMs: number
   onClosed?: () => void
@@ -65,6 +103,10 @@ export class Session {
   /** Read-only hello metadata reported by the testbed. */
   readonly hello: Readonly<HelloMessage>
   private readonly connection: ControlConnection
+  private readonly evalConfig: ResolvedEvalConfig
+  private readonly targetPath: string
+  private readonly rootDir: string
+  private readonly resolver: LocalPackageResolver
   private readonly resetOnExit: boolean
   private readonly requestTimeoutMs: number
   private readonly onClosed: (() => void) | undefined
@@ -73,11 +115,16 @@ export class Session {
   private notified = false
   private skipExitReset = false
   private closePromise: Promise<void> | undefined
+  private currentConfig: LocalPluginConfig | undefined
 
   constructor(init: SessionInit) {
     this.connection = init.connection
     this.hello = init.hello
     this.sessionId = init.hello.sessionId
+    this.evalConfig = init.evalConfig
+    this.targetPath = init.targetPath
+    this.rootDir = init.rootDir
+    this.resolver = init.resolver
     this.resetOnExit = init.resetOnExit
     this.requestTimeoutMs = init.requestTimeoutMs
     this.onClosed = init.onClosed
@@ -104,7 +151,7 @@ export class Session {
 
   /** Requests testbed shutdown and closes the session transport. */
   async shutdown(code?: number): Promise<void> {
-    if (this.closed) throw new TestbedError('session_closed', 'testbed session is already closed')
+    this.ensureOpen()
     if (code !== undefined && (!Number.isInteger(code) || code < 0 || code > MAX_SHUTDOWN_CODE)) {
       throw new TestbedError('invalid_argument', 'shutdown code must be an integer between 0 and 125')
     }
@@ -119,7 +166,7 @@ export class Session {
         code === undefined ? {} : {code},
         this.requestTimeoutMs
       )
-      if (!isObject(result) || result.ok !== true) {
+      if (!isRecord(result) || result.ok !== true) {
         throw new TestbedError('protocol_error', 'testbed returned an invalid shutdown result')
       }
     } catch (error) {
@@ -136,12 +183,107 @@ export class Session {
     }
   }
 
+  /** Returns the current testbed plugin state. */
+  async state(): Promise<TestbedState> {
+    this.ensureOpen()
+    const result = await this.request<unknown>('state', {})
+    return parseTestbedState(result)
+  }
+
+  /** Activates an installed plugin. */
+  async activate(id: string): Promise<ActivationResult> {
+    return this.setActive(id, true)
+  }
+
+  /** Deactivates an installed plugin. */
+  async deactivate(id: string): Promise<ActivationResult> {
+    return this.setActive(id, false)
+  }
+
+  /** Uninstalls an installed plugin, optionally retaining its private data. */
+  async uninstall(id: string, options?: {retainPrivate?: boolean}): Promise<UninstallResult> {
+    this.ensureOpen()
+    const pluginId = assertPluginId(id, 'id')
+    const normalized = validateUninstallOptions(options)
+    const result = await this.request<unknown>('uninstall', {
+      id: pluginId,
+      ...normalized
+    })
+    return parseUninstallResult(result, pluginId)
+  }
+
+  /** Installs the target plugin and its dependency closure. */
+  install(options: InstallOptions & {preview: true}): Promise<InstallPreview>
+  install(options?: InstallOptions & {preview?: false}): Promise<InstallResult>
+  install(options?: InstallOptions): Promise<InstallPreview | InstallResult>
+  async install(options: InstallOptions = {}): Promise<InstallPreview | InstallResult> {
+    this.ensureOpen()
+    const target = await loadTargetPackage(this.targetPath, this.rootDir)
+    const prepared = await prepareInstall({
+      targetPath: this.targetPath,
+      target,
+      install: options
+    })
+    const preview = prepared.params.preview === true
+    return this.sendInstall('install', prepared, preview)
+  }
+
+  /** Updates direct dependencies or removes installed plugins from the current plan. */
+  async patchInstall(options: PatchInstallOptions = {}): Promise<InstallResult> {
+    this.ensureOpen()
+    const target = await loadTargetPackage(this.targetPath, this.rootDir)
+    const prepared = await preparePatchInstall({
+      targetPath: this.targetPath,
+      target,
+      patch: options,
+      baseConfig: this.currentConfig
+    })
+    const result = await this.sendInstall('patchInstall', prepared, false)
+    return result as InstallResult
+  }
+
+  /** Evaluates an expression in the target or selected plugin context. */
+  async eval<ValueType extends Raw = Raw>(expression: string, options?: EvalOptions): Promise<ValueType> {
+    this.ensureOpen()
+    const request = buildEvalRequest(expression, options, this.evalConfig)
+    const result = await this.request<unknown>('eval', request.wireParams)
+    return parseEvalResult(result, request.config) as ValueType
+  }
+
   /** Sends a control request on this session. */
   protected request<T>(method: string, params?: unknown): Promise<T> {
     if (this.closed) {
       return Promise.reject(new TestbedError('session_closed', 'testbed session is closed'))
     }
     return this.connection.request<T>(method, params ?? {}, this.requestTimeoutMs)
+  }
+
+  private ensureOpen(): void {
+    if (this.closed) throw new TestbedError('session_closed', 'testbed session is closed')
+  }
+
+  private async setActive(id: string, active: boolean): Promise<ActivationResult> {
+    this.ensureOpen()
+    const pluginId = assertPluginId(id, 'id')
+    const result = await this.request<unknown>(active ? 'activate' : 'deactivate', {id: pluginId})
+    return parseActivationResult(result, pluginId, active)
+  }
+
+  private async sendInstall(
+    method: 'install' | 'patchInstall',
+    prepared: PreparedInstall | PreparedPatch,
+    preview: boolean
+  ): Promise<InstallPreview | InstallResult> {
+    this.resolver.setContext(prepared.context)
+    try {
+      const result = await this.request<unknown>(method, prepared.params)
+      if (preview) return parseInstallPreview(result)
+      const parsed = parseInstallResult(result)
+      this.currentConfig = prepared.config
+      return parsed
+    } finally {
+      this.resolver.clearContext()
+    }
   }
 
   private async performClose(): Promise<void> {
@@ -174,6 +316,7 @@ export class Session {
 
   private markClosed(): void {
     this.closed = true
+    this.resolver.clearContext()
     this.unsubscribeClose()
     if (!this.notified) {
       this.notified = true

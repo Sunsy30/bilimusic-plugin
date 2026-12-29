@@ -11,19 +11,28 @@ interface PendingRequest {
   timer: ReturnType<typeof setTimeout>
 }
 
-export interface ResolveReply {
-  /** Reply body: success header, fallback miss, or error envelope. */
-  header: unknown
-  /** Binary payload sent immediately after a success header. */
-  binary?: Uint8Array
+/** ResolvePackage success header sent before the binary package frame. */
+export interface ResolveHeader {
+  id: string
+  version: string
+  sha256: string
+  size: number
 }
+
+/** Reply produced by the local package resolver for a server-initiated request. */
+export type ResolveReply = {found: true; header: ResolveHeader; binary: Uint8Array} | {found: false}
 
 export type ResolvePackageHandler = (params: unknown) => Promise<ResolveReply>
 
 export interface ControlOptions {
   timeoutMs: number
+  resolveTimeoutMs?: number
   resolvePackage?: ResolvePackageHandler
 }
+
+const DEFAULT_RESOLVE_TIMEOUT_MS = 30_000
+const MAX_ERROR_MESSAGE_LENGTH = 1024
+const SHA256_PATTERN = /^[0-9a-f]{64}$/u
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -117,6 +126,39 @@ export function validateHelloEnvironment(hello: HelloMessage, env: TestbedEnv): 
   }
 }
 
+interface ResolveExchange {
+  cancelled: boolean
+  timer: ReturnType<typeof setTimeout> | undefined
+}
+
+function truncateResolveMessage(message: string): string {
+  if (message.length <= MAX_ERROR_MESSAGE_LENGTH) return message
+  return `${message.slice(0, MAX_ERROR_MESSAGE_LENGTH)}…`
+}
+
+function resolveErrorCode(error: unknown): {code: string; message: string} {
+  if (error instanceof TestbedError && error.code.length > 0) {
+    return {code: error.code, message: truncateResolveMessage(error.message)}
+  }
+  return {code: 'invalid_package', message: 'local package resolution failed'}
+}
+
+function validResolveReply(reply: ResolveReply): boolean {
+  if (!reply.found) return true
+  const {header, binary} = reply
+  return (
+    typeof header.id === 'string' &&
+    header.id.length > 0 &&
+    typeof header.version === 'string' &&
+    header.version.length > 0 &&
+    SHA256_PATTERN.test(header.sha256) &&
+    Number.isInteger(header.size) &&
+    header.size >= 1 &&
+    header.size <= FRAME_LIMIT &&
+    binary.length === header.size
+  )
+}
+
 /** Control-plane WebSocket connection with request/response routing. */
 export class ControlConnection {
   private readonly pending = new Map<string, PendingRequest>()
@@ -129,6 +171,7 @@ export class ControlConnection {
   private helloReject: ((error: TestbedError) => void) | undefined
   private helloPromise: Promise<HelloMessage>
   private closePromise: Promise<void>
+  private resolveExchange: ResolveExchange | undefined
 
   constructor(
     private readonly socket: TestbedSocket,
@@ -304,9 +347,7 @@ export class ControlConnection {
       return
     }
     if (typeof parsed.method === 'string') {
-      this.handleServerRequest(parsed).catch(() => {
-        // Reply failures are handled inside handleServerRequest; transport errors close below.
-      })
+      void this.handleServerRequest(parsed)
       return
     }
     if (parsed.error !== undefined && parsed.error !== null) {
@@ -368,36 +409,73 @@ export class ControlConnection {
       return
     }
     if (method !== 'resolvePackage') {
-      this.sendErrorEnvelope(id, 'unsupported_capability', 'unsupported server request method')
+      this.sendResolveError(id, 'unsupported_capability', 'unsupported server request method')
+      return
+    }
+    if (this.resolveExchange !== undefined) {
+      this.sendResolveError(id, 'invalid_request', 'another resolvePackage request is already active')
       return
     }
     const handler = this.options.resolvePackage
     if (handler === undefined) {
-      this.sendErrorEnvelope(id, 'unsupported_capability', 'resolvePackage is not configured')
+      this.sendResolveError(id, 'unsupported_capability', 'resolvePackage is not configured')
       return
     }
+    const exchange: ResolveExchange = {cancelled: false, timer: undefined}
+    this.resolveExchange = exchange
+    const timeoutMs = this.options.resolveTimeoutMs ?? DEFAULT_RESOLVE_TIMEOUT_MS
+    const timeout = new Promise<never>((_resolve, reject) => {
+      exchange.timer = setTimeout(() => {
+        reject(new TestbedError('resolve_timeout', 'resolvePackage timed out'))
+      }, timeoutMs)
+      exchange.timer.unref?.()
+    })
     try {
-      const reply = await handler(parsed.params)
-      if (!this.open) return
-      this.socket.sendText(JSON.stringify({v: PROTOCOL_VERSION, id, ...buildReplyFields(reply)}))
-      if (reply.binary !== undefined) this.socket.sendBinary(reply.binary)
-    } catch (error) {
-      if (!this.open) return
-      if (error instanceof TestbedError) {
-        this.sendErrorEnvelope(id, error.code, error.message)
-      } else {
-        this.sendErrorEnvelope(id, 'internal_error', 'resolvePackage failed')
+      const reply = await Promise.race([handler(parsed.params), timeout])
+      if (exchange.cancelled || !this.open) return
+      if (!validResolveReply(reply)) {
+        this.sendResolveError(id, 'local_package_invalid', 'local package reply is invalid')
+        return
       }
+      if (!reply.found) {
+        this.sendText({v: PROTOCOL_VERSION, id, result: {not_found: true}})
+        return
+      }
+      const header: ResolveHeader = {
+        id: reply.header.id,
+        version: reply.header.version,
+        sha256: reply.header.sha256,
+        size: reply.header.size
+      }
+      this.sendText({v: PROTOCOL_VERSION, id, result: header})
+      this.socket.sendBinary(reply.binary)
+    } catch (error) {
+      if (!exchange.cancelled && this.open) {
+        const mapped = resolveErrorCode(error)
+        this.sendResolveError(id, mapped.code, mapped.message)
+      }
+    } finally {
+      if (exchange.timer !== undefined) clearTimeout(exchange.timer)
+      if (this.resolveExchange === exchange) this.resolveExchange = undefined
     }
   }
 
-  private sendErrorEnvelope(id: string, code: string, message: string): void {
+  private sendText(envelope: Record<string, unknown>): void {
     if (!this.open) return
     try {
-      this.socket.sendText(JSON.stringify({v: PROTOCOL_VERSION, id, error: {code, message}}))
+      this.socket.sendText(JSON.stringify(envelope))
     } catch {
       // Transport closure will surface through the close handler.
     }
+  }
+
+  private sendResolveError(id: string, code: string, message: string): void {
+    if (!this.open) return
+    this.sendText({
+      v: PROTOCOL_VERSION,
+      id,
+      error: {code, message: truncateResolveMessage(message)}
+    })
   }
 
   private protocolFailure(error: TestbedError): void {
@@ -435,6 +513,11 @@ export class ControlConnection {
     if (this.closed) return
     this.closed = true
     this.closing = true
+    if (this.resolveExchange !== undefined) {
+      this.resolveExchange.cancelled = true
+      if (this.resolveExchange.timer !== undefined) clearTimeout(this.resolveExchange.timer)
+      this.resolveExchange = undefined
+    }
     const closeError =
       error ??
       new TestbedError('connection_closed', 'testbed closed the control session', {
@@ -446,16 +529,12 @@ export class ControlConnection {
   }
 }
 
-function buildReplyFields(reply: ResolveReply): {result?: unknown; error?: unknown} {
-  if (reply.header === undefined) return {result: null}
-  return {result: reply.header}
-}
-
 /** Opens the WebSocket and completes the hello exchange. */
 export async function openControlConnection(options: {
   ws: string
   token?: string
   timeoutMs: number
+  resolveTimeoutMs?: number
   resolvePackage?: ResolvePackageHandler
 }): Promise<ControlConnection> {
   const socket = await connectWebSocket({
@@ -466,6 +545,7 @@ export async function openControlConnection(options: {
   })
   const connection = new ControlConnection(socket, {
     timeoutMs: options.timeoutMs,
+    ...(options.resolveTimeoutMs === undefined ? {} : {resolveTimeoutMs: options.resolveTimeoutMs}),
     ...(options.resolvePackage === undefined ? {} : {resolvePackage: options.resolvePackage})
   })
   const helloPromise = connection.waitForHello(options.timeoutMs)
