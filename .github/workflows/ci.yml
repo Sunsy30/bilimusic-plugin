@@ -23,7 +23,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - if: matrix.os == 'ubuntu-latest'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .eslintcache
           key: eslint-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'eslint.config.mts', 'scripts/dev/eslint-warning-budget.ts', 'scripts/dev/eslint-warning-budget.json', 'tsconfig.json', 'tsconfig.scripts.json') }}
