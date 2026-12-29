@@ -18,10 +18,19 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           version: 12.26.0
-      - uses: actions/setup-node@v5
+      - id: setup-node
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: pnpm
+      # ESLint's per-file cache hashes the Node version, so the resolved
+      # node-version output must be part of the key; otherwise a 24.x bump
+      # hits the old key with all entries invalidated and never saves anew.
+      - if: matrix.os == 'ubuntu-latest'
+        uses: actions/cache@v6
+        with:
+          path: .eslintcache
+          key: eslint-${{ runner.os }}-node${{ steps.setup-node.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'eslint.config.mts', 'scripts/dev/eslint-warning-budget.ts', 'scripts/dev/eslint-warning-budget.json', 'scripts/dev/public-entries.ts', 'packages/*/package.json', 'tsconfig.json', 'tsconfig.scripts.json') }}
       - run: pnpm install --frozen-lockfile
       # Platform-independent checks run once on Ubuntu Node 24; the other
       # runners only repeat the checks that depend on OS or Node version.

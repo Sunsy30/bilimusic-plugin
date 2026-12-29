@@ -7,6 +7,7 @@
 // down.
 
 import {readFile, writeFile} from 'node:fs/promises'
+import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import process from 'node:process'
 import {ESLint} from 'eslint'
@@ -15,7 +16,14 @@ const root = fileURLToPath(new URL('../..', import.meta.url))
 const baselinePath = fileURLToPath(new URL('./eslint-warning-budget.json', import.meta.url))
 const update = process.argv.includes('--update')
 
-const eslint = new ESLint({cwd: root})
+// Cache per-file results by content hash; ESLint validates the config hash
+// for every cached entry, so CI can safely restore the cache across runs.
+const eslint = new ESLint({
+  cwd: root,
+  cache: true,
+  cacheLocation: join(root, '.eslintcache'),
+  cacheStrategy: 'content'
+})
 const results = await eslint.lintFiles(['.'])
 const formatter = await eslint.loadFormatter('stylish')
 const report = await formatter.format(results)
