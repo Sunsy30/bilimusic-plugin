@@ -15,7 +15,8 @@ MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插�
 }
 ```
 
-本次 GitHub Release 的 tarball 也可以直接作为依赖地址，npm 与 pnpm 都支持：
+尚未发布到 npm 的版本，也可以直接使用对应 GitHub Release 的 tarball 作为依赖地址，
+npm 与 pnpm 都支持：
 
 ```json
 {
@@ -25,8 +26,8 @@ MiniSearch 引擎实现，MIT 许可。调用方在构建时 `import`，由插�
 }
 ```
 
-然后执行 `pnpm install` 或 `npm install`。它依赖的 `@sunsy30-repo/bmfts` 按普通依赖解析：该包已发布
-到 npm 时会自动安装；如果它也只有 Release tarball，npm 可以把两个 URL 都写进顶层
+然后执行 `pnpm install` 或 `npm install`。它依赖的 `@sunsy30-repo/bmfts` 按普通依赖解析，正常会从
+npm 自动安装；如果所用版本尚未发布到 npm、只有 Release tarball，npm 可以把两个 URL 都写进顶层
 `dependencies`，由 npm 复用同一个版本。pnpm 12 需要把 `overrides` 写在 `pnpm-workspace.yaml`
 （`package.json` 里的 `pnpm` 字段不再读取），并允许 URL 子依赖：
 

@@ -4,7 +4,7 @@
 
 ## 安装
 
-发布到 npm 后安装为开发依赖：
+从 npm 安装为开发依赖：
 
 ```sh
 pnpm add -D @bilimusic/plugin-testbed-client@{{version}}
@@ -12,7 +12,7 @@ pnpm add -D @bilimusic/plugin-testbed-client@{{version}}
 npm install --save-dev @bilimusic/plugin-testbed-client@{{version}}
 ```
 
-还没有发布到 npm 的版本，可以安装本次 GitHub Release 的 tarball：
+尚未发布到 npm 的版本（包括首次发布前），可以安装本次 GitHub Release 的 tarball：
 
 ```json
 {

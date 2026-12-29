@@ -4,9 +4,11 @@ BiliMusic 插件开发 monorepo。这里承载插件工具链、实用插件源�
 
 ## 状态
 
-工作区、工具链、本地门禁与 CI 已就位。`@sunsy30-repo/bmfts`、`@sunsy30-repo/bmfts-minisearch`、`@bilimusic/vite-bmplugin`
-与 `create-bmplugin` 的发布 workflow、tag 约定与首次发布步骤见
-[版本与发布](docs/releasing.md)；`@bilimusic/vite-bmplugin` 与 `create-bmplugin` 的 npm Trusted Publisher 已配置，后续 tag 发布走 OIDC。
+工作区、工具链、本地门禁与 CI 已就位。`@sunsy30-repo/bmfts`、`@sunsy30-repo/bmfts-minisearch`、
+`@bilimusic/vite-bmplugin` 与 `create-bmplugin` 已有 npm 发布，`@bilimusic/plugin-testbed-client`
+尚待首次发布；各包可用版本以 npm 与 [Releases](https://github.com/Sunsy30/bilimusic-plugin/releases) 为准。
+发布 workflow、tag 约定与首次发布步骤见 [版本与发布](docs/releasing.md)；
+`@bilimusic/vite-bmplugin` 与 `create-bmplugin` 的 npm Trusted Publisher 已配置，后续 tag 发布走 OIDC。
 
 ## 环境
 
@@ -31,8 +33,8 @@ npm install --save-dev @bilimusic/vite-bmplugin@^0.3.0 create-bmplugin@^0.3.0 @b
 
 <!-- install:npm:end -->
 
-npm 上还没有的版本，可以直接安装 [Releases](https://github.com/Sunsy30/bilimusic-plugin/releases)
-里对应 tarball 的 URL，npm 与 pnpm 都支持：
+npm 上还没有的版本（包括尚未首次发布的包），可以直接安装
+[Releases](https://github.com/Sunsy30/bilimusic-plugin/releases) 里对应 tarball 的 URL，npm 与 pnpm 都支持：
 
 <!-- install:tarball:start -->
 
@@ -83,15 +85,23 @@ pnpm ci:full          # 追加 E2E
 ## 创建插件
 
 `create-bmplugin` 提供单插件模板（`standard-preact`、`vanilla-ts`、`svelte`、`react`、`vue`、`view-only`）和
-`monorepo` 模板。两个包发布前，请在仓库内用构建后的 CLI：
+`monorepo` 模板。已发布到 npm，可以直接创建项目：
+
+```sh
+pnpm create bmplugin@latest my-plugin
+# 或
+npx create-bmplugin@latest my-plugin
+pnpm create bmplugin@latest my-plugins --template monorepo
+```
+
+只发 Release 的版本用上文 URL 安装后执行 `pnpm exec create-bmplugin`。在仓库内开发时，
+先构建再运行本地 CLI：
 
 ```sh
 pnpm --filter create-bmplugin build
 node packages/create-bmplugin/dist/cli.js my-plugin
 node packages/create-bmplugin/dist/cli.js my-plugins --template monorepo
 ```
-
-`pnpm create bmplugin` / `npx create-bmplugin@latest` 要等包发布到 npm 后才可用，当前不可用。
 
 单插件项目生成后可直接 `pnpm install && pnpm run dev`；`--minimal` 只对单插件模板生效。
 monorepo 模板生成 `packages/example`（完整 Svelte 示例插件）和 `packages/shared/utils`
