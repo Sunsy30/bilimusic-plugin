@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import {access, readFile, writeFile} from 'node:fs/promises'
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {afterEach, describe, expect, it} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it} from 'vitest'
 import {
   createTestbed,
   defineE2eEnvironmentConfig,
@@ -36,16 +36,22 @@ const fakeScript = fileURLToPath(
 )
 const realTestbedBin = process.env.BILIMUSIC_TESTBED_BIN
 const cleanups: Array<() => unknown> = []
+const fakeTestbedEnvPrefix = 'FAKE_TESTBED_'
 const savedEnv = new Map<string, string | undefined>()
-const spawnEnvKeys = [
-  'FAKE_TESTBED_WS',
-  'FAKE_TESTBED_TOKEN_FILE',
-  'FAKE_TESTBED_HOST_VERSION',
-  'FAKE_TESTBED_MARKER',
-  'FAKE_TESTBED_WATCH_HEALTH',
-  'FAKE_TESTBED_OFFLINE',
-  'FAKE_TESTBED_MODE'
-]
+let inheritedFakeTestbedEnv: Array<[string, string]> = []
+
+beforeEach(() => {
+  savedEnv.clear()
+  inheritedFakeTestbedEnv = []
+  // The fake testbed child inherits process.env, so every FAKE_TESTBED_*
+  // variable from the outer shell must be hidden and restored afterwards.
+  for (const key of Object.keys(process.env)) {
+    if (!key.startsWith(fakeTestbedEnvPrefix)) continue
+    const value = process.env[key]
+    if (value !== undefined) inheritedFakeTestbedEnv.push([key, value])
+    delete process.env[key]
+  }
+})
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) {
@@ -55,12 +61,16 @@ afterEach(async () => {
       // Best-effort cleanup.
     }
   }
-  for (const key of spawnEnvKeys) {
-    const previous = savedEnv.get(key)
+  for (const [key, previous] of savedEnv) {
     if (previous === undefined) delete process.env[key]
     else process.env[key] = previous
   }
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith(fakeTestbedEnvPrefix)) delete process.env[key]
+  }
+  for (const [key, value] of inheritedFakeTestbedEnv) process.env[key] = value
   savedEnv.clear()
+  inheritedFakeTestbedEnv = []
 })
 
 async function tempDir(prefix = 'testbed-client-e2e-'): Promise<string> {
@@ -146,6 +156,8 @@ describe('testbed client full-chain e2e over the stub wire', () => {
       cleanups.push(() => rival.close())
       await expectCode(rival.openSession({reset: false}), 'busy')
 
+      await expectCode(second.shutdown(126), 'invalid_argument')
+      await expectCode(second.shutdown(-1), 'invalid_argument')
       await second.shutdown(7)
       expect(client.stub.activeConnection?.requests.at(-1)).toMatchObject({
         method: 'shutdown',
@@ -219,6 +231,7 @@ describe('testbed client full-chain e2e over the stub wire', () => {
         }
       }
     })
+    cleanups.push(() => client.close())
     const session = client.session
     if (session === undefined) throw new Error('missing session')
     const outcome = await session.install({preview: false})
@@ -239,6 +252,7 @@ describe('testbed client full-chain e2e over the stub wire', () => {
       testbed: {evalConfig: {maxDepth: 4, maxLength: exact}},
       stub: {capabilities: {eval: true}, handlers: {eval: () => ({result: {value, hideDeep}})}}
     })
+    cleanups.push(() => client.close())
     const session = client.session
     if (session === undefined) throw new Error('missing session')
     const result = await session.eval('expr')
