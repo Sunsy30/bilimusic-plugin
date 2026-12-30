@@ -77,9 +77,9 @@ pnpm test             # Vitest unit + contract
 pnpm check:package    # 构建公开包并校验 npm tarball 内容
 pnpm check:host-snapshot # 校验已安装宿主 SDK 与 host-sdk.json 快照一致
 pnpm cpd              # jscpd 重复代码扫描
-pnpm e2e              # 契约 E2E（mock host）
-pnpm ci               # pr 门禁：secrets、lint、format、typecheck、test、audit
-pnpm ci:full          # 追加 E2E
+pnpm e2e              # 契约 E2E（stub wire、fake testbed 子进程、fake adb；真实宿主需 BILIMUSIC_TESTBED_BIN）
+pnpm ci               # pr 门禁：push 的全部检查（含 E2E）+ audit
+pnpm ci:full          # 发布前门禁：同 pr（保留给 release workflow）
 ```
 
 ## 创建插件
@@ -125,7 +125,7 @@ pnpm --filter <plugin> exec vite-bmplugin publish --repo licpp/BiliMusic-Plugins
 `tsgo` 别名（`npm:typescript@7.0.2`）。警告预算按规则逐条比较，出现任何未记录的
 warning 都会失败，修掉之后再用 `lint:update-budget` 锁住下降后的基线。
 
-CI 与本地跑同一组命令（`scripts/dev/ci-local.ts`）；CI 在 Ubuntu Node 24 上运行完整的 `push`，Windows 与 Node 22 只运行与平台或 Node 版本相关的 `push-runtime`（`build`、`typecheck`、`test`、`package`），平台无关检查不重复执行；本地 pre-push 始终运行完整的 `push`。本地确实无法执行的步骤应报 `blocked`，不要伪装成通过。
+CI 与本地跑同一组命令（`scripts/dev/ci-local.ts`）；CI 在 Ubuntu Node 24 上运行完整的 `push`（含契约 E2E），Windows 与 Node 22 只运行与平台或 Node 版本相关的 `push-runtime`（`build`、`typecheck`、`test`、`package`），平台无关检查不重复执行；本地 pre-push 始终运行完整的 `push`。本地确实无法执行的步骤应报 `blocked`，不要伪装成通过。
 
 ## 目录
 

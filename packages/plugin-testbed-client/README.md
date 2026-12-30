@@ -341,4 +341,4 @@ pnpm exec vitest run --project contract packages/plugin-testbed-client
 
 仓库内测试使用 `test/helpers/stub-server.ts` 作为内部合同测试替身，不随包发布；Android 测试通过 `test/helpers/fake-android.ts` 注入 fake adb/模拟器 runtime，不要求本机安装 adb 或连接设备。CDP 测试使用本地 loopback HTTP 测试桩、注入的假 Playwright 模块与自定义 connector（覆盖多页面目标映射与 fail-closed），并在未安装 `playwright-core` 时显式跳过默认连接器安装测试。它们与真实宿主的合同一致性由共享场景 ID 与后续的 pinned fixture 副本/真实宿主/真实设备 E2E 共同约束；stub 与 fake 测试通过不等于真实宿主或真机覆盖。
 
-客户端全链路 E2E 位于仓库 `e2e/testbed-client.spec.ts`，通过 `pnpm run e2e` 运行：走真实 WebSocket wire、真实子进程与 fake adb，测试名引用共享场景 ID；设置 `BILIMUSIC_TESTBED_BIN` 时运行真实 testbed 二进制连接测试，未设置时显式 skip（在兼容矩阵记为 gap，不用 stub/fake 结果冒充）。
+客户端全链路 E2E 位于仓库 `e2e/testbed-client.spec.ts`，通过 `pnpm run e2e` 运行（已纳入 `ci-local.ts push`，本地 pre-push 与 PR CI 的 Ubuntu Node 24 job 都会执行）：走真实 WebSocket wire、真实子进程与 fake adb，测试名引用共享场景 ID；设置 `BILIMUSIC_TESTBED_BIN` 时运行真实 testbed 二进制连接测试，未设置时显式 skip（在兼容矩阵记为 gap，不用 stub/fake 结果冒充）。
