@@ -145,12 +145,10 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
 
 #### APK、版本与多版本共存
 
-- APK sidecar 按 `<apk>.sidecar.json`、回退 `<apk>.json` 读取，字段为
-  `{applicationId, versionName, versionCode, hostVersion, hostApiVersion, contract, sha256}`；
+- APK sidecar 规范路径为 `<apk>.sidecar.json`；旧版 `<apk>.json` 仅作为兼容回退保留并已弃用。
+  字段为 `{applicationId, versionName, versionCode, hostVersion, hostApiVersion, contract, sha256}`；
   合同不匹配报 `contract_mismatch`，APK 文件或 sidecar 缺失报 `testbed_apk_missing`，
   sha256 不符或安装签名冲突报 `apk_signature_mismatch`，APK 文本无法解析报 `invalid_argument`。
-  **注意：`<apk>.sidecar.json`/`<apk>.json` 是客户端当前假定，待 licpp 宿主 spike 确认
-  sidecar 的最终位置与命名；若宿主采用其它方案需同步更新客户端、fixtures 与兼容矩阵。**
 - 未指定 `package` 时使用 sidecar 的 `applicationId`；包名必须符合 Android 包名形状。
   指定包名或 APK 时先读取 `dumpsys package`：要求已安装、`DEBUGGABLE` 且版本匹配，
   否则按需 `adb install -r` 并回读校验。缺失且不允许安装报 `testbed_not_installed`，
@@ -165,21 +163,35 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
 
 #### 启动、文件与端口转发
 
+- 每次启动请求生成一次性、不可猜测的 `launchId`（128-bit，32 位小写 hex）。客户端先校验或写入
+  profile 归属标记 `<profile>/marker.json`（`{contract, profileId, applicationId, mode, createdAt}`），
+  已有标记与当前 profile/包名不匹配时报 `launch_failed`（客户端诊断字段
+  `details.diagnostic: 'profile_owner_mismatch'`，与宿主按次启动失败记录的 `reason` 词表分开）。
 - 客户端通过 `cmd package resolve-activity --brief -c android.intent.category.LAUNCHER <pkg>` 解析入口
-  （失败回退 `<pkg>/.MainActivity`），用
-  `am start -n <component> --es bilimusic.plugin.testbed.bootstrap '<json>'` 启动；
-  bootstrap JSON 为 `{contract, profile: 'profiles/<id>', offline: true, cdp: boolean, idleTimeoutMs}`。
-  **注意：intent extra 名 `bilimusic.plugin.testbed.bootstrap` 是客户端当前假定，待 licpp 宿主
-  spike 确认最终采用 intent extras 还是 `run-as` 私有文件载体；若宿主采用其它载体或键名，
-  客户端将无法识别并需同步更新。**
+  （失败回退 `<pkg>/.MainActivity`），经 `run-as <pkg>` 将 bootstrap 以 0600 原子写入应用私有文件
+  `<profile>/run/bootstrap/<launchId>.json`，内容为
+  `{contract, launchId, profile: 'profiles/<id>', offline: true, cdp: boolean, idleTimeoutMs, createdAt}`，
+  不含 token 或凭据；Intent 只负责唤起应用并传 `--es bilimusic.plugin.testbed.launchId '<launchId>'`。
   `am start` 非零、错误行或 `Exception` / `Unable to find` / `does not exist` 映射为 `launch_failed`。
-- 设备端文件位于应用数据目录下的
-  `bilimusic-testbed/profiles/<id>/run/{ready.json, exit.json, control.token}`，
-  均通过 `run-as <pkg> cat` 读取。profile 默认每次随机生成 `ephemeral-<hex>`，关闭时尝试
-  `run-as <pkg> rm -rf` 清理；`{mode: 'named', name}` 接受
+  宿主负责按 `launchId` 定位、校验 contract/profile/offline/TTL/未消费并一次性原子消费 bootstrap；
+  重复唤起、过期或无效请求必须拒绝且不接管已有会话（宿主侧行为，客户端在 fake adb 合同中模拟）。
+- 设备端文件位于应用数据目录 `bilimusic-testbed/profiles/<id>/` 下：
+  `marker.json`、`run/ready.json`、`run/exit.json`、`run/control.token`、
+  `run/bootstrap/<launchId>.json`、`run/launches/<launchId>.json`，均通过 `run-as <pkg>` 读写。
+  profile 默认每次随机生成 `ephemeral-<hex>`；`{mode: 'named', name}` 接受
   `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` 并在关闭时保留。
+- 等待 ready 时同时轮询本 `launchId` 的按次启动失败记录 `run/launches/<launchId>.json`
+  （`{contract, launchId, ok: false, code, reason, at}`），命中即报 `launch_failed` 并携带
+  `details.{reason, code}`，不 `force-stop`、不删除目录。reason 为 `lock_busy`（code 5）、
+  `bootstrap_invalid` / `bootstrap_expired` / `bootstrap_consumed`（code 2）或 `startup_failed`（code 3）。
 - ready 记录必须报告 `platform: 'android'`、合法端口并与期望的 `hostVersion` / 已知
   `hostApiVersion` 一致（不匹配报 `testbed_version_mismatch`）；轮询超时报 `ready_timeout`。
+  客户端只接受 `ready.launchId` 与本任务 `launchId` 一致且 marker 归属匹配的 ready 记录，并以此确认
+  实例归属；Android 宿主必须上报 `launchId`，缺少 `launchId` 或携带其它 `launchId` 的 ready 记录会被
+  忽略并继续轮询（fail-closed），超时报 `ready_timeout`。
+  宿主按次启动失败记录（`run/launches/<launchId>.json`）的 `reason` 仅限 `lock_busy` /
+  `bootstrap_invalid` / `bootstrap_expired` / `bootstrap_consumed` / `startup_failed`，其它值按
+  `protocol_error` 处理；客户端自身诊断（如 `profile_owner_mismatch`）使用 `details.diagnostic`。
   客户端使用设备端固定的 `run/control.token` 路径，忽略 ready 中仅用于本地协议的 `tokenFile`。
 - 控制端口通过 `adb forward tcp:0 tcp:<ready.port>`（不支持时回退到本机空闲端口 +
   `adb forward tcp:<port> ...`）绑定 loopback，并把 ready 中的 WebSocket URL 重写为
@@ -190,14 +202,22 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
 - `Testbed.close(): Promise<TestbedCloseResult>` 幂等；返回 `{observed: 'process' | 'record' | 'none', code?, reason?}`。
   Android 关闭时先关闭本客户端创建的 CDP 会话/配置，再对仍打开的会话发送 `shutdown(0)`，
   最多等待约 3 秒读取 `<profile>/run/exit.json`（原子写入的
-  `{contract, instanceId, code, reason, at}`；`code` 为 `0..125` 整数，合同与 `instanceId` 校验）。
-  读到记录返回 `{observed: 'record', code, reason}`。
-- 若本应有 shutdown 的打开会话未写出 exit 记录（例如进程被强杀），清理后抛出
-  `terminated_without_record`。没有打开会话时只读取一次现有 exit 记录；没有记录则清理并返回
-  `{observed: 'none'}`。
-- 清理顺序：移除全部 `adb forward`；仅当本客户端启动过且进程仍在运行时对目标包执行
-  `am force-stop`（通过 `pidof <pkg>` 与 `pidof <pkg>:plugin_renderer` 发现，失败回退 `ps -A`）；
-  删除 ephemeral profile；对客户端启动且未设置 `keepRunning` 的 AVD 执行 `adb emu kill`/终止进程。
+  `{contract, instanceId, launchId?, code, reason, at}`；`code` 为 `0..125` 整数）。
+  客户端只归属 `instanceId` 匹配、且当 ready 带 `launchId` 时 `launchId` 与 owner 一致的 exit 记录；
+  属于其它 launch/任务的记录会被忽略。读到归属记录返回 `{observed: 'record', code, reason}`。
+- 若本应有 shutdown 的打开会话未写出归属 exit 记录（例如进程被强杀、崩溃或记录不属于本任务），
+  清理后抛出 `terminated_without_record`，不根据进程状态推断退出码。没有打开会话时只读取一次现有
+  exit 记录；没有归属记录则清理并返回 `{observed: 'none'}`。
+- 清理顺序：始终移除全部 `adb forward`；清理前对本次已确认归属的实例重新校验
+  `<profile>/marker.json` 仍匹配当前 profile/包名、该 profile 的 `run/ready.json` 仍报告本任务
+  `launchId` 与已连接 `instanceId`，并发现目标包当前进程（`pidof <pkg>` /
+  `pidof <pkg>:plugin_renderer`，失败回退 `ps -A`）。仅当这些校验全部通过时才继续：
+  若存活 pids 包含已连接 ready 的 `pid`，对其执行 `am force-stop` 并删除 ephemeral profile；
+  若存活 pids 不包含该 `pid`（例如本任务实例已崩溃/退出，同包由另一 launchId 的新实例运行），
+  不 `force-stop`、不删除任何目录，保留另一实例的进程与文件；若目标包已无存活进程，不发
+  `force-stop`，在 marker 与 ready 归属仍匹配时删除本任务的 ephemeral profile。归属未确认
+  （启动失败、ready 超时、双任务被已有实例拒绝、ready 无 `launchId`）或任一校验失败时不得强停
+  已有实例、不得删除目录。对客户端启动且未设置 `keepRunning` 的 AVD 仍执行 `adb emu kill`/终止进程。
   清理不执行 uninstall、clear 或删除命名 profile。
 
 ### CDP 辅助
@@ -307,7 +327,9 @@ Android 与 CDP 相关错误码：`adb_unavailable`、`device_not_found`、`devi
 - Grant 当前合同为 `{name, scope?}`（宿主 `deny_unknown_fields`）；`allowDangerous`/审计扩展属于宿主 DEV-02b，客户端暂不发送或校验，保留扩展点；
 - 共享合同场景 fixture 由 `testbed-contract-fixtures` 提供；本包的 stub 合同测试目前为客户端内部实现，fixture 落地后需按固定 revision/hash 引入并对齐共享场景 ID。测试、fixture 与文档示例不得引用本机绝对路径、worktree 或本地开发目录；需要外部文件时使用相对占位路径或固定 upstream commit/version 的 pinned 副本（校验 hash）或公开地址。
 - Android 第一版仅由 fake adb/runtime 单元与 stub 合同测试覆盖，尚未在真实设备/模拟器上执行 E2E；无设备的 CI 必须显式跳过并记录该 gap，不能以 fake 测试冒充真机通过。
-- Android bootstrap 载体当前选用 intent extra `bilimusic.plugin.testbed.bootstrap`（`am start --es`），APK sidecar 位置当前选用 `<apk>.sidecar.json` 并回退 `<apk>.json`；两项是**客户端尚未与宿主实现对齐的假设**，待 licpp 宿主 spike 最终确认（intent extras 或 `run-as` 私有文件；sidecar 位置/命名），若宿主采用其它方案需同步更新客户端、fixtures 与本矩阵。
+- Android bootstrap 使用 `run-as` 私有文件 `<profile>/run/bootstrap/<launchId>.json`，Intent 仅传一次性 `bilimusic.plugin.testbed.launchId`；启动失败记录、宿主全局单实例锁、bootstrap 一次性消费/TTL、profile marker 写入与 exit 记录归属均已在客户端实现并由 fake adb 合同测试覆盖（含双任务 `launch-single-instance-dual-task` 场景），但宿主侧对应行为与真实设备/模拟器 E2E 仍待 Android 宿主实现后验证，客户端 fake 测试不代表真机通过。
+- Android 在归属未确认时按合同保守清理，不 `force-stop`、不删除 ephemeral profile；被拒绝的第二次启动或失败启动可能遗留空的临时 profile 目录，v1 接受该行为，需宿主/后续清理工具按 marker 回收。Android 宿主必须上报 `ready.launchId`；缺少 `launchId` 的 ready 按 fail-closed 忽略并在超时后报 `ready_timeout`。APK sidecar 旧 `<apk>.json` 回退在本阶段保留，计划在 Android 宿主 canonical `<apk>.sidecar.json` 落地后的下一个小版本移除。
+- Android sidecar 规范路径为 `<apk>.sidecar.json`，旧 `<apk>.json` 仅作兼容回退并已弃用。
 - 默认 CDP connector 只能通过 Playwright 公共 Page API 的 URL/title 映射目标，无法读取 CDP target id；同一端点上 URL 与 title 均相同的多个页面、或目标不是 page/webview 时会 fail-closed 报 `cdp_target_not_found`，需使用自定义 connector（明确 gap）。
 - Android 关闭时仅对仍打开的会话发送 `shutdown` 才等待 exit 记录；若调用方先手动关闭了会话再调用 `Testbed.close()`，客户端只读取一次已有 `exit.json`，没有记录时返回 `{observed: 'none'}` 并执行清理。
 

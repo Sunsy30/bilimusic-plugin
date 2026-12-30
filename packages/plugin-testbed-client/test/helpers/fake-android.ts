@@ -18,13 +18,24 @@ export interface FakeAdbCall {
   args: string[]
 }
 
+export interface FakeBootstrapLaunch {
+  launchId: string
+  bootstrapPath?: string
+  bootstrap?: Record<string, unknown>
+}
+
 export interface FakeAndroidState {
   devices: FakeAndroidDevice[]
   installed: Record<string, FakeInstalledPackage>
   pids: Record<string, number[]>
-  readyText?: () => string | undefined
+  readyText?: (launchId?: string) => string | undefined
   exitRecordText?: () => string | undefined
   tokenText?: () => string | undefined
+  files: Map<string, string>
+  writtenPaths: string[]
+  launchIds: string[]
+  latestLaunchId?: string
+  onBootstrapLaunch?: (launch: FakeBootstrapLaunch) => void
   forwardPorts: Record<string, number>
   nextPort: number
   time: number
@@ -55,9 +66,11 @@ export interface FakeAndroidOptions {
   devices?: FakeAndroidDevice[]
   installed?: Record<string, FakeInstalledPackage>
   pids?: Record<string, number[]>
-  readyText?: () => string | undefined
+  readyText?: (launchId?: string) => string | undefined
   exitRecordText?: () => string | undefined
   tokenText?: () => string | undefined
+  files?: Map<string, string>
+  onBootstrapLaunch?: (launch: FakeBootstrapLaunch) => void
   forwardPorts?: Record<string, number>
   bootCompleted?: boolean
   launchComponent?: string
@@ -80,23 +93,50 @@ function serializeFlags(debuggable: boolean | undefined): string {
   return debuggable === false ? 'flags=[ HAS_CODE ]' : 'flags=[ DEBUGGABLE HAS_CODE ]'
 }
 
+/** Reverses POSIX single-quote escaping applied by `shellQuote`. */
+function unquoteShellSingle(text: string): string {
+  const trimmed = text.trim()
+  if (!trimmed.startsWith("'") || !trimmed.endsWith("'")) return trimmed
+  return trimmed.slice(1, -1).replaceAll("'\\''", "'")
+}
+
 function runAsFile(state: FakeAndroidState, path: string): CommandResult {
+  const stored = state.files.get(path)
+  if (stored !== undefined) return result(stored)
   let text: string | undefined
-  if (path.endsWith('/run/ready.json')) text = state.readyText?.()
+  if (path.endsWith('/run/ready.json')) text = state.readyText?.(state.latestLaunchId)
   else if (path.endsWith('/run/exit.json')) text = state.exitRecordText?.()
   else if (path.endsWith('/run/control.token')) text = state.tokenText?.()
   if (text === undefined) return result('', 'cat: No such file\n', 1)
   return result(text)
 }
 
+function runAsShell(state: FakeAndroidState, script: string): CommandResult {
+  const writeMatch = /printf %s '([^']*)' \| base64 -d > '[^']*' && mv '[^']*' '([^']*)'$/u.exec(script)
+  if (writeMatch !== null) {
+    const encoded = writeMatch[1] ?? ''
+    const target = writeMatch[2] ?? ''
+    state.files.set(target, Buffer.from(encoded, 'base64').toString('utf8'))
+    state.writtenPaths.push(target)
+    return result()
+  }
+  return result('', 'unsupported run-as shell command\n', 1)
+}
+
 function runAsCommand(state: FakeAndroidState, command: string): CommandResult {
-  const parts = command.split(/\s+/u)
-  const packageName = parts[1]
+  const shellMatch = /^run-as (\S+) sh -c ([\s\S]+)$/u.exec(command)
+  const packageName = shellMatch?.[1] ?? command.split(/\s+/u)[1]
   const isInstalled = packageName !== undefined && state.installed[packageName] !== undefined
   if (!isInstalled) return result('', 'run-as: package not debuggable or not found\n', 1)
+  if (shellMatch !== null) return runAsShell(state, unquoteShellSingle(shellMatch[2] ?? ''))
+  const parts = command.split(/\s+/u)
   if (parts[2] === 'cat' && parts[3] !== undefined) return runAsFile(state, parts.slice(3).join(' '))
   if (parts[2] === 'rm' && parts[3] === '-rf' && parts[4] !== undefined) {
-    state.removedPaths.push(parts.slice(4).join(' '))
+    const removed = parts.slice(4).join(' ')
+    state.removedPaths.push(removed)
+    for (const key of [...state.files.keys()]) {
+      if (key === removed || key.startsWith(`${removed}/`)) state.files.delete(key)
+    }
     return result()
   }
   return result('', 'unsupported run-as command\n', 1)
@@ -142,6 +182,20 @@ function resolveActivityOutput(state: FakeAndroidState, command: string): Comman
   return result(`priority=0\n${component}\n`)
 }
 
+function onLaunch(state: FakeAndroidState, launchId: string | undefined): void {
+  if (launchId === undefined || launchId.length === 0) return
+  state.launchIds.push(launchId)
+  state.latestLaunchId = launchId
+  const bootstrapPath = [...state.files.keys()].find(key => key.endsWith(`/run/bootstrap/${launchId}.json`))
+  const raw = bootstrapPath === undefined ? undefined : state.files.get(bootstrapPath)
+  const bootstrap = raw === undefined ? undefined : (JSON.parse(raw) as Record<string, unknown>)
+  state.onBootstrapLaunch?.({
+    launchId,
+    ...(bootstrapPath === undefined ? {} : {bootstrapPath}),
+    ...(bootstrap === undefined ? {} : {bootstrap})
+  })
+}
+
 function startApp(state: FakeAndroidState, command: string): CommandResult {
   if (state.launchResult !== undefined) return state.launchResult
   const match = /am start -n ([^\s]+)/u.exec(command)
@@ -150,6 +204,8 @@ function startApp(state: FakeAndroidState, command: string): CommandResult {
   if (state.installed[packageName] === undefined) {
     return result('Error: Activity class does not exist.\n', '', 0)
   }
+  const launchMatch = /--es bilimusic\.plugin\.testbed\.launchId (\S+)/u.exec(command)
+  onLaunch(state, launchMatch === null ? undefined : unquoteShellSingle(launchMatch[1] ?? ''))
   return result(`Starting: Intent { cmp=${component} }\n`)
 }
 
@@ -261,6 +317,10 @@ export function createFakeAndroid(options: FakeAndroidOptions = {}): {
     ...(options.readyText === undefined ? {} : {readyText: options.readyText}),
     ...(options.exitRecordText === undefined ? {} : {exitRecordText: options.exitRecordText}),
     ...(options.tokenText === undefined ? {} : {tokenText: options.tokenText}),
+    files: options.files ?? new Map<string, string>(),
+    writtenPaths: [],
+    launchIds: [],
+    ...(options.onBootstrapLaunch === undefined ? {} : {onBootstrapLaunch: options.onBootstrapLaunch}),
     forwardPorts: options.forwardPorts ?? {},
     nextPort: 18080,
     time: 1_000_000,

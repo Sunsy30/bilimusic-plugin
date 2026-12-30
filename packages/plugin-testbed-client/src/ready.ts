@@ -50,6 +50,9 @@ function validateReadyOptionalFields(value: Record<string, unknown>): void {
   if (value.platform !== undefined && (typeof value.platform !== 'string' || value.platform.length === 0)) {
     throw new TestbedError('invalid_ready_file', 'testbed ready record platform is invalid')
   }
+  if (value.launchId !== undefined && (typeof value.launchId !== 'string' || value.launchId.length === 0)) {
+    throw new TestbedError('invalid_ready_file', 'testbed ready record launchId is invalid')
+  }
   if (value.frontend !== undefined) validateReadyFrontend(value.frontend)
   if (value.url !== undefined && typeof value.url !== 'string') {
     throw new TestbedError('invalid_ready_file', 'testbed ready record url is invalid')

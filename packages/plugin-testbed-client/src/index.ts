@@ -14,10 +14,14 @@ export {isHiddenDeep} from './eval.js'
 export {Session} from './session.js'
 export {Testbed, createTestbed} from './testbed.js'
 export type {
+  AndroidLaunchDiagnostic,
+  AndroidProfileMarker,
   ExitRecord,
   HelloMessage,
   HiddenDeep,
   HiddenDeepReason,
+  LaunchFailureReason,
+  LaunchFailureRecord,
   Raw,
   ReadyRecord,
   TestbedCapabilities,

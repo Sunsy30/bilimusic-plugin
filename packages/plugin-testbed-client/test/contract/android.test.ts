@@ -10,6 +10,7 @@ import type {AndroidRuntime} from '../../src/hosts/android/runtime.js'
 import {resolveAdbExecutable} from '../../src/hosts/android/adb.js'
 import {selectAndroidDevice} from '../../src/hosts/android/device.js'
 import {AndroidHostAdapter} from '../../src/hosts/android/host.js'
+import {exitRecordOwnedBy, parseLaunchFailureRecord} from '../../src/hosts/android/files.js'
 import {createForward, rewriteForwardedWs} from '../../src/hosts/android/forward.js'
 import {createTestbedWithAdapters} from '../../src/testbed.js'
 import {StubTestbed, startStub, type StubHandler, type StubOptions} from '../helpers/stub-server.js'
@@ -86,6 +87,18 @@ function minimalReady(overrides: Partial<ReadyRecord> = {}): string {
     ...overrides
   }
   return JSON.stringify(record)
+}
+
+function androidReady(launchId: string | undefined, overrides: Partial<ReadyRecord> = {}): string {
+  return minimalReady({...overrides, ...(launchId === undefined ? {} : {launchId})})
+}
+
+function parseJsonObject(text: string | undefined): Record<string, unknown> {
+  const parsed = JSON.parse(text ?? '{}') as unknown
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error('expected a JSON object')
+  }
+  return parsed as Record<string, unknown>
 }
 
 interface ApkFixture {
@@ -198,7 +211,14 @@ async function setupStubAndroid(
       [pkg]: {versionName: '1.2.3', versionCode: 1, debuggable: true}
     },
     pids: {[pkg]: [100]},
-    readyText: () => minimalReady({...stub.readyRecord(), platform: 'android', tokenFile: 'run/control.token'}),
+    readyText: launchId =>
+      minimalReady({
+        ...stub.readyRecord(),
+        pid: 100,
+        platform: 'android',
+        tokenFile: 'run/control.token',
+        ...(launchId === undefined ? {} : {launchId})
+      }),
     tokenText: () => stub.token,
     forwardPorts: {[`tcp:${String(stub.port)}`]: stub.port, tcp: 0},
     ...options.fake
@@ -213,7 +233,8 @@ async function setupStubAndroid(
           instanceId: stub.instanceId,
           code,
           reason,
-          at: '2026-12-29T12:00:00Z'
+          at: '2026-12-29T12:00:00Z',
+          ...(state.latestLaunchId === undefined ? {} : {launchId: state.latestLaunchId})
         })
       state.pids = {}
       return {result: {ok: true}}
@@ -425,7 +446,7 @@ describe('Android APK and package preparation', () => {
     const apk = await writeApk({}, {sidecarName: 'app-debug.apk.json'})
     const {runtime, state} = createFakeAndroid({
       installed: {[apk.sidecar.applicationId]: {versionName: '1.2.3', versionCode: 1}},
-      readyText: () => minimalReady({identifier: apk.sidecar.applicationId}),
+      readyText: launchId => androidReady(launchId, {identifier: apk.sidecar.applicationId}),
       pids: {}
     })
     const host = await prepareWithFake(runtime, androidEnv({apk: {path: apk.path}}))
@@ -439,7 +460,7 @@ describe('Android APK and package preparation', () => {
     const apk = await writeApk({applicationId: pkg})
     const {runtime, state} = createFakeAndroid({
       installed: {},
-      readyText: () => minimalReady({identifier: pkg}),
+      readyText: launchId => androidReady(launchId, {identifier: pkg}),
       pids: {}
     })
     state.onInstall = () => {
@@ -464,7 +485,7 @@ describe('Android APK and package preparation', () => {
     const env = androidEnv({apk: {path: apk.path}}, {hostVersion: '1.2.3'})
     const preinstalled = createFakeAndroid({
       installed: {[pkg]: {versionName: '1.2.3-android', versionCode: 7, debuggable: true}},
-      readyText: () => minimalReady({identifier: pkg, hostVersion: '1.2.3'}),
+      readyText: launchId => androidReady(launchId, {identifier: pkg, hostVersion: '1.2.3'}),
       pids: {}
     })
     const host = await prepareWithFake(preinstalled.runtime, env)
@@ -473,7 +494,7 @@ describe('Android APK and package preparation', () => {
 
     const fresh = createFakeAndroid({
       installed: {},
-      readyText: () => minimalReady({identifier: pkg, hostVersion: '1.2.3'}),
+      readyText: launchId => androidReady(launchId, {identifier: pkg, hostVersion: '1.2.3'}),
       pids: {}
     })
     fresh.state.onInstall = () => {
@@ -507,7 +528,7 @@ describe('Android APK and package preparation', () => {
     old.state.onInstall = () => {
       old.state.installed[pkg] = {versionName: '1.2.3', versionCode: 1, debuggable: true}
     }
-    old.state.readyText = () => minimalReady({identifier: pkg})
+    old.state.readyText = launchId => androidReady(launchId, {identifier: pkg})
     old.state.pids = {}
     const host = await prepareWithFake(old.runtime, androidEnv({apk: {path: apk.path}}))
     expect(old.state.calls.some(call => call.args.includes('install'))).toBe(true)
@@ -551,7 +572,7 @@ describe('Android APK and package preparation', () => {
     })
     const {runtime, state} = createFakeAndroid({
       installed: {[v1]: {versionName: '1.0.0', versionCode: 1, debuggable: true}},
-      readyText: () => minimalReady({identifier: v2, hostVersion: '2.0.0'}),
+      readyText: launchId => androidReady(launchId, {identifier: v2, hostVersion: '2.0.0'}),
       pids: {}
     })
     state.onInstall = () => {
@@ -570,7 +591,7 @@ describe('Android APK and package preparation', () => {
         [v1]: {versionName: '1.0.0', versionCode: 1, debuggable: true},
         [v2]: {versionName: '2.0.0', versionCode: 2, debuggable: true}
       },
-      readyText: () => minimalReady({identifier: v2, hostVersion: '2.0.0'}),
+      readyText: launchId => androidReady(launchId, {identifier: v2, hostVersion: '2.0.0'}),
       pids: {}
     })
     const discovered = await prepareWithFake(
@@ -596,7 +617,7 @@ describe('Android APK and package preparation', () => {
 
     const selected = createFakeAndroid({
       installed: {[v1]: {versionName: '1.0.0', versionCode: 1, debuggable: true}},
-      readyText: () => minimalReady({identifier: v1, hostVersion: '1.0.0'}),
+      readyText: launchId => androidReady(launchId, {identifier: v1, hostVersion: '1.0.0'}),
       pids: {}
     })
     const hostByPackage = await prepareWithFake(selected.runtime, androidEnv({package: v1}, {hostVersion: '1.0.0'}))
@@ -616,7 +637,7 @@ describe('Android APK and package preparation', () => {
 
     const wrongPlatform = createFakeAndroid({
       installed: {[pkg]: {versionName: '1.2.3', versionCode: 1}},
-      readyText: () => minimalReady({identifier: pkg, platform: 'windows'}),
+      readyText: launchId => androidReady(launchId, {identifier: pkg, platform: 'windows'}),
       pids: {}
     })
     await expectCode(
@@ -626,7 +647,7 @@ describe('Android APK and package preparation', () => {
 
     const wrongVersion = createFakeAndroid({
       installed: {[pkg]: {versionName: '1.2.3', versionCode: 1}},
-      readyText: () => minimalReady({identifier: pkg, hostVersion: '1.2.4'}),
+      readyText: launchId => androidReady(launchId, {identifier: pkg, hostVersion: '1.2.4'}),
       pids: {}
     })
     await expectCode(
@@ -636,7 +657,7 @@ describe('Android APK and package preparation', () => {
 
     const wrongApi = createFakeAndroid({
       installed: {[pkg]: {versionName: '1.2.3', versionCode: 1}},
-      readyText: () => minimalReady({identifier: pkg, hostApiVersion: 3}),
+      readyText: launchId => androidReady(launchId, {identifier: pkg, hostApiVersion: 3}),
       pids: {}
     })
     await expectCode(prepareWithFake(wrongApi.runtime, androidEnv({apk: {path: apk.path}})), 'testbed_version_mismatch')
@@ -685,11 +706,27 @@ describe('Android lifecycle and cleanup over fake adb', () => {
     const launchCall = setup.state.calls.find(call => call.args.join(' ').includes('am start'))
     expect(launchCall).toBeDefined()
     const launchCommand = launchCall?.args.at(-1) ?? ''
-    expect(launchCommand).toContain('bilimusic.plugin.testbed.bootstrap')
-    expect(launchCommand).toContain(TESTBED_CONTRACT)
-    expect(launchCommand).toContain('"offline":true')
-    expect(launchCommand).toContain('"cdp":true')
-    expect(launchCommand).toContain('"idleTimeoutMs":60000')
+    expect(launchCommand).not.toContain('bilimusic.plugin.testbed.bootstrap')
+    const launchMatch = /--es bilimusic\.plugin\.testbed\.launchId '([0-9a-f]{32})'$/u.exec(launchCommand)
+    expect(launchMatch).not.toBeNull()
+    const launchId = launchMatch?.[1] ?? ''
+    expect(setup.state.launchIds).toEqual([launchId])
+    const bootstrapPath = setup.state.writtenPaths.find(path => path.endsWith(`/run/bootstrap/${launchId}.json`))
+    expect(bootstrapPath).toBeDefined()
+    const bootstrap = parseJsonObject(bootstrapPath === undefined ? undefined : setup.state.files.get(bootstrapPath))
+    expect(bootstrap).toMatchObject({
+      contract: TESTBED_CONTRACT,
+      launchId,
+      offline: true,
+      cdp: true,
+      idleTimeoutMs: 60_000
+    })
+    expect(String(bootstrap.profile)).toMatch(/^profiles\/ephemeral-[0-9a-f]{16}$/u)
+    expect(typeof bootstrap.createdAt).toBe('string')
+    const markerPath = [...setup.state.files.keys()].find(path => path.endsWith('/marker.json'))
+    const marker = parseJsonObject(markerPath === undefined ? undefined : setup.state.files.get(markerPath))
+    expect(marker).toMatchObject({contract: TESTBED_CONTRACT, applicationId: setup.packageName, mode: 'ephemeral'})
+    expect(String(marker.profileId)).toMatch(/^ephemeral-[0-9a-f]{16}$/u)
     const readyCall = setup.state.calls.find(call => call.args.join(' ').includes('/run/ready.json'))
     expect(readyCall).toBeDefined()
 
@@ -747,7 +784,7 @@ describe('Android lifecycle and cleanup over fake adb', () => {
     expect(kept.state.emulatorHandleStops).toBe(0)
   })
 
-  it('cleans up forwards, profile, running package and AVD after ready timeout', async () => {
+  it('stops the AVD after ready timeout but sends no force-stop or profile delete without confirmed ownership', async () => {
     const setup = await setupStubAndroid({
       fake: {
         readyText: () => undefined,
@@ -762,8 +799,8 @@ describe('Android lifecycle and cleanup over fake adb', () => {
       'ready_timeout'
     )
     expect(error.code).toBe('ready_timeout')
-    expect(setup.state.forceStopped).toEqual(['app.bilimusic.mobile.testbed.v1'])
-    expect(setup.state.removedPaths.some(path => path.includes('bilimusic-testbed/profiles/ephemeral-'))).toBe(true)
+    expect(setup.state.forceStopped).toEqual([])
+    expect(setup.state.removedPaths).toEqual([])
     expect(setup.state.emulatorStopCalls).toBe(1)
     expect(setup.state.emulatorHandleStops).toBe(1)
   })
@@ -810,12 +847,13 @@ describe('Android lifecycle and cleanup over fake adb', () => {
       fake: {installed: {'app.bilimusic.mobile.testbed.v1': {versionName: '1.2.3', versionCode: 1}}}
     })
     // Keep the ready record at the sidecar version while the hello reports another version.
-    wrongHelloVersion.state.readyText = () =>
+    wrongHelloVersion.state.readyText = launchId =>
       JSON.stringify({
         ...wrongHelloVersion.stub.readyRecord(),
         platform: 'android',
         hostVersion: '1.2.3',
-        tokenFile: 'run/control.token'
+        tokenFile: 'run/control.token',
+        ...(launchId === undefined ? {} : {launchId})
       })
     const helloEnv: E2eEnvironment = {...wrongHelloVersion.env}
     delete (helloEnv as {hostVersion?: string}).hostVersion
@@ -825,5 +863,332 @@ describe('Android lifecycle and cleanup over fake adb', () => {
     )
     cleanups.push(() => helloTestbed.close())
     await expectCode(helloTestbed.openSession({reset: false}), 'testbed_version_mismatch')
+  })
+
+  it('keeps the first session operable when a second launch fails with lock_busy (dual-task)', async () => {
+    const setup = await setupStubAndroid({
+      shutdownRecord: false,
+      fake: {readyText: () => undefined, pids: {'app.bilimusic.mobile.testbed.v1': [100]}}
+    })
+    const stub = setup.stub
+    let active: {launchId: string; instanceId: string; root: string} | undefined
+    let writtenExit: string | undefined
+    setup.state.onBootstrapLaunch = launch => {
+      const root = (launch.bootstrapPath ?? '').replace(/\/run\/bootstrap\/[^/]+$/u, '')
+      if (active === undefined) {
+        active = {launchId: launch.launchId, instanceId: 'dual-instance-a', root}
+        setup.state.files.set(
+          `${root}/run/ready.json`,
+          minimalReady({
+            ...stub.readyRecord(),
+            platform: 'android',
+            tokenFile: 'run/control.token',
+            instanceId: active.instanceId,
+            launchId: launch.launchId
+          })
+        )
+        return
+      }
+      setup.state.files.set(
+        `${root}/run/launches/${launch.launchId}.json`,
+        JSON.stringify({
+          contract: TESTBED_CONTRACT,
+          launchId: launch.launchId,
+          ok: false,
+          code: 5,
+          reason: 'lock_busy',
+          at: '2026-12-30T12:00:01Z'
+        })
+      )
+    }
+    stub.setHandler('shutdown', () => {
+      const current = active
+      if (current === undefined) return {error: {code: 'internal_error', message: 'no active instance'}}
+      writtenExit = JSON.stringify({
+        contract: TESTBED_CONTRACT,
+        instanceId: current.instanceId,
+        launchId: current.launchId,
+        code: 0,
+        reason: 'shutdown',
+        at: '2026-12-30T12:00:02Z'
+      })
+      setup.state.files.set(`${current.root}/run/exit.json`, writtenExit)
+      setup.state.pids = {}
+      return {result: {ok: true}}
+    })
+
+    // Task A launches, owns its instance, and can talk to the testbed.
+    const testbedA = await createTestbedWithAdapters(
+      {env: setup.env, readyTimeoutMs: 1000},
+      {android: adapterFor(setup.runtime)}
+    )
+    cleanups.push(() => testbedA.close())
+    expect(active).toBeDefined()
+    const launchA = active?.launchId ?? ''
+    const rootA = active?.root ?? ''
+    const sessionA = await testbedA.openSession({reset: false})
+    expect((await sessionA.state()).installed).toEqual([])
+
+    // Task B wakes the same package while A holds the single-instance lock.
+    const error = await expectCode(
+      createTestbedWithAdapters({env: setup.env, readyTimeoutMs: 1000}, {android: adapterFor(setup.runtime)}),
+      'launch_failed'
+    )
+    expect(error.details).toMatchObject({reason: 'lock_busy', code: 5})
+    expect(setup.state.launchIds).toHaveLength(2)
+    const launchB = setup.state.launchIds[1] ?? ''
+    expect(launchB).not.toBe(launchA)
+    expect(setup.state.forceStopped).toEqual([])
+    expect(setup.state.removedPaths).toEqual([])
+    expect(setup.state.pids[setup.packageName]).toEqual([100])
+    // B's failure is recorded per request; A's files stay intact.
+    const failurePath = [...setup.state.files.keys()].find(key => key.endsWith(`/run/launches/${launchB}.json`))
+    expect(failurePath).toBeDefined()
+    expect(parseJsonObject(setup.state.files.get(`${rootA}/run/ready.json`))).toMatchObject({
+      instanceId: 'dual-instance-a',
+      launchId: launchA
+    })
+    expect(setup.state.files.has(`${rootA}/run/exit.json`)).toBe(false)
+
+    // A's session remains operable after B failed.
+    expect((await sessionA.state()).active).toEqual([])
+
+    const resultA = await testbedA.close()
+    expect(resultA).toEqual({observed: 'record', code: 0, reason: 'shutdown'})
+    expect(parseJsonObject(writtenExit)).toMatchObject({instanceId: 'dual-instance-a', launchId: launchA})
+    expect(setup.state.removedPaths).toEqual([rootA])
+    expect(setup.state.forceStopped).toEqual([])
+    expect([...setup.state.files.keys()].some(key => key.endsWith(`/run/bootstrap/${launchB}.json`))).toBe(true)
+  })
+
+  it('reports per-request launch failure records without touching packages or profiles', async () => {
+    for (const failure of [
+      {reason: 'bootstrap_invalid', code: 2},
+      {reason: 'bootstrap_expired', code: 2},
+      {reason: 'bootstrap_consumed', code: 2},
+      {reason: 'startup_failed', code: 3}
+    ]) {
+      const setup = await setupStubAndroid({
+        fake: {
+          readyText: () => undefined,
+          pids: {'app.bilimusic.mobile.testbed.v1': [100]},
+          installed: {'app.bilimusic.mobile.testbed.v1': {versionName: '1.2.3', versionCode: 1}}
+        }
+      })
+      setup.state.onBootstrapLaunch = launch => {
+        const root = (launch.bootstrapPath ?? '').replace(/\/run\/bootstrap\/[^/]+$/u, '')
+        setup.state.files.set(
+          `${root}/run/launches/${launch.launchId}.json`,
+          JSON.stringify({
+            contract: TESTBED_CONTRACT,
+            launchId: launch.launchId,
+            ok: false,
+            code: failure.code,
+            reason: failure.reason,
+            at: '2026-12-30T12:00:01Z'
+          })
+        )
+      }
+      const error = await expectCode(
+        createTestbedWithAdapters({env: setup.env, readyTimeoutMs: 1000}, {android: adapterFor(setup.runtime)}),
+        'launch_failed'
+      )
+      expect(error.details).toMatchObject({reason: failure.reason, code: failure.code})
+      expect(setup.state.forceStopped).toEqual([])
+      expect(setup.state.removedPaths).toEqual([])
+      expect(setup.state.pids[setup.packageName]).toEqual([100])
+    }
+  })
+
+  it('does not adopt a ready record that reports another launchId', async () => {
+    const setup = await setupStubAndroid({
+      fake: {
+        readyText: () => undefined,
+        pids: {'app.bilimusic.mobile.testbed.v1': [100]}
+      }
+    })
+    setup.state.readyText = () =>
+      JSON.stringify({
+        ...setup.stub.readyRecord(),
+        platform: 'android',
+        tokenFile: 'run/control.token',
+        launchId: 'a'.repeat(32)
+      })
+    await expectCode(
+      createTestbedWithAdapters({env: setup.env, readyTimeoutMs: 250}, {android: adapterFor(setup.runtime)}),
+      'ready_timeout'
+    )
+    expect(setup.state.forceStopped).toEqual([])
+    expect(setup.state.removedPaths).toEqual([])
+  })
+
+  it('re-validates the profile marker before force-stop and temp profile deletion', async () => {
+    const setup = await setupStubAndroid({shutdownRecord: false})
+    const testbed = await createTestbedWithAdapters(
+      {env: setup.env, readyTimeoutMs: 1000},
+      {android: adapterFor(setup.runtime)}
+    )
+    cleanups.push(() => testbed.close())
+    await testbed.openSession({reset: false})
+    const markerPath = [...setup.state.files.keys()].find(path => path.endsWith('/marker.json')) ?? ''
+    const marker = parseJsonObject(setup.state.files.get(markerPath))
+    setup.state.files.set(markerPath, JSON.stringify({...marker, profileId: 'another-profile'}))
+    await expectCode(testbed.close(), 'terminated_without_record')
+    expect(setup.state.forceStopped).toEqual([])
+    expect(setup.state.removedPaths).toEqual([])
+    expect(setup.state.pids[setup.packageName]).toEqual([100])
+  })
+
+  it('ignores exit records owned by another launch and never infers an exit code', async () => {
+    const setup = await setupStubAndroid({shutdownRecord: false})
+    const testbed = await createTestbedWithAdapters(
+      {env: setup.env, readyTimeoutMs: 1000},
+      {android: adapterFor(setup.runtime)}
+    )
+    cleanups.push(() => testbed.close())
+    await testbed.openSession({reset: false})
+    setup.stub.setHandler('shutdown', () => {
+      setup.state.exitRecordText = () =>
+        JSON.stringify({
+          contract: TESTBED_CONTRACT,
+          instanceId: setup.stub.instanceId,
+          launchId: 'f'.repeat(32),
+          code: 0,
+          reason: 'shutdown',
+          at: '2026-12-30T12:00:02Z'
+        })
+      return {result: {ok: true}}
+    })
+    await expectCode(testbed.close(), 'terminated_without_record')
+    expect(setup.state.forceStopped).toEqual([setup.packageName])
+    expect(setup.state.removedPaths.some(path => path.includes('bilimusic-testbed/profiles/ephemeral-'))).toBe(true)
+  })
+
+  it('fails closed on a ready record without launchId instead of adopting it', async () => {
+    const setup = await setupStubAndroid({shutdownRecord: false})
+    setup.state.readyText = () =>
+      JSON.stringify({
+        ...setup.stub.readyRecord(),
+        pid: 100,
+        platform: 'android',
+        tokenFile: 'run/control.token'
+      })
+    await expectCode(
+      createTestbedWithAdapters({env: setup.env, readyTimeoutMs: 250}, {android: adapterFor(setup.runtime)}),
+      'ready_timeout'
+    )
+    expect(setup.state.forceStopped).toEqual([])
+    expect(setup.state.removedPaths).toEqual([])
+    expect(setup.state.pids[setup.packageName]).toEqual([100])
+  })
+
+  it('reports client-side marker diagnostics outside the host launch-failure reasons', async () => {
+    const setup = await setupStubAndroid({fake: {readyText: () => undefined}})
+    setup.state.onBootstrapLaunch = () => {
+      const markerPath = [...setup.state.files.keys()].find(path => path.endsWith('/marker.json'))
+      if (markerPath === undefined) return
+      const marker = parseJsonObject(setup.state.files.get(markerPath))
+      setup.state.files.set(markerPath, JSON.stringify({...marker, profileId: 'another-profile'}))
+      setup.state.readyText = launchId => androidReady(launchId, {pid: 100, instanceId: setup.stub.instanceId})
+    }
+    const error = await expectCode(
+      createTestbedWithAdapters({env: setup.env, readyTimeoutMs: 1000}, {android: adapterFor(setup.runtime)}),
+      'launch_failed'
+    )
+    const details = error.details as Record<string, unknown> | undefined
+    expect(details).toMatchObject({diagnostic: 'profile_owner_mismatch'})
+    expect(details === undefined ? 'missing' : 'reason' in details).toBe(false)
+    expect(setup.state.forceStopped).toEqual([])
+    expect(setup.state.removedPaths).toEqual([])
+  })
+
+  it('does not stop the package or delete a profile when another instance is running after this launch exited', async () => {
+    const setup = await setupStubAndroid({shutdownRecord: false})
+    const testbed = await createTestbedWithAdapters(
+      {env: setup.env, readyTimeoutMs: 1000},
+      {android: adapterFor(setup.runtime)}
+    )
+    cleanups.push(() => testbed.close())
+    await testbed.openSession({reset: false})
+    const launchA = setup.state.launchIds[0] ?? ''
+    const markerPath = [...setup.state.files.keys()].find(path => path.endsWith('/marker.json')) ?? ''
+    const rootA = markerPath.replace(/\/marker\.json$/u, '')
+    setup.state.files.set(
+      `${rootA}/run/ready.json`,
+      androidReady(launchA, {pid: 100, instanceId: setup.stub.instanceId})
+    )
+    // A's instance exited without cleanup; B now runs the same package on a new
+    // ephemeral profile with a different launchId and pid.
+    const launchB = 'b'.repeat(32)
+    const rootB = 'bilimusic-testbed/profiles/ephemeral-bbbbbbbbbbbbbbbb'
+    setup.state.files.set(
+      `${rootB}/marker.json`,
+      JSON.stringify({
+        contract: TESTBED_CONTRACT,
+        profileId: 'ephemeral-bbbbbbbbbbbbbbbb',
+        applicationId: setup.packageName,
+        mode: 'ephemeral',
+        createdAt: '2026-12-30T12:00:00Z'
+      })
+    )
+    setup.state.files.set(`${rootB}/run/ready.json`, androidReady(launchB, {pid: 200, instanceId: 'dual-instance-b'}))
+    setup.state.pids = {[setup.packageName]: [200]}
+    await expectCode(testbed.close(), 'terminated_without_record')
+    expect(setup.state.forceStopped).toEqual([])
+    expect(setup.state.removedPaths).toEqual([])
+    expect(setup.state.pids[setup.packageName]).toEqual([200])
+    expect(setup.state.files.has(`${rootA}/run/ready.json`)).toBe(true)
+    expect(setup.state.files.has(`${rootB}/marker.json`)).toBe(true)
+    expect(setup.state.files.has(`${rootB}/run/ready.json`)).toBe(true)
+  })
+
+  it('does not stop or delete when the profile ready record no longer carries this launchId', async () => {
+    const setup = await setupStubAndroid({shutdownRecord: false})
+    const testbed = await createTestbedWithAdapters(
+      {env: setup.env, readyTimeoutMs: 1000},
+      {android: adapterFor(setup.runtime)}
+    )
+    cleanups.push(() => testbed.close())
+    await testbed.openSession({reset: false})
+    const markerPath = [...setup.state.files.keys()].find(path => path.endsWith('/marker.json')) ?? ''
+    const root = markerPath.replace(/\/marker\.json$/u, '')
+    setup.state.files.set(
+      `${root}/run/ready.json`,
+      androidReady('c'.repeat(32), {pid: 100, instanceId: setup.stub.instanceId})
+    )
+    await expectCode(testbed.close(), 'terminated_without_record')
+    expect(setup.state.forceStopped).toEqual([])
+    expect(setup.state.removedPaths).toEqual([])
+    expect(setup.state.pids[setup.packageName]).toEqual([100])
+  })
+
+  it('keeps host launch-failure records and legacy exit ownership fail-closed', () => {
+    const legacy = {
+      contract: TESTBED_CONTRACT,
+      instanceId: 'legacy-instance',
+      code: 0,
+      reason: 'shutdown',
+      at: '2026-12-30T12:00:00Z'
+    }
+    expect(exitRecordOwnedBy(legacy, 'legacy-instance', undefined)).toBe(true)
+    expect(exitRecordOwnedBy({...legacy, launchId: 'a'.repeat(32)}, 'legacy-instance', undefined)).toBe(false)
+    expect(exitRecordOwnedBy(legacy, 'legacy-instance', 'a'.repeat(32))).toBe(false)
+    expect(exitRecordOwnedBy({...legacy, launchId: 'a'.repeat(32)}, 'legacy-instance', 'a'.repeat(32))).toBe(true)
+    const launchId = 'a'.repeat(32)
+    expectSyncCode(
+      () =>
+        parseLaunchFailureRecord(
+          JSON.stringify({
+            contract: TESTBED_CONTRACT,
+            launchId,
+            ok: false,
+            code: 2,
+            reason: 'profile_owner_mismatch',
+            at: '2026-12-30T12:00:00Z'
+          }),
+          launchId
+        ),
+      'protocol_error'
+    )
   })
 })

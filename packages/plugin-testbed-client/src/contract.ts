@@ -138,6 +138,8 @@ export interface ReadyRecord {
   frontend: TestbedFrontend
   capabilities: TestbedCapabilities
   environment: TestbedEnvironment
+  /** One-time launch request id reported by hosts that support launch ownership (Android). */
+  launchId?: string
 }
 
 /** Exit record written atomically to `<profile>/run/exit.json`. */
@@ -147,5 +149,47 @@ export interface ExitRecord {
   code: number
   reason: string
   at: string
+  /** Owner launch request id; hosts that support launch ownership write it. */
+  launchId?: string
   [key: string]: unknown
+}
+
+export const LAUNCH_FAILURE_REASONS = [
+  'lock_busy',
+  'bootstrap_invalid',
+  'bootstrap_expired',
+  'bootstrap_consumed',
+  'startup_failed'
+] as const
+
+/** Reasons an Android host reports a per-request launch failure. */
+export type LaunchFailureReason = (typeof LAUNCH_FAILURE_REASONS)[number]
+
+/**
+ * Client-side diagnostics reported in `launch_failed` details. Kept separate
+ * from the host launch-failure vocabulary, which is restricted to
+ * `LaunchFailureReason` values from per-request failure records.
+ */
+export type AndroidLaunchDiagnostic = 'profile_owner_mismatch'
+
+/**
+ * Per-request launch failure record written atomically to
+ * `<profile>/run/launches/<launchId>.json` before the host holds an instance.
+ */
+export interface LaunchFailureRecord {
+  contract: string
+  launchId: string
+  ok: false
+  code: number
+  reason: LaunchFailureReason
+  at: string
+}
+
+/** Profile ownership marker written to `<profile>/marker.json`. */
+export interface AndroidProfileMarker {
+  contract: string
+  profileId: string
+  applicationId: string
+  mode: string
+  createdAt: string
 }

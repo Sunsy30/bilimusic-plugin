@@ -1,23 +1,32 @@
 import {TESTBED_CONTRACT} from '../../contract.js'
 import {TestbedError} from '../../errors.js'
+import {shellQuote} from './adb.js'
 
-const BOOTSTRAP_EXTRA = 'bilimusic.plugin.testbed.bootstrap'
+const LAUNCH_ID_EXTRA = 'bilimusic.plugin.testbed.launchId'
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000
 
-/** Bootstrap payload passed to the Android testbed entrypoint. */
+/** Bootstrap payload written to `<profile>/run/bootstrap/<launchId>.json`. */
 export interface AndroidBootstrap {
   contract: string
+  launchId: string
   profile: string
   offline: true
+  cdp: boolean
+  idleTimeoutMs: number
+  createdAt: string
+}
+
+/** Normalized bootstrap options independent of a launch request. */
+export interface AndroidBootstrapOptions {
   cdp: boolean
   idleTimeoutMs: number
 }
 
 /** Validates and normalizes Android bootstrap options. */
-export function buildAndroidBootstrap(
-  profileId: string,
-  options: {cdp?: boolean; idleTimeoutMs?: number}
-): AndroidBootstrap {
+export function normalizeAndroidBootstrapOptions(options: {
+  cdp?: boolean
+  idleTimeoutMs?: number
+}): AndroidBootstrapOptions {
   const cdp = options.cdp ?? true
   if (typeof cdp !== 'boolean') {
     throw new TestbedError('invalid_argument', 'Android cdp option must be a boolean')
@@ -26,12 +35,22 @@ export function buildAndroidBootstrap(
   if (typeof idleTimeoutMs !== 'number' || !Number.isInteger(idleTimeoutMs) || idleTimeoutMs <= 0) {
     throw new TestbedError('invalid_argument', 'Android idleTimeoutMs must be a positive integer')
   }
+  return {cdp, idleTimeoutMs}
+}
+
+/** Builds the one-time bootstrap payload for one launch request. */
+export function buildAndroidBootstrap(
+  profileId: string,
+  options: AndroidBootstrapOptions & {launchId: string; createdAt: string}
+): AndroidBootstrap {
   return {
     contract: TESTBED_CONTRACT,
+    launchId: options.launchId,
     profile: `profiles/${profileId}`,
     offline: true,
-    cdp,
-    idleTimeoutMs
+    cdp: options.cdp,
+    idleTimeoutMs: options.idleTimeoutMs,
+    createdAt: options.createdAt
   }
 }
 
@@ -54,9 +73,9 @@ export async function resolveLaunchComponent(
   return `${packageName}/.MainActivity`
 }
 
-/** Builds the `am start` command carrying the bootstrap intent extra. */
-export function buildLaunchCommand(component: string, bootstrap: AndroidBootstrap): string {
-  return `am start -n ${component} --es ${BOOTSTRAP_EXTRA} '${JSON.stringify(bootstrap).replaceAll("'", "'\\''")}'`
+/** Builds the `am start` command that only wakes the app with the one-time launchId. */
+export function buildLaunchCommand(component: string, launchId: string): string {
+  return `am start -n ${component} --es ${LAUNCH_ID_EXTRA} ${shellQuote(launchId)}`
 }
 
 function hasErrorLine(output: string): boolean {

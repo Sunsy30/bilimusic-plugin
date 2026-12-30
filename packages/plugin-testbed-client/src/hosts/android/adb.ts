@@ -79,6 +79,26 @@ export async function readRunAsFile(
   return result.stdout
 }
 
+/** Atomically writes an app-private file relative to the package data directory via `run-as`. */
+export async function writeRunAsFile(
+  adb: AdbTool,
+  serial: string,
+  packageName: string,
+  relativePath: string,
+  content: string
+): Promise<void> {
+  const directory = relativePath.includes('/') ? relativePath.slice(0, relativePath.lastIndexOf('/')) : '.'
+  const encoded = Buffer.from(content, 'utf8').toString('base64')
+  const temporaryPath = `${relativePath}.tmp`
+  const script = `umask 077 && mkdir -p ${shellQuote(directory)} && printf %s ${shellQuote(encoded)} | base64 -d > ${shellQuote(temporaryPath)} && mv ${shellQuote(temporaryPath)} ${shellQuote(relativePath)}`
+  const result = await runAdbShell(adb, serial, `run-as ${packageName} sh -c ${shellQuote(script)}`)
+  if (result.exitCode !== 0) {
+    throw new TestbedError('launch_failed', 'adb could not write an Android testbed file', {
+      details: {path: relativePath, exitCode: result.exitCode}
+    })
+  }
+}
+
 /** Removes an app-private path via `run-as`; callers only pass client-owned paths. */
 export async function removeRunAsPath(
   adb: AdbTool,
