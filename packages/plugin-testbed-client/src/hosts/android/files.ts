@@ -1,6 +1,6 @@
 import {randomBytes} from 'node:crypto'
 import type {AndroidProfileMarker, ExitRecord, LaunchFailureRecord} from '../../contract.js'
-import {TESTBED_CONTRACT} from '../../contract.js'
+import {LAUNCH_FAILURE_REASONS, TESTBED_CONTRACT} from '../../contract.js'
 import type {AndroidProfileOptions} from '../../environment.js'
 import {TestbedError} from '../../errors.js'
 
@@ -140,8 +140,10 @@ export function exitRecordOwnedBy(
   launchId: string | undefined
 ): boolean {
   if (instanceId !== undefined && record.instanceId !== instanceId) return false
-  if (launchId !== undefined && record.launchId !== launchId) return false
-  return true
+  if (launchId !== undefined) return record.launchId === launchId
+  // A legacy owner that did not report launchId must not adopt a record written
+  // by a launch-aware owner.
+  return record.launchId === undefined
 }
 
 /** Parses and validates a per-request launch failure record. */
@@ -156,7 +158,7 @@ export function parseLaunchFailureRecord(text: string, expectedLaunchId: string)
   if (typeof parsed.code !== 'number' || !Number.isInteger(parsed.code) || parsed.code < 0 || parsed.code > 125) {
     throw new TestbedError('protocol_error', 'testbed launch failure record has an invalid code')
   }
-  if (typeof parsed.reason !== 'string' || parsed.reason.length === 0) {
+  if (typeof parsed.reason !== 'string' || !(LAUNCH_FAILURE_REASONS as readonly string[]).includes(parsed.reason)) {
     throw new TestbedError('protocol_error', 'testbed launch failure record has an invalid reason')
   }
   parseRecordTime(parsed.at, 'testbed launch failure record')

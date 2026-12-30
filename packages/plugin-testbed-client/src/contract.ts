@@ -154,13 +154,23 @@ export interface ExitRecord {
   [key: string]: unknown
 }
 
+export const LAUNCH_FAILURE_REASONS = [
+  'lock_busy',
+  'bootstrap_invalid',
+  'bootstrap_expired',
+  'bootstrap_consumed',
+  'startup_failed'
+] as const
+
 /** Reasons an Android host reports a per-request launch failure. */
-export type LaunchFailureReason =
-  | 'lock_busy'
-  | 'bootstrap_invalid'
-  | 'bootstrap_expired'
-  | 'bootstrap_consumed'
-  | 'startup_failed'
+export type LaunchFailureReason = (typeof LAUNCH_FAILURE_REASONS)[number]
+
+/**
+ * Client-side diagnostics reported in `launch_failed` details. Kept separate
+ * from the host launch-failure vocabulary, which is restricted to
+ * `LaunchFailureReason` values from per-request failure records.
+ */
+export type AndroidLaunchDiagnostic = 'profile_owner_mismatch'
 
 /**
  * Per-request launch failure record written atomically to
@@ -171,7 +181,7 @@ export interface LaunchFailureRecord {
   launchId: string
   ok: false
   code: number
-  reason: string
+  reason: LaunchFailureReason
   at: string
 }
 

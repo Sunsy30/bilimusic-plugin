@@ -66,6 +66,8 @@ class AndroidResources {
   readonly forwards = new Map<number, TrackedForward>()
   /** True only after this task's launchId was reported by a validated ready record. */
   ownedInstance = false
+  /** Ready record accepted for this launch, retained for cleanup ownership checks. */
+  connectedReady?: ReadyRecord
   private cleanupPromise: Promise<unknown[]> | undefined
 
   constructor(
@@ -112,32 +114,73 @@ class AndroidResources {
         errors.push(error)
       }
     }
-    // Instance ownership must be re-confirmed against the profile marker before
-    // stopping the whole package or deleting the profile directory.
-    if (this.ownedInstance && (await verifyProfileMarker(this).catch(() => false))) {
-      await this.stopOwnedInstance(errors)
-    }
+    // Instance ownership must be re-confirmed against the profile marker, the
+    // profile's ready record and live process ids before stopping the package or
+    // deleting the profile directory.
+    const ownership = await inspectCleanupOwnership(this).catch(() => undefined)
+    if (ownership !== undefined) await this.stopOwnedInstance(errors, ownership)
     await stopEmulator(this.adb, this.device, errors)
     return errors
   }
 
-  private async stopOwnedInstance(errors: unknown[]): Promise<void> {
-    try {
-      if (await packageProcessRunning(this.adb, this.device.serial, this.packageName)) {
+  private async stopOwnedInstance(errors: unknown[], ownership: CleanupOwnership): Promise<void> {
+    if (ownership.ownedProcessAlive) {
+      try {
         const result = await runAdbShell(this.adb, this.device.serial, `am force-stop ${this.packageName}`, 5000)
         if (result.exitCode !== 0) {
           errors.push(new TestbedError('adb_unavailable', 'adb could not stop the Android testbed package'))
         }
+      } catch (error) {
+        errors.push(error)
       }
-    } catch (error) {
-      errors.push(error)
     }
     if (this.profile.mode !== 'ephemeral') return
+    // A running package process that is not this launch's pid belongs to another
+    // instance (for example a dual-task second launch); leave it and this profile alone.
+    if (ownership.packageProcessRunning && !ownership.ownedProcessAlive) return
     try {
       await removeRunAsPath(this.adb, this.device.serial, this.packageName, this.profile.rootRelative)
     } catch (error) {
       errors.push(error)
     }
+  }
+}
+
+interface CleanupOwnership {
+  ownedProcessAlive: boolean
+  packageProcessRunning: boolean
+}
+
+/**
+ * Re-checks that the connected instance still belongs to this launch before
+ * cleanup: the profile marker must match, the profile's own ready record must
+ * still report this launchId and the connected instanceId, and the live pids
+ * must include the connected ready pid whenever the package has a live process.
+ * A live process with a different pid belongs to another instance and blocks
+ * both force-stop and profile deletion.
+ */
+async function inspectCleanupOwnership(resources: AndroidResources): Promise<CleanupOwnership | undefined> {
+  const connected = resources.connectedReady
+  if (!resources.ownedInstance || connected === undefined) return undefined
+  if (!(await verifyProfileMarker(resources))) return undefined
+  const readyText = await readRunAsFile(
+    resources.adb,
+    resources.device.serial,
+    resources.packageName,
+    resources.profile.readyRelative
+  )
+  if (readyText === undefined) return undefined
+  let current: ReadyRecord
+  try {
+    current = parseReadyRecord(readyText)
+  } catch {
+    return undefined
+  }
+  if (current.launchId !== resources.launchId || current.instanceId !== connected.instanceId) return undefined
+  const pids = await discoverProcessPids(resources.adb, resources.device.serial, resources.packageName)
+  return {
+    ownedProcessAlive: pids.includes(connected.pid),
+    packageProcessRunning: pids.length > 0
   }
 }
 
@@ -158,13 +201,13 @@ async function ensureProfileMarker(resources: AndroidResources, createdAt: strin
     existing = await readProfileMarker(resources)
   } catch {
     throw new TestbedError('launch_failed', 'Android testbed profile marker is invalid', {
-      details: {reason: 'profile_owner_mismatch'}
+      details: {diagnostic: 'profile_owner_mismatch'}
     })
   }
   if (existing !== undefined) {
     if (!profileMarkerMatches(existing, resources.profile, resources.packageName)) {
       throw new TestbedError('launch_failed', 'Android testbed profile belongs to another owner', {
-        details: {reason: 'profile_owner_mismatch'}
+        details: {diagnostic: 'profile_owner_mismatch'}
       })
     }
     return
@@ -382,19 +425,18 @@ async function waitForAndroidReady(
     const text = await readRunAsFile(adb, device.serial, packageName, profile.readyRelative)
     if (text !== undefined) {
       const ready = parseReadyRecord(text)
-      const ownedByLaunch = ready.launchId === launchId
-      // A ready record carrying another launch's id belongs to a different request
-      // on the same profile; keep polling instead of taking over that instance.
-      if (ready.launchId === undefined || ownedByLaunch) {
+      // Only a ready record for this exact launchId can be adopted. Android hosts
+      // must report it; records without it or with another id belong to another
+      // request and are ignored while polling continues (fail-closed).
+      if (ready.launchId === launchId) {
         validateAndroidReady(ready, prepared, expectedHostVersion)
         if (!(await verifyProfileMarker(resources))) {
           throw new TestbedError('launch_failed', 'Android testbed profile marker does not match', {
-            details: {reason: 'profile_owner_mismatch', launchId}
+            details: {diagnostic: 'profile_owner_mismatch', launchId}
           })
         }
-        // Legacy hosts omit launchId; accept the ready record but never treat the
-        // instance as owned for force-stop or profile deletion.
-        resources.ownedInstance = ownedByLaunch
+        resources.ownedInstance = true
+        resources.connectedReady = ready
         return ready
       }
     }
@@ -483,14 +525,6 @@ async function discoverProcessPids(adb: AdbTool, serial: string, packageName: st
     for (const pid of await psPids(adb, serial, packageName)) pids.add(pid)
   }
   return [...pids].sort((left, right) => left - right)
-}
-
-async function packageProcessRunning(adb: AdbTool, serial: string, packageName: string): Promise<boolean> {
-  try {
-    return (await discoverProcessPids(adb, serial, packageName)).length > 0
-  } catch {
-    return false
-  }
 }
 
 async function discoverAndroidCdp(resources: AndroidResources, hello: HelloMessage): Promise<CdpConfig> {

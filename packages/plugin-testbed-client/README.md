@@ -165,7 +165,8 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
 
 - 每次启动请求生成一次性、不可猜测的 `launchId`（128-bit，32 位小写 hex）。客户端先校验或写入
   profile 归属标记 `<profile>/marker.json`（`{contract, profileId, applicationId, mode, createdAt}`），
-  已有标记与当前 profile/包名不匹配时报 `launch_failed`（`details.reason: 'profile_owner_mismatch'`）。
+  已有标记与当前 profile/包名不匹配时报 `launch_failed`（客户端诊断字段
+  `details.diagnostic: 'profile_owner_mismatch'`，与宿主按次启动失败记录的 `reason` 词表分开）。
 - 客户端通过 `cmd package resolve-activity --brief -c android.intent.category.LAUNCHER <pkg>` 解析入口
   （失败回退 `<pkg>/.MainActivity`），经 `run-as <pkg>` 将 bootstrap 以 0600 原子写入应用私有文件
   `<profile>/run/bootstrap/<launchId>.json`，内容为
@@ -186,8 +187,11 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
 - ready 记录必须报告 `platform: 'android'`、合法端口并与期望的 `hostVersion` / 已知
   `hostApiVersion` 一致（不匹配报 `testbed_version_mismatch`）；轮询超时报 `ready_timeout`。
   客户端只接受 `ready.launchId` 与本任务 `launchId` 一致且 marker 归属匹配的 ready 记录，并以此确认
-  实例归属；携带其它 `launchId` 的 ready 会被忽略并继续轮询。为兼容旧宿主，缺少 `launchId` 的 ready
-  仍可连接，但不会被认定为已确认归属（清理时保留保守行为，见下）。
+  实例归属；Android 宿主必须上报 `launchId`，缺少 `launchId` 或携带其它 `launchId` 的 ready 记录会被
+  忽略并继续轮询（fail-closed），超时报 `ready_timeout`。
+  宿主按次启动失败记录（`run/launches/<launchId>.json`）的 `reason` 仅限 `lock_busy` /
+  `bootstrap_invalid` / `bootstrap_expired` / `bootstrap_consumed` / `startup_failed`，其它值按
+  `protocol_error` 处理；客户端自身诊断（如 `profile_owner_mismatch`）使用 `details.diagnostic`。
   客户端使用设备端固定的 `run/control.token` 路径，忽略 ready 中仅用于本地协议的 `tokenFile`。
 - 控制端口通过 `adb forward tcp:0 tcp:<ready.port>`（不支持时回退到本机空闲端口 +
   `adb forward tcp:<port> ...`）绑定 loopback，并把 ready 中的 WebSocket URL 重写为
@@ -204,12 +208,17 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
 - 若本应有 shutdown 的打开会话未写出归属 exit 记录（例如进程被强杀、崩溃或记录不属于本任务），
   清理后抛出 `terminated_without_record`，不根据进程状态推断退出码。没有打开会话时只读取一次现有
   exit 记录；没有归属记录则清理并返回 `{observed: 'none'}`。
-- 清理顺序：始终移除全部 `adb forward`；仅当本次启动已通过 `ready.launchId` 确认实例归属、且清理前
-  重新校验 `<profile>/marker.json` 仍匹配当前 profile/包名时，才对仍在运行的目标包执行
-  `am force-stop`（通过 `pidof <pkg>` 与 `pidof <pkg>:plugin_renderer` 发现，失败回退 `ps -A`）
-  并删除 ephemeral profile。归属未确认（启动失败、ready 超时、双任务被已有实例拒绝、旧宿主无
-  `launchId`）或 marker 不匹配时不得强停已有实例、不得删除目录。对客户端启动且未设置
-  `keepRunning` 的 AVD 仍执行 `adb emu kill`/终止进程。清理不执行 uninstall、clear 或删除命名 profile。
+- 清理顺序：始终移除全部 `adb forward`；清理前对本次已确认归属的实例重新校验
+  `<profile>/marker.json` 仍匹配当前 profile/包名、该 profile 的 `run/ready.json` 仍报告本任务
+  `launchId` 与已连接 `instanceId`，并发现目标包当前进程（`pidof <pkg>` /
+  `pidof <pkg>:plugin_renderer`，失败回退 `ps -A`）。仅当这些校验全部通过时才继续：
+  若存活 pids 包含已连接 ready 的 `pid`，对其执行 `am force-stop` 并删除 ephemeral profile；
+  若存活 pids 不包含该 `pid`（例如本任务实例已崩溃/退出，同包由另一 launchId 的新实例运行），
+  不 `force-stop`、不删除任何目录，保留另一实例的进程与文件；若目标包已无存活进程，不发
+  `force-stop`，在 marker 与 ready 归属仍匹配时删除本任务的 ephemeral profile。归属未确认
+  （启动失败、ready 超时、双任务被已有实例拒绝、ready 无 `launchId`）或任一校验失败时不得强停
+  已有实例、不得删除目录。对客户端启动且未设置 `keepRunning` 的 AVD 仍执行 `adb emu kill`/终止进程。
+  清理不执行 uninstall、clear 或删除命名 profile。
 
 ### CDP 辅助
 
@@ -319,7 +328,7 @@ Android 与 CDP 相关错误码：`adb_unavailable`、`device_not_found`、`devi
 - 共享合同场景 fixture 由 `testbed-contract-fixtures` 提供；本包的 stub 合同测试目前为客户端内部实现，fixture 落地后需按固定 revision/hash 引入并对齐共享场景 ID。测试、fixture 与文档示例不得引用本机绝对路径、worktree 或本地开发目录；需要外部文件时使用相对占位路径或固定 upstream commit/version 的 pinned 副本（校验 hash）或公开地址。
 - Android 第一版仅由 fake adb/runtime 单元与 stub 合同测试覆盖，尚未在真实设备/模拟器上执行 E2E；无设备的 CI 必须显式跳过并记录该 gap，不能以 fake 测试冒充真机通过。
 - Android bootstrap 使用 `run-as` 私有文件 `<profile>/run/bootstrap/<launchId>.json`，Intent 仅传一次性 `bilimusic.plugin.testbed.launchId`；启动失败记录、宿主全局单实例锁、bootstrap 一次性消费/TTL、profile marker 写入与 exit 记录归属均已在客户端实现并由 fake adb 合同测试覆盖（含双任务 `launch-single-instance-dual-task` 场景），但宿主侧对应行为与真实设备/模拟器 E2E 仍待 Android 宿主实现后验证，客户端 fake 测试不代表真机通过。
-- Android 在归属未确认时按合同保守清理，不 `force-stop`、不删除 ephemeral profile；被拒绝的第二次启动或失败启动可能遗留空的临时 profile 目录，宿主/后续清理工具需按 marker 回收。旧宿主 ready 不带 `launchId` 时客户端可连接，但不会强停或删除其临时 profile。
+- Android 在归属未确认时按合同保守清理，不 `force-stop`、不删除 ephemeral profile；被拒绝的第二次启动或失败启动可能遗留空的临时 profile 目录，v1 接受该行为，需宿主/后续清理工具按 marker 回收。Android 宿主必须上报 `ready.launchId`；缺少 `launchId` 的 ready 按 fail-closed 忽略并在超时后报 `ready_timeout`。APK sidecar 旧 `<apk>.json` 回退在本阶段保留，计划在 Android 宿主 canonical `<apk>.sidecar.json` 落地后的下一个小版本移除。
 - Android sidecar 规范路径为 `<apk>.sidecar.json`，旧 `<apk>.json` 仅作兼容回退并已弃用。
 - 默认 CDP connector 只能通过 Playwright 公共 Page API 的 URL/title 映射目标，无法读取 CDP target id；同一端点上 URL 与 title 均相同的多个页面、或目标不是 page/webview 时会 fail-closed 报 `cdp_target_not_found`，需使用自定义 connector（明确 gap）。
 - Android 关闭时仅对仍打开的会话发送 `shutdown` 才等待 exit 记录；若调用方先手动关闭了会话再调用 `Testbed.close()`，客户端只读取一次已有 `exit.json`，没有记录时返回 `{observed: 'none'}` 并执行清理。

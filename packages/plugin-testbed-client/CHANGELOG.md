@@ -43,9 +43,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Android cleanup only sends `am force-stop` and deletes an ephemeral profile
-  after instance ownership is confirmed by a matching `ready.launchId` and the
-  profile marker is re-validated; otherwise cleanup remains conservative.
+- Android cleanup re-validates the profile marker, the profile's own
+  `run/ready.json` (`launchId` and connected `instanceId`) and the live process
+  ids. `am force-stop` and ephemeral-profile deletion require the connected
+  `ready.pid` to be among the live pids when the package is running; a live
+  foreign process (another launch's instance) blocks both. When the package has
+  no live process, no `force-stop` is sent and the ephemeral profile is removed
+  only if marker and ready still match this launch.
+- Android ready records must report `launchId === this launchId`; records
+  without `launchId` (or with another id) are ignored fail-closed until timeout.
+- `LaunchFailureRecord.reason` is restricted to the host vocabulary
+  (`lock_busy`, `bootstrap_invalid`, `bootstrap_expired`, `bootstrap_consumed`,
+  `startup_failed`); client-side diagnostics use `AndroidLaunchDiagnostic`
+  (`profile_owner_mismatch`) in `launch_failed` `details.diagnostic`.
+- Legacy exit ownership (owner without `launchId`) ignores exit records that
+  carry a `launchId`.
 - Android exit-record observation attributes only records matching the
   connected instance and owner `launchId`, ignoring foreign records and never
   inferring an exit code (`terminated_without_record` when missing).

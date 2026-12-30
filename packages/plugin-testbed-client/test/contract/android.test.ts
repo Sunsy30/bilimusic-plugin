@@ -10,6 +10,7 @@ import type {AndroidRuntime} from '../../src/hosts/android/runtime.js'
 import {resolveAdbExecutable} from '../../src/hosts/android/adb.js'
 import {selectAndroidDevice} from '../../src/hosts/android/device.js'
 import {AndroidHostAdapter} from '../../src/hosts/android/host.js'
+import {exitRecordOwnedBy, parseLaunchFailureRecord} from '../../src/hosts/android/files.js'
 import {createForward, rewriteForwardedWs} from '../../src/hosts/android/forward.js'
 import {createTestbedWithAdapters} from '../../src/testbed.js'
 import {StubTestbed, startStub, type StubHandler, type StubOptions} from '../helpers/stub-server.js'
@@ -213,6 +214,7 @@ async function setupStubAndroid(
     readyText: launchId =>
       minimalReady({
         ...stub.readyRecord(),
+        pid: 100,
         platform: 'android',
         tokenFile: 'run/control.token',
         ...(launchId === undefined ? {} : {launchId})
@@ -1062,23 +1064,131 @@ describe('Android lifecycle and cleanup over fake adb', () => {
     expect(setup.state.removedPaths.some(path => path.includes('bilimusic-testbed/profiles/ephemeral-'))).toBe(true)
   })
 
-  it('accepts a legacy ready record without launchId but keeps cleanup conservative', async () => {
+  it('fails closed on a ready record without launchId instead of adopting it', async () => {
     const setup = await setupStubAndroid({shutdownRecord: false})
     setup.state.readyText = () =>
       JSON.stringify({
         ...setup.stub.readyRecord(),
+        pid: 100,
         platform: 'android',
         tokenFile: 'run/control.token'
       })
+    await expectCode(
+      createTestbedWithAdapters({env: setup.env, readyTimeoutMs: 250}, {android: adapterFor(setup.runtime)}),
+      'ready_timeout'
+    )
+    expect(setup.state.forceStopped).toEqual([])
+    expect(setup.state.removedPaths).toEqual([])
+    expect(setup.state.pids[setup.packageName]).toEqual([100])
+  })
+
+  it('reports client-side marker diagnostics outside the host launch-failure reasons', async () => {
+    const setup = await setupStubAndroid({fake: {readyText: () => undefined}})
+    setup.state.onBootstrapLaunch = () => {
+      const markerPath = [...setup.state.files.keys()].find(path => path.endsWith('/marker.json'))
+      if (markerPath === undefined) return
+      const marker = parseJsonObject(setup.state.files.get(markerPath))
+      setup.state.files.set(markerPath, JSON.stringify({...marker, profileId: 'another-profile'}))
+      setup.state.readyText = launchId => androidReady(launchId, {pid: 100, instanceId: setup.stub.instanceId})
+    }
+    const error = await expectCode(
+      createTestbedWithAdapters({env: setup.env, readyTimeoutMs: 1000}, {android: adapterFor(setup.runtime)}),
+      'launch_failed'
+    )
+    const details = error.details as Record<string, unknown> | undefined
+    expect(details).toMatchObject({diagnostic: 'profile_owner_mismatch'})
+    expect(details === undefined ? 'missing' : 'reason' in details).toBe(false)
+    expect(setup.state.forceStopped).toEqual([])
+    expect(setup.state.removedPaths).toEqual([])
+  })
+
+  it('does not stop the package or delete a profile when another instance is running after this launch exited', async () => {
+    const setup = await setupStubAndroid({shutdownRecord: false})
     const testbed = await createTestbedWithAdapters(
       {env: setup.env, readyTimeoutMs: 1000},
       {android: adapterFor(setup.runtime)}
     )
     cleanups.push(() => testbed.close())
-    const session = await testbed.openSession({reset: false})
-    expect(session.isClosed).toBe(false)
+    await testbed.openSession({reset: false})
+    const launchA = setup.state.launchIds[0] ?? ''
+    const markerPath = [...setup.state.files.keys()].find(path => path.endsWith('/marker.json')) ?? ''
+    const rootA = markerPath.replace(/\/marker\.json$/u, '')
+    setup.state.files.set(
+      `${rootA}/run/ready.json`,
+      androidReady(launchA, {pid: 100, instanceId: setup.stub.instanceId})
+    )
+    // A's instance exited without cleanup; B now runs the same package on a new
+    // ephemeral profile with a different launchId and pid.
+    const launchB = 'b'.repeat(32)
+    const rootB = 'bilimusic-testbed/profiles/ephemeral-bbbbbbbbbbbbbbbb'
+    setup.state.files.set(
+      `${rootB}/marker.json`,
+      JSON.stringify({
+        contract: TESTBED_CONTRACT,
+        profileId: 'ephemeral-bbbbbbbbbbbbbbbb',
+        applicationId: setup.packageName,
+        mode: 'ephemeral',
+        createdAt: '2026-12-30T12:00:00Z'
+      })
+    )
+    setup.state.files.set(`${rootB}/run/ready.json`, androidReady(launchB, {pid: 200, instanceId: 'dual-instance-b'}))
+    setup.state.pids = {[setup.packageName]: [200]}
     await expectCode(testbed.close(), 'terminated_without_record')
     expect(setup.state.forceStopped).toEqual([])
     expect(setup.state.removedPaths).toEqual([])
+    expect(setup.state.pids[setup.packageName]).toEqual([200])
+    expect(setup.state.files.has(`${rootA}/run/ready.json`)).toBe(true)
+    expect(setup.state.files.has(`${rootB}/marker.json`)).toBe(true)
+    expect(setup.state.files.has(`${rootB}/run/ready.json`)).toBe(true)
+  })
+
+  it('does not stop or delete when the profile ready record no longer carries this launchId', async () => {
+    const setup = await setupStubAndroid({shutdownRecord: false})
+    const testbed = await createTestbedWithAdapters(
+      {env: setup.env, readyTimeoutMs: 1000},
+      {android: adapterFor(setup.runtime)}
+    )
+    cleanups.push(() => testbed.close())
+    await testbed.openSession({reset: false})
+    const markerPath = [...setup.state.files.keys()].find(path => path.endsWith('/marker.json')) ?? ''
+    const root = markerPath.replace(/\/marker\.json$/u, '')
+    setup.state.files.set(
+      `${root}/run/ready.json`,
+      androidReady('c'.repeat(32), {pid: 100, instanceId: setup.stub.instanceId})
+    )
+    await expectCode(testbed.close(), 'terminated_without_record')
+    expect(setup.state.forceStopped).toEqual([])
+    expect(setup.state.removedPaths).toEqual([])
+    expect(setup.state.pids[setup.packageName]).toEqual([100])
+  })
+
+  it('keeps host launch-failure records and legacy exit ownership fail-closed', () => {
+    const legacy = {
+      contract: TESTBED_CONTRACT,
+      instanceId: 'legacy-instance',
+      code: 0,
+      reason: 'shutdown',
+      at: '2026-12-30T12:00:00Z'
+    }
+    expect(exitRecordOwnedBy(legacy, 'legacy-instance', undefined)).toBe(true)
+    expect(exitRecordOwnedBy({...legacy, launchId: 'a'.repeat(32)}, 'legacy-instance', undefined)).toBe(false)
+    expect(exitRecordOwnedBy(legacy, 'legacy-instance', 'a'.repeat(32))).toBe(false)
+    expect(exitRecordOwnedBy({...legacy, launchId: 'a'.repeat(32)}, 'legacy-instance', 'a'.repeat(32))).toBe(true)
+    const launchId = 'a'.repeat(32)
+    expectSyncCode(
+      () =>
+        parseLaunchFailureRecord(
+          JSON.stringify({
+            contract: TESTBED_CONTRACT,
+            launchId,
+            ok: false,
+            code: 2,
+            reason: 'profile_owner_mismatch',
+            at: '2026-12-30T12:00:00Z'
+          }),
+          launchId
+        ),
+      'protocol_error'
+    )
   })
 })
