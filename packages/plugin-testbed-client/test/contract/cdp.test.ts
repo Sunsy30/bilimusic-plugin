@@ -635,11 +635,12 @@ async function setupAndroidCdp(
   const {runtime, state} = createFakeAndroid({
     installed: {[pkg]: {versionName: '1.2.3', versionCode: 1, debuggable: true}},
     pids,
-    readyText: () =>
+    readyText: launchId =>
       JSON.stringify({
         ...stub.readyRecord(),
         platform: 'android',
-        tokenFile: 'run/control.token'
+        tokenFile: 'run/control.token',
+        ...(launchId === undefined ? {} : {launchId})
       }),
     tokenText: () => stub.token,
     forwardPorts,
@@ -652,7 +653,8 @@ async function setupAndroidCdp(
         instanceId: stub.instanceId,
         code: 0,
         reason: 'shutdown',
-        at: '2026-12-29T12:00:00Z'
+        at: '2026-12-29T12:00:00Z',
+        ...(state.latestLaunchId === undefined ? {} : {launchId: state.latestLaunchId})
       })
     state.pids = {}
     return {result: {ok: true}}
@@ -751,8 +753,8 @@ describe('Android CDP through adb forward', () => {
   it('reports cdp_unavailable when disabled or when the host does not advertise CDP', async () => {
     const disabled = await setupAndroidCdp({cdpEnabled: false})
     await expectCode(disabled.testbed.cdp.config(), 'cdp_unavailable')
-    const launchCall = disabled.state.calls.find(call => call.args.join(' ').includes('am start'))
-    expect(launchCall?.args.join(' ')).toContain('"cdp":false')
+    const bootstrapPath = [...disabled.state.files.keys()].find(path => path.includes('/run/bootstrap/'))
+    expect(JSON.parse(disabled.state.files.get(bootstrapPath ?? '') ?? '{}')).toMatchObject({cdp: false})
     expect(disabled.state.calls.some(call => call.args.join(' ').includes('localabstract:'))).toBe(false)
     await disabled.testbed.close()
 

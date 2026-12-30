@@ -7,6 +7,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Android launch ownership via one-time 128-bit `launchId`: profile marker
+  (`<profile>/marker.json`), run-as-written one-time bootstrap file
+  (`run/bootstrap/<launchId>.json`), launch intent carrying only `launchId`,
+  per-request launch failure records (`run/launches/<launchId>.json`) polled
+  while waiting for ready, and `ReadyRecord`/`ExitRecord` optional `launchId`
+  with `LaunchFailureRecord`/`AndroidProfileMarker` types.
+- Dual-task regression scenario `launch-single-instance-dual-task`: a second
+  launch rejected with `lock_busy` fails per request without force-stopping the
+  package, deleting profiles or disturbing the first session.
+
 - Session methods for `state`, `install`, `patchInstall`, `activate`,
   `deactivate` and `uninstall`, including `bmplugin.config` dependency
   discovery, `optional` path skipping and grant options.
@@ -30,6 +40,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `HostAdapter`/`HostRuntime` abstraction shared by local and Android hosts,
   `ExitRecord`/`TestbedCloseResult` public types and Android/CDP error codes; Android
   first version is covered by fake adb/runtime contract tests without requiring a device.
+
+### Changed
+
+- Android cleanup only sends `am force-stop` and deletes an ephemeral profile
+  after instance ownership is confirmed by a matching `ready.launchId` and the
+  profile marker is re-validated; otherwise cleanup remains conservative.
+- Android exit-record observation attributes only records matching the
+  connected instance and owner `launchId`, ignoring foreign records and never
+  inferring an exit code (`terminated_without_record` when missing).
+- APK sidecar `<apk>.sidecar.json` is the canonical path; legacy `<apk>.json`
+  remains as a deprecated fallback.
 
 ## [0.1.0] - 2026-12-29
 

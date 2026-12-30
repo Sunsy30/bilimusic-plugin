@@ -1,7 +1,9 @@
+import {randomBytes} from 'node:crypto'
 import {resolveAndroidCdpConfig} from '../../cdp/cdp.js'
 import type {CdpConfig} from '../../cdp/types.js'
 import {validateHelloEnvironment} from '../../connection.js'
-import type {ExitRecord, HelloMessage, ReadyRecord} from '../../contract.js'
+import type {AndroidProfileMarker, ExitRecord, HelloMessage, ReadyRecord} from '../../contract.js'
+import {TESTBED_CONTRACT} from '../../contract.js'
 import {hasAndroidEndpoint} from '../../environment.js'
 import type {
   AndroidApkOptions,
@@ -16,13 +18,23 @@ import {parseReadyRecord} from '../../ready.js'
 import type {TestbedCloseResult} from '../../types.js'
 import {isRecord} from '../../validate.js'
 import {isValidAndroidPackage, prepareAndroidPackage, type PreparedAndroidPackage} from './apk.js'
-import {resolveAdbExecutable, readRunAsFile, removeRunAsPath, runAdb, runAdbShell} from './adb.js'
+import {resolveAdbExecutable, readRunAsFile, removeRunAsPath, runAdb, runAdbShell, writeRunAsFile} from './adb.js'
 import type {AdbTool} from './adb.js'
 import {assertLaunchSucceeded, buildAndroidBootstrap, buildLaunchCommand, resolveLaunchComponent} from './bootstrap.js'
-import type {AndroidBootstrap} from './bootstrap.js'
+import type {AndroidBootstrapOptions} from './bootstrap.js'
+import {normalizeAndroidBootstrapOptions} from './bootstrap.js'
 import {selectAndroidDevice} from './device.js'
 import type {SelectedDevice} from './device.js'
-import {parseExitRecord, resolveAndroidProfilePaths} from './files.js'
+import {
+  bootstrapFileRelative,
+  exitRecordOwnedBy,
+  launchFailureFileRelative,
+  parseExitRecord,
+  parseLaunchFailureRecord,
+  parseProfileMarker,
+  profileMarkerMatches,
+  resolveAndroidProfilePaths
+} from './files.js'
 import type {AndroidProfilePaths} from './files.js'
 import {createForward, rewriteForwardedWs} from './forward.js'
 import {defaultAndroidRuntime} from './runtime.js'
@@ -39,7 +51,7 @@ interface NormalizedAndroidOptions {
   device: AndroidDeviceOption
   adbExecutable: string
   profile: AndroidProfilePaths
-  bootstrap: AndroidBootstrap
+  bootstrap: AndroidBootstrapOptions
   apk?: AndroidApkOptions
   packageName?: string
 }
@@ -52,14 +64,16 @@ interface TrackedForward {
 
 class AndroidResources {
   readonly forwards = new Map<number, TrackedForward>()
-  launched = false
+  /** True only after this task's launchId was reported by a validated ready record. */
+  ownedInstance = false
   private cleanupPromise: Promise<unknown[]> | undefined
 
   constructor(
     readonly adb: AdbTool,
     readonly device: SelectedDevice,
     readonly packageName: string,
-    readonly profile: AndroidProfilePaths
+    readonly profile: AndroidProfilePaths,
+    readonly launchId: string
   ) {}
 
   async addForward(remote: string): Promise<TrackedForward> {
@@ -98,27 +112,85 @@ class AndroidResources {
         errors.push(error)
       }
     }
-    if (this.launched) {
-      try {
-        if (await packageProcessRunning(this.adb, this.device.serial, this.packageName)) {
-          const result = await runAdbShell(this.adb, this.device.serial, `am force-stop ${this.packageName}`, 5000)
-          if (result.exitCode !== 0) {
-            errors.push(new TestbedError('adb_unavailable', 'adb could not stop the Android testbed package'))
-          }
-        }
-      } catch (error) {
-        errors.push(error)
-      }
-    }
-    if (this.profile.mode === 'ephemeral') {
-      try {
-        await removeRunAsPath(this.adb, this.device.serial, this.packageName, this.profile.rootRelative)
-      } catch (error) {
-        errors.push(error)
-      }
+    // Instance ownership must be re-confirmed against the profile marker before
+    // stopping the whole package or deleting the profile directory.
+    if (this.ownedInstance && (await verifyProfileMarker(this).catch(() => false))) {
+      await this.stopOwnedInstance(errors)
     }
     await stopEmulator(this.adb, this.device, errors)
     return errors
+  }
+
+  private async stopOwnedInstance(errors: unknown[]): Promise<void> {
+    try {
+      if (await packageProcessRunning(this.adb, this.device.serial, this.packageName)) {
+        const result = await runAdbShell(this.adb, this.device.serial, `am force-stop ${this.packageName}`, 5000)
+        if (result.exitCode !== 0) {
+          errors.push(new TestbedError('adb_unavailable', 'adb could not stop the Android testbed package'))
+        }
+      }
+    } catch (error) {
+      errors.push(error)
+    }
+    if (this.profile.mode !== 'ephemeral') return
+    try {
+      await removeRunAsPath(this.adb, this.device.serial, this.packageName, this.profile.rootRelative)
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+}
+
+async function readProfileMarker(resources: AndroidResources): Promise<AndroidProfileMarker | undefined> {
+  const text = await readRunAsFile(
+    resources.adb,
+    resources.device.serial,
+    resources.packageName,
+    resources.profile.markerRelative
+  )
+  if (text === undefined) return undefined
+  return parseProfileMarker(text)
+}
+
+async function ensureProfileMarker(resources: AndroidResources, createdAt: string): Promise<void> {
+  let existing: AndroidProfileMarker | undefined
+  try {
+    existing = await readProfileMarker(resources)
+  } catch {
+    throw new TestbedError('launch_failed', 'Android testbed profile marker is invalid', {
+      details: {reason: 'profile_owner_mismatch'}
+    })
+  }
+  if (existing !== undefined) {
+    if (!profileMarkerMatches(existing, resources.profile, resources.packageName)) {
+      throw new TestbedError('launch_failed', 'Android testbed profile belongs to another owner', {
+        details: {reason: 'profile_owner_mismatch'}
+      })
+    }
+    return
+  }
+  const marker: AndroidProfileMarker = {
+    contract: TESTBED_CONTRACT,
+    profileId: resources.profile.id,
+    applicationId: resources.packageName,
+    mode: resources.profile.mode,
+    createdAt
+  }
+  await writeRunAsFile(
+    resources.adb,
+    resources.device.serial,
+    resources.packageName,
+    resources.profile.markerRelative,
+    JSON.stringify(marker)
+  )
+}
+
+async function verifyProfileMarker(resources: AndroidResources): Promise<boolean> {
+  try {
+    const marker = await readProfileMarker(resources)
+    return marker !== undefined && profileMarkerMatches(marker, resources.profile, resources.packageName)
+  } catch {
+    return false
   }
 }
 
@@ -241,7 +313,7 @@ function normalizeAndroidOptions(env: E2eEnvironment): NormalizedAndroidOptions 
   }
   const profile = resolveAndroidProfilePaths(options.profile)
   const cdp = androidEnv.cdp?.enabled ?? true
-  const bootstrap = buildAndroidBootstrap(profile.id, {
+  const bootstrap = normalizeAndroidBootstrapOptions({
     cdp,
     ...(options.idleTimeoutMs === undefined ? {} : {idleTimeoutMs: options.idleTimeoutMs})
   })
@@ -291,15 +363,40 @@ async function waitForAndroidReady(
   expectedHostVersion: string | undefined,
   readyTimeoutMs: number
 ): Promise<ReadyRecord> {
-  const {adb, device, packageName, profile} = resources
+  const {adb, device, packageName, profile, launchId} = resources
   const runtime = adb.runtime
   const deadline = runtime.now() + readyTimeoutMs
   for (;;) {
+    const failureText = await readRunAsFile(
+      adb,
+      device.serial,
+      packageName,
+      launchFailureFileRelative(profile, launchId)
+    )
+    if (failureText !== undefined) {
+      const failure = parseLaunchFailureRecord(failureText, launchId)
+      throw new TestbedError('launch_failed', 'Android testbed launch failed', {
+        details: {reason: failure.reason, code: failure.code, launchId}
+      })
+    }
     const text = await readRunAsFile(adb, device.serial, packageName, profile.readyRelative)
     if (text !== undefined) {
       const ready = parseReadyRecord(text)
-      validateAndroidReady(ready, prepared, expectedHostVersion)
-      return ready
+      const ownedByLaunch = ready.launchId === launchId
+      // A ready record carrying another launch's id belongs to a different request
+      // on the same profile; keep polling instead of taking over that instance.
+      if (ready.launchId === undefined || ownedByLaunch) {
+        validateAndroidReady(ready, prepared, expectedHostVersion)
+        if (!(await verifyProfileMarker(resources))) {
+          throw new TestbedError('launch_failed', 'Android testbed profile marker does not match', {
+            details: {reason: 'profile_owner_mismatch', launchId}
+          })
+        }
+        // Legacy hosts omit launchId; accept the ready record but never treat the
+        // instance as owned for force-stop or profile deletion.
+        resources.ownedInstance = ownedByLaunch
+        return ready
+      }
     }
     if (runtime.now() >= deadline) {
       throw new TestbedError('ready_timeout', 'timed out waiting for the Android testbed ready record')
@@ -308,17 +405,16 @@ async function waitForAndroidReady(
   }
 }
 
-async function launchAndroidTestbed(resources: AndroidResources, bootstrap: AndroidBootstrap): Promise<void> {
+async function launchAndroidTestbed(resources: AndroidResources, launchId: string): Promise<void> {
   const {adb, device, packageName} = resources
   const runShell = (command: string): Promise<{stdout: string; exitCode: number}> =>
     runAdbShell(adb, device.serial, command, 10_000)
   const component = await resolveLaunchComponent(runShell, packageName)
-  const result = await runAdbShell(adb, device.serial, buildLaunchCommand(component, bootstrap), 15_000)
+  const result = await runAdbShell(adb, device.serial, buildLaunchCommand(component, launchId), 15_000)
   assertLaunchSucceeded(result)
-  resources.launched = true
 }
 
-async function readExitOnce(resources: AndroidResources, instanceId?: string): Promise<ExitRecord | undefined> {
+async function readExitOnce(resources: AndroidResources, ready: ReadyRecord): Promise<ExitRecord | undefined> {
   const text = await readRunAsFile(
     resources.adb,
     resources.device.serial,
@@ -326,18 +422,20 @@ async function readExitOnce(resources: AndroidResources, instanceId?: string): P
     resources.profile.exitRelative
   )
   if (text === undefined) return undefined
-  return parseExitRecord(text, instanceId)
+  const record = parseExitRecord(text)
+  if (!exitRecordOwnedBy(record, ready.instanceId, ready.launchId)) return undefined
+  return record
 }
 
 async function waitForExitRecord(
   resources: AndroidResources,
-  instanceId: string | undefined,
+  ready: ReadyRecord,
   timeoutMs: number
 ): Promise<ExitRecord | undefined> {
   const runtime = resources.adb.runtime
   const deadline = runtime.now() + timeoutMs
   for (;;) {
-    const record = await readExitOnce(resources, instanceId)
+    const record = await readExitOnce(resources, ready)
     if (record !== undefined) return record
     if (runtime.now() >= deadline) return undefined
     await runtime.sleep(EXIT_POLL_INTERVAL_MS)
@@ -503,8 +601,8 @@ function createRuntime(
       }
       const record =
         hadOpenSession || shutdownAccepted
-          ? await waitForExitRecord(resources, ready.instanceId, CLOSE_EXIT_RECORD_TIMEOUT_MS)
-          : await readExitOnce(resources, ready.instanceId)
+          ? await waitForExitRecord(resources, ready, CLOSE_EXIT_RECORD_TIMEOUT_MS)
+          : await readExitOnce(resources, ready)
       const errors = await resources.cleanup()
       if (record !== undefined) {
         if (errors.length > 0) throw errors[0]
@@ -545,8 +643,23 @@ export class AndroidHostAdapter implements HostAdapter {
         ...(normalized.packageName === undefined ? {} : {package: normalized.packageName})
       }
       const prepared = await prepareAndroidPackage(adb, device.serial, androidOptions, context.env.hostVersion)
-      resources = new AndroidResources(adb, device, prepared.packageName, normalized.profile)
-      await launchAndroidTestbed(resources, normalized.bootstrap)
+      const launchId = randomBytes(16).toString('hex')
+      const createdAt = new Date(runtime.now()).toISOString()
+      resources = new AndroidResources(adb, device, prepared.packageName, normalized.profile, launchId)
+      await ensureProfileMarker(resources, createdAt)
+      const bootstrap = buildAndroidBootstrap(normalized.profile.id, {
+        ...normalized.bootstrap,
+        launchId,
+        createdAt
+      })
+      await writeRunAsFile(
+        adb,
+        device.serial,
+        prepared.packageName,
+        bootstrapFileRelative(normalized.profile, launchId),
+        JSON.stringify(bootstrap)
+      )
+      await launchAndroidTestbed(resources, launchId)
       const ready = await waitForAndroidReady(resources, prepared, context.env.hostVersion, context.readyTimeoutMs)
       const controlForward = await resources.addForward(`tcp:${ready.port}`)
       const ws = rewriteForwardedWs(ready.ws, controlForward.localPort)
