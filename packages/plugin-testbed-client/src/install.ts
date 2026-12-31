@@ -356,8 +356,12 @@ export function parseTestbedState(value: unknown): TestbedState {
   if (value.catalog !== null && value.catalog !== undefined) {
     if (!isRecord(value.catalog)) throw protocolError('testbed catalog state is invalid')
     if (
-      typeof value.catalog.revision !== 'string' ||
-      typeof value.catalog.expiresAt !== 'string' ||
+      typeof value.catalog.revision !== 'number' ||
+      !Number.isSafeInteger(value.catalog.revision) ||
+      value.catalog.revision < 0 ||
+      typeof value.catalog.expiresAt !== 'number' ||
+      !Number.isSafeInteger(value.catalog.expiresAt) ||
+      value.catalog.expiresAt < 0 ||
       typeof value.catalog.expired !== 'boolean'
     ) {
       throw protocolError('testbed catalog state is invalid')

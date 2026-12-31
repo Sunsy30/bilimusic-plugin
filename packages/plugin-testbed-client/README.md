@@ -280,7 +280,7 @@ await cdp.close()
 
 ### 安装、激活与状态
 
-- `session.state()` 返回 `TestbedState`：`catalog`（或 `null`）、`installed`、`active` 与 `mcp`；响应结构不完整时抛出 `protocol_error`。
+- `session.state()` 返回 `TestbedState`：`catalog`（或 `null`；`revision` 与 `expiresAt` 为非负安全整数）、`installed`、`active` 与 `mcp`；响应结构不完整时抛出 `protocol_error`。
 - `session.activate(id)` / `session.deactivate(id)` 返回 `{ok, id, active}`，`session.uninstall(id, {retainPrivate?})` 返回 `{ok, id}`；`id` 必须是 `author.tool` 形式。
 - `session.install(options?)` 加载目标包并发送 `install`：
   - 目标包默认取会话的 `target`/`root` 解析结果，支持 `.bmplugin` 文件、含 `manifest.json` 的包目录，以及包含 `dist/plugin/dev/build`（优先）或 `dist/plugin/production/build` 的插件项目目录；不会隐式构建，路径或构建缺失分别抛出 `plugin_path_not_found`、`plugin_build_not_found`。目录会按 `@bilimusic/plugin-tools/core` 的 `buildPluginArchive` 打包并校验。
@@ -322,6 +322,7 @@ Android 与 CDP 相关错误码：`adb_unavailable`、`device_not_found`、`devi
 - 宿主目前仅支持 `offline: true`；
 - 本地失败清理依赖进程树终止（Windows 使用系统 `taskkill /T /F`），不读取或修改用户默认数据目录；
 - 宿主 `upstream/main`（`0.7.0`）尚未实现 `patchInstall` 与 `eval`（`hello.capabilities.eval` 仍为 `false`）：客户端按已确认的合同实现并通过 stub 合同测试覆盖，真实宿主行为待宿主实现合入后验证；
+- 宿主 `state().catalog` 为 `{revision, expiresAt, expired} | null`，其中 `revision` 与 `expiresAt` 是 JSON 数字（非负安全整数），`expired` 为布尔值；该口径由宿主 `testbed_state_json` 与 PR #514 state fixtures 确认，客户端按数值校验。
 - `patchInstall` wire 合同已确认：`{override: Record<id, range>, remove, localOverrides?, grants?}`，不含 `target` 或 `preview`；`remove` 优先，同一 id 不会同时出现在 `override` 与 `remove`；缺失路径的 optional 条目会被跳过且不会写入 `override`/`remove` 或删除当前已安装依赖；宿主侧实现待合入；
 - `localOverrides` 合同已确认：列出所有通过 `resolvePackage` override 提供字节的插件 id，包含目标插件（宿主按 `*` 解析，且目标 id 不出现在 `dependencies` 与 `patchInstall.override` 中）及非目标路径固定直接依赖；
 - resolve 错误白名单中的 `plugin_path_not_found`、`plugin_build_not_found`、`package_incompatible`、`local_package_ambiguous` 已在宿主 `upstream/main` 合入（`1be03a78`）；客户端对未登记错误码仍按 fail-closed 映射为 `invalid_package`；

@@ -674,7 +674,7 @@ describe('patchInstall', () => {
 describe('state, activation and uninstall', () => {
   it('returns validated state and sends activation and uninstall requests', async () => {
     const state = {
-      catalog: {revision: 'rev-1', expiresAt: '2030-01-01T00:00:00Z', expired: false},
+      catalog: {revision: 1, expiresAt: 9007199254740991, expired: false},
       installed: [
         {
           id: 'demo.target',
@@ -827,6 +827,9 @@ describe('state, activation and uninstall', () => {
       [],
       {catalog: null, installed: [], active: []},
       {catalog: {revision: 1, expiresAt: '', expired: false}, installed: [], active: [], mcp: null},
+      {catalog: {revision: '1', expiresAt: 1, expired: false}, installed: [], active: [], mcp: null},
+      {catalog: {revision: -1, expiresAt: 1, expired: false}, installed: [], active: [], mcp: null},
+      {catalog: {revision: 1, expiresAt: 1.5, expired: false}, installed: [], active: [], mcp: null},
       {catalog: null, installed: [null], active: [], mcp: null},
       {
         catalog: null,
