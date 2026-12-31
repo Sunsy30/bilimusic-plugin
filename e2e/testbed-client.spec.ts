@@ -10,6 +10,7 @@ import {
   isTestbedError,
   TESTBED_CONTRACT,
   type Raw,
+  type Session,
   type TestbedError
 } from '../packages/plugin-testbed-client/src/index.js'
 import {AndroidHostAdapter} from '../packages/plugin-testbed-client/src/hosts/android/host.js'
@@ -421,20 +422,134 @@ describe('testbed client full-chain e2e over fake adb', {timeout: 20_000}, () =>
   })
 })
 
-describe('real testbed host e2e (gap when BILIMUSIC_TESTBED_BIN is unset)', {timeout: 60_000}, () => {
+function rawControl<T = unknown>(session: Session, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  // catalog.* has no public client wrapper yet (outside M-DEV-01's API scope).
+  // The real-host E2E reaches the same control request method to cover the host
+  // methods the client does not expose as a dedicated helper.
+  const internal = session as unknown as {request<T>(method: string, params?: unknown): Promise<T>}
+  return internal.request<T>(method, params)
+}
+
+describe('real testbed host e2e (gap when BILIMUSIC_TESTBED_BIN is unset)', {timeout: 120_000}, () => {
   const configured = realTestbedBin !== undefined && realTestbedBin.trim().length > 0
-  it.skipIf(!configured)('connects to a real testbed binary, reads state and shuts down', async () => {
-    const testbed = await createTestbed({
-      env: {testbed: realTestbedBin ?? '', offline: true},
-      readyTimeoutMs: 30_000,
-      requestTimeoutMs: 30_000
-    })
-    cleanups.push(() => testbed.close())
-    const session = await testbed.openSession({reset: false})
-    expect(session.hello.contract).toBe(TESTBED_CONTRACT)
-    expect(Array.isArray((await session.state()).installed)).toBe(true)
-    await session.shutdown(0)
-    const closed = await testbed.close()
-    expect(['process', 'record', 'none']).toContain(closed.observed)
-  })
+  const testbedBinary = (): string => {
+    const value = realTestbedBin?.trim() ?? ''
+    if (value.length === 0) throw new Error('BILIMUSIC_TESTBED_BIN is required for real-host E2E')
+    return value
+  }
+
+  it.skipIf(!configured)(
+    'auth-token-rotation / shutdown-exit-code: attaches, rotates the token, and exits cleanly',
+    async () => {
+      const testbed = await createTestbed({
+        env: {testbed: testbedBinary(), offline: true},
+        readyTimeoutMs: 30_000,
+        requestTimeoutMs: 30_000
+      })
+      cleanups.push(() => testbed.close())
+      const first = await testbed.openSession({reset: false})
+      expect(first.hello.contract).toBe(TESTBED_CONTRACT)
+      expect(first.hello.hostVersion.length).toBeGreaterThan(0)
+      expect(first.hello.environment.offline).toBe(true)
+      expect(first.hello.capabilities).toEqual({
+        executablePlugins: false,
+        blob: false,
+        mcp: false,
+        eval: false,
+        audit: false,
+        frontendCdp: false
+      })
+      expect(Array.isArray((await first.state()).installed)).toBe(true)
+
+      await first.close()
+      const second = await testbed.openSession({reset: false})
+      expect(second.hello.contract).toBe(TESTBED_CONTRACT)
+      await expectCode(second.shutdown(126), 'invalid_argument')
+      await expectCode(second.shutdown(-1), 'invalid_argument')
+
+      const closed = await testbed.close()
+      expect(closed).toEqual({observed: 'process', code: 0})
+    }
+  )
+
+  it.skipIf(!configured)(
+    'resolve-package-adjacent-binary / state / install-idempotent-changed-false / activate / deactivate / catalog.* / uninstall',
+    async () => {
+      const root = await tempDir('testbed-real-host-')
+      const projectDir = join(root, 'project')
+      const localDir = join(root, 'local-pkg')
+      await writePluginBuild(
+        projectDir,
+        {
+          id: 'demo.target',
+          version: '2.0.0',
+          manifest: {dependencies: [{id: 'demo.local', range: '^0.3.2'}]}
+        },
+        'production'
+      )
+      await writePluginDir(localDir, {id: 'demo.local', version: '0.3.2'})
+      await writeConfigModule(root, 'bmplugin.config.mjs', {
+        dependencies: {'demo.local': {range: '^0.3.2', path: './local-pkg'}}
+      })
+
+      const testbed = await createTestbed({
+        env: {testbed: testbedBinary(), offline: true},
+        target: projectDir,
+        root,
+        readyTimeoutMs: 30_000,
+        requestTimeoutMs: 30_000,
+        resolveTimeoutMs: 10_000
+      })
+      cleanups.push(() => testbed.close())
+      const session = await testbed.openSession({reset: false})
+      expect(session.hello.contract).toBe(TESTBED_CONTRACT)
+      expect(await session.state()).toMatchObject({catalog: null, installed: [], active: []})
+
+      const preview = await session.install({preview: true})
+      expect(preview.plan).toBeDefined()
+      expect(await session.state()).toMatchObject({installed: [], active: []})
+
+      const installed = await session.install({preview: false})
+      expect(installed.changed).toBe(true)
+      expect(installed.resolved).toEqual({'demo.local': '0.3.2', 'demo.target': '2.0.0'})
+      expect(installed.snapshot.installed.map(item => item.id).sort((a, b) => a.localeCompare(b))).toEqual([
+        'demo.local',
+        'demo.target'
+      ])
+      const repeated = await session.install({preview: false})
+      expect(repeated.changed).toBe(false)
+      expect((await session.state()).installed.map(item => item.id).sort((a, b) => a.localeCompare(b))).toEqual([
+        'demo.local',
+        'demo.target'
+      ])
+
+      const activated = await session.activate('demo.target')
+      expect(activated).toEqual({ok: true, id: 'demo.target', active: true})
+      expect((await session.state()).installed.find(item => item.id === 'demo.target')).toMatchObject({
+        enabled: true
+      })
+      const deactivated = await session.deactivate('demo.target')
+      expect(deactivated).toEqual({ok: true, id: 'demo.target', active: false})
+      expect((await session.state()).installed.find(item => item.id === 'demo.target')).toMatchObject({
+        enabled: false
+      })
+
+      const revoked = await rawControl<Record<string, unknown>>(session, 'catalog.revoke', {
+        id: 'demo.target',
+        version: '2.0.0'
+      })
+      expect(revoked).toMatchObject({ok: true, id: 'demo.target', version: '2.0.0'})
+      expect((await session.state()).installed.find(item => item.id === 'demo.target')).toMatchObject({
+        revoked: true
+      })
+
+      const expired = await rawControl<Record<string, unknown>>(session, 'catalog.expire', {})
+      expect(expired).toMatchObject({ok: true})
+      expect((await session.state()).catalog?.expired).toBe(true)
+
+      expect(await session.uninstall('demo.target')).toEqual({ok: true, id: 'demo.target'})
+      expect(await session.uninstall('demo.local')).toEqual({ok: true, id: 'demo.local'})
+      expect(await session.state()).toMatchObject({installed: [], active: []})
+    }
+  )
 })
