@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Single local entry for the checks CI runs. Modes map to the pipeline stages:
-//   push          full fast subset, also used by .githooks/pre-push and the
-//                 Ubuntu Node 24 CI job
+//   push          full fast subset including contract E2E, also used by
+//                 .githooks/pre-push and the Ubuntu Node 24 CI job
 //   push-runtime  platform/Node-version scoped subset for the extra OS and
 //                 Node jobs; platform-independent checks already ran once in
 //                 the full Ubuntu job and are not repeated on every runner
 //   pr            push + audit, the default for a pull request
-//   full          pr + contract E2E, before a release
+//   full          push + audit, kept as the release-gate alias (E2E is in push)
 //   fix           apply the automatic fixes (lint --fix, format)
 import {spawnSync} from 'node:child_process'
 import {resolve} from 'node:path'
@@ -30,6 +30,7 @@ const push: Check[] = [
   run('readme', 'check:readme'),
   run('changelog', 'check:changelog'),
   run('test', 'test'),
+  run('e2e', 'e2e'),
   run('package', 'check:package')
 ]
 
@@ -46,7 +47,7 @@ const modes: Record<string, Check[]> = {
   push,
   'push-runtime': pushRuntime,
   pr: [...push, run('audit', 'audit')],
-  full: [...push, run('audit', 'audit'), run('e2e', 'e2e')],
+  full: [...push, run('audit', 'audit')],
   fix: [run('lint:fix', 'lint:fix'), run('format', 'format')]
 }
 

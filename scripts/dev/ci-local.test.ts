@@ -18,6 +18,7 @@ describe('ci-local checks', () => {
       'readme',
       'changelog',
       'test',
+      'e2e',
       'package'
     ])
   })

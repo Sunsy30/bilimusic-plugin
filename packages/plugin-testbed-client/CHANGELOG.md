@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Client full-chain E2E spec (`e2e/testbed-client.spec.ts`) over the stub wire, spawned fake testbed process and fake adb, referencing shared behaviour scenario IDs; real testbed runs only when `BILIMUSIC_TESTBED_BIN` is set and is skipped otherwise. The spec now runs in the `push` check (`ci-local.ts push`), so local pre-push and the Ubuntu Node 24 PR CI job execute it.
+
 - Android launch ownership via one-time 128-bit `launchId`: profile marker
   (`<profile>/marker.json`), run-as-written one-time bootstrap file
   (`run/bootstrap/<launchId>.json`), launch intent carrying only `launchId`,
