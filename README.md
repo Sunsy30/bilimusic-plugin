@@ -150,6 +150,8 @@ types/                     全局类型声明的占位目录
 
 版本轴、兼容策略、发布前检查与 deprecate/回滚步骤见 [docs/releasing.md](docs/releasing.md)。
 
+Testbed 合同版本、宿主版本、客户端版本与已知缺口见 [docs/testbed-compatibility.md](docs/testbed-compatibility.md)。
+
 ## 许可证
 
 MIT，见 [LICENSE](LICENSE)。

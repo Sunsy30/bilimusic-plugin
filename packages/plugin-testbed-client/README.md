@@ -313,23 +313,24 @@ Android 与 CDP 相关错误码：`adb_unavailable`、`device_not_found`、`devi
 
 ## 兼容矩阵与已知缺口
 
-按 testbed 合同版本与宿主版本维护的兼容矩阵（支持的方法、能力位、fixture revision、共享行为场景覆盖与已知缺口）记录在项目 pm-channel 文档 `plugin-testbed-client-compat-matrix` 中。当前临时口径与缺口：
+按 testbed 合同版本与宿主版本维护的兼容矩阵（支持的方法、能力位、fixture revision、共享行为场景覆盖与已知缺口）以仓库内 [docs/testbed-compatibility.md](https://github.com/Sunsy30/bilimusic-plugin/blob/main/docs/testbed-compatibility.md) 为准（项目 pm-channel 文档 `plugin-testbed-client-compat-matrix` 同步记录变更历史）。当前临时口径与缺口摘要（完整编号 G1–G20 与解除条件见兼容矩阵）：
 
 - `runDir` / `dataDir` 下的 `instances/*.json` 发现逻辑是临时口径，宿主尚未写入实例记录；
 - `hostVersion` 只有调用方提供时才比较；hello 中缺失 `hostVersion` 仍按协议错误处理；
+- `hostApiVersion` 仅在 Android 路径上，当 prepared sidecar 与 ready/hello 都提供时比对；本地路径不强制校验（G3）；
 - `env.testbed` 暂不解析 D-38 的 `host-testbed.json` pin，也没有源码构建回退；
 - 宿主目前仅支持 `offline: true`；
 - 本地失败清理依赖进程树终止（Windows 使用系统 `taskkill /T /F`），不读取或修改用户默认数据目录；
-- 宿主当前分支尚未实现 `patchInstall` 与 `eval`（`hello.capabilities.eval` 仍为 `false`）：客户端按已确认的合同实现并通过 stub 合同测试覆盖，真实宿主行为待宿主实现合入后验证；
+- 宿主 `upstream/main`（`0.7.0`）尚未实现 `patchInstall` 与 `eval`（`hello.capabilities.eval` 仍为 `false`）：客户端按已确认的合同实现并通过 stub 合同测试覆盖，真实宿主行为待宿主实现合入后验证；
 - `patchInstall` wire 合同已确认：`{override: Record<id, range>, remove, localOverrides?, grants?}`，不含 `target` 或 `preview`；`remove` 优先，同一 id 不会同时出现在 `override` 与 `remove`；缺失路径的 optional 条目会被跳过且不会写入 `override`/`remove` 或删除当前已安装依赖；宿主侧实现待合入；
 - `localOverrides` 合同已确认：列出所有通过 `resolvePackage` override 提供字节的插件 id，包含目标插件（宿主按 `*` 解析，且目标 id 不出现在 `dependencies` 与 `patchInstall.override` 中）及非目标路径固定直接依赖；
-- 宿主已确认将把 `plugin_path_not_found`、`plugin_build_not_found`、`package_incompatible`、`local_package_ambiguous` 加入 resolve 错误白名单（宿主侧更新待合入）；客户端对未登记错误码仍按 fail-closed 映射为 `invalid_package`；
+- resolve 错误白名单中的 `plugin_path_not_found`、`plugin_build_not_found`、`package_incompatible`、`local_package_ambiguous` 已在宿主 `upstream/main` 合入（`1be03a78`）；客户端对未登记错误码仍按 fail-closed 映射为 `invalid_package`；
 - Grant 当前合同为 `{name, scope?}`（宿主 `deny_unknown_fields`）；`allowDangerous`/审计扩展属于宿主 DEV-02b，客户端暂不发送或校验，保留扩展点；
-- 共享合同场景 fixture 由 `testbed-contract-fixtures` 提供；本包的 stub 合同测试目前为客户端内部实现，fixture 落地后需按固定 revision/hash 引入并对齐共享场景 ID。测试、fixture 与文档示例不得引用本机绝对路径、worktree 或本地开发目录；需要外部文件时使用相对占位路径或固定 upstream commit/version 的 pinned 副本（校验 hash）或公开地址。
+- 共享合同场景 fixture 由 `testbed-contract-fixtures` 提供（来源 revision 与 SHA-256 见兼容矩阵 §2；PR `licpp/BiliMusic-Desktop#514` 于 2027-01-01 为 OPEN，待合入）；本包的 stub 合同测试目前为客户端内部实现，fixture 落地后需按固定 revision/hash 引入并对齐共享场景 ID。测试、fixture 与文档示例不得引用本机绝对路径、worktree 或本地开发目录；需要外部文件时使用相对占位路径或固定 upstream commit/version 的 pinned 副本（校验 hash）或公开地址。
 - Android 第一版仅由 fake adb/runtime 单元与 stub 合同测试覆盖，尚未在真实设备/模拟器上执行 E2E；无设备的 CI 必须显式跳过并记录该 gap，不能以 fake 测试冒充真机通过。
 - Android bootstrap 使用 `run-as` 私有文件 `<profile>/run/bootstrap/<launchId>.json`，Intent 仅传一次性 `bilimusic.plugin.testbed.launchId`；启动失败记录、宿主全局单实例锁、bootstrap 一次性消费/TTL、profile marker 写入与 exit 记录归属均已在客户端实现并由 fake adb 合同测试覆盖（含双任务 `launch-single-instance-dual-task` 场景），但宿主侧对应行为与真实设备/模拟器 E2E 仍待 Android 宿主实现后验证，客户端 fake 测试不代表真机通过。
 - Android 在归属未确认时按合同保守清理，不 `force-stop`、不删除 ephemeral profile；被拒绝的第二次启动或失败启动可能遗留空的临时 profile 目录，v1 接受该行为，需宿主/后续清理工具按 marker 回收。Android 宿主必须上报 `ready.launchId`；缺少 `launchId` 的 ready 按 fail-closed 忽略并在超时后报 `ready_timeout`。APK sidecar 旧 `<apk>.json` 回退在本阶段保留，计划在 Android 宿主 canonical `<apk>.sidecar.json` 落地后的下一个小版本移除。
-- Android sidecar 规范路径为 `<apk>.sidecar.json`，旧 `<apk>.json` 仅作兼容回退并已弃用。
+- Android sidecar 规范路径为 `<apk>.sidecar.json`，旧 `<apk>.json` 仅作兼容回退并已弃用（G16）；
 - 默认 CDP connector 只能通过 Playwright 公共 Page API 的 URL/title 映射目标，无法读取 CDP target id；同一端点上 URL 与 title 均相同的多个页面、或目标不是 page/webview 时会 fail-closed 报 `cdp_target_not_found`，需使用自定义 connector（明确 gap）。
 - Android 关闭时仅对仍打开的会话发送 `shutdown` 才等待 exit 记录；若调用方先手动关闭了会话再调用 `Testbed.close()`，客户端只读取一次已有 `exit.json`，没有记录时返回 `{observed: 'none'}` 并执行清理。
 
