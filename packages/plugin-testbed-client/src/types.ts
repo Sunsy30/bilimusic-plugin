@@ -94,8 +94,8 @@ export interface UninstallResult {
 /** Testbed state summary returned by `state`. */
 export interface TestbedState {
   catalog: {
-    revision: string
-    expiresAt: string
+    revision: number
+    expiresAt: number
     expired: boolean
   } | null
   installed: readonly InstalledPluginState[]
