@@ -128,17 +128,34 @@ export function requireFrontendCdp(host: RealHostContext, skip: SkipTest): void 
   skip(reason)
 }
 
+async function captureFailureEvidence(
+  hello: HelloMessage,
+  captureScreenshot: (label: string) => Promise<ScreenshotArtifact>,
+  artifacts: ArtifactRecorder
+): Promise<void> {
+  if (!supportsFrontendCdp(hello)) {
+    artifacts.event('screenshot.unavailable', {
+      label: 'failure',
+      reason: 'frontend CDP is not reported by host hello'
+    })
+    return
+  }
+  try {
+    await captureScreenshot('failure')
+  } catch (error) {
+    artifacts.event('screenshot.unavailable', {label: 'failure', reason: errorMessage(error)})
+  }
+}
+
 /** Extended Vitest test with isolated plugin project and real testbed fixtures. */
 export const test = base.extend<RealHostFixtures>({
-  e2eArtifacts: async ({onTestFailed, task}, use) => {
+  e2eArtifacts: async ({task}, use) => {
     const artifacts = await ArtifactRecorder.create({
       testName: task.name,
       testFile: task.file.name
     })
-    onTestFailed(({task: failedTask}) => {
-      artifacts.markFailed(failedTask.result?.errors ?? [])
-    })
     await use(artifacts)
+    if (task.result?.state === 'fail') artifacts.markFailed(task.result.errors ?? [])
     await artifacts.finish()
   },
 
@@ -148,15 +165,22 @@ export const test = base.extend<RealHostFixtures>({
       id: project.id,
       initialVersion: project.currentVersion
     })
+    let disposeFailure: Error | undefined
     try {
       await use(project)
     } finally {
-      await project.dispose()
-      e2eArtifacts.event('fixture.pluginProject.cleanup', {removed: true})
+      try {
+        await project.dispose()
+        e2eArtifacts.event('fixture.pluginProject.cleanup', {removed: true})
+      } catch (error) {
+        disposeFailure = error instanceof Error ? error : new Error('plugin project cleanup failed')
+        e2eArtifacts.markFailed([disposeFailure])
+      }
     }
+    if (disposeFailure !== undefined) throw disposeFailure
   },
 
-  realHost: async ({e2eArtifacts, pluginProject, onTestFailed}, use) => {
+  realHost: async ({e2eArtifacts, pluginProject, task}, use) => {
     const binary = realTestbedBin()
     if (binary === undefined) {
       throw new Error(`${TESTBED_BIN_ENV} is required for real-host E2E`)
@@ -199,22 +223,6 @@ export const test = base.extend<RealHostFixtures>({
       return captureFromCdp(e2eArtifacts, cdp, label)
     }
 
-    onTestFailed(async ({task: failedTask}) => {
-      e2eArtifacts.markFailed(failedTask.result?.errors ?? [])
-      if (!supportsFrontendCdp(hello)) {
-        e2eArtifacts.event('screenshot.unavailable', {
-          label: 'failure',
-          reason: 'frontend CDP is not reported by host hello'
-        })
-        return
-      }
-      try {
-        await captureScreenshot('failure')
-      } catch (error) {
-        e2eArtifacts.event('screenshot.unavailable', {label: 'failure', reason: errorMessage(error)})
-      }
-    }, 60_000)
-
     const host: RealHostContext = {
       artifacts: e2eArtifacts,
       project: pluginProject,
@@ -230,6 +238,7 @@ export const test = base.extend<RealHostFixtures>({
     let closeFailure: unknown
     try {
       await use(host)
+      if (task.result?.state === 'fail') await captureFailureEvidence(hello, captureScreenshot, e2eArtifacts)
     } finally {
       for (const cdp of [...cdpSessions].reverse()) {
         try {
@@ -247,10 +256,14 @@ export const test = base.extend<RealHostFixtures>({
       }
     }
     if (closeFailure !== undefined) {
-      throw closeFailure instanceof Error ? closeFailure : new Error('testbed close failed')
+      const error = closeFailure instanceof Error ? closeFailure : new Error('testbed close failed')
+      e2eArtifacts.markFailed([error])
+      throw error
     }
     if (closeResultObserved?.observed !== 'process' || closeResultObserved.code !== 0) {
-      throw new Error(`owned testbed did not exit cleanly: ${JSON.stringify(closeResultObserved ?? null)}`)
+      const error = new Error(`owned testbed did not exit cleanly: ${JSON.stringify(closeResultObserved ?? null)}`)
+      e2eArtifacts.markFailed([error])
+      throw error
     }
   }
 })
