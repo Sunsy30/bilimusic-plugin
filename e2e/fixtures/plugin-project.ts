@@ -15,12 +15,60 @@ export function probePluginManifest(version: string): Record<string, unknown> {
     id: PROBE_PLUGIN_ID,
     version,
     hostApiVersion: 2,
-    minAppVersion: '0.4.7',
+    minAppVersion: '0.6.0',
     platforms: [...PROBE_PLUGIN_PLATFORMS],
     entry: 'code/main.js',
-    permissions: [],
-    contributes: {}
+    permissions: [{name: 'views.open', scope: {renderers: ['webview']}}],
+    contributes: {
+      views: [
+        {
+          id: 'home',
+          title: PROBE_PLUGIN_ID,
+          presentation: 'page',
+          renderer: 'webview',
+          entry: 'views/home.html'
+        }
+      ]
+    }
   }
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/gu, character => {
+    switch (character) {
+      case '&':
+        return '&amp;'
+      case '<':
+        return '&lt;'
+      case '>':
+        return '&gt;'
+      case '"':
+        return '&quot;'
+      default:
+        return '&#39;'
+    }
+  })
+}
+
+/** HTML page for the probe plugin's declared WebView view. */
+export function probePluginViewHtml(version: string): string {
+  const escapedVersion = escapeHtml(version)
+  return [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<head>',
+    '  <meta charset="utf-8">',
+    '  <meta name="viewport" content="width=device-width, initial-scale=1">',
+    `  <title>${PROBE_PLUGIN_ID}</title>`,
+    '  <style>body{margin:0;padding:24px;font-family:system-ui,sans-serif;background:#10141c;color:#f5f7fa}main{display:grid;gap:8px}</style>',
+    '</head>',
+    `<body><main data-plugin-id="${PROBE_PLUGIN_ID}" data-version="${escapedVersion}">`,
+    `  <h1>${PROBE_PLUGIN_ID}</h1>`,
+    `  <p data-testid="probe-version">probe:${escapedVersion}</p>`,
+    '</main></body>',
+    '</html>',
+    ''
+  ].join('\n')
 }
 
 /**
@@ -105,9 +153,11 @@ export class ProbePluginProject {
   async writeBuild(version: string): Promise<void> {
     const buildDir = join(this.directory, 'dist/plugin/dev/build')
     await mkdir(join(buildDir, 'code'), {recursive: true})
+    await mkdir(join(buildDir, 'views'), {recursive: true})
     const manifest = {...probePluginManifest(version), ...(this.id === PROBE_PLUGIN_ID ? {} : {id: this.id})}
     await writeFile(join(buildDir, 'manifest.json'), JSON.stringify(manifest), 'utf8')
     await writeFile(join(buildDir, 'code/main.js'), probePluginCode(version), 'utf8')
+    await writeFile(join(buildDir, 'views/home.html'), probePluginViewHtml(version), 'utf8')
     this.version = version
   }
 

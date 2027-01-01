@@ -19,7 +19,7 @@ async function optionalLocatorCount(page: unknown, selector: string): Promise<nu
   return (count as () => Promise<number>).call(handle)
 }
 
-describe('real testbed host plugin UI e2e (requires frontend CDP)', () => {
+describe('real testbed host plugin UI e2e (requires frontend CDP; Android minimal mode skips pending visible host)', () => {
   test.skipIf(!configured)(
     'full-flow/ui: frontend CDP target and screenshots survive update and reload',
     realHostTestOptions(),
@@ -33,6 +33,11 @@ describe('real testbed host plugin UI e2e (requires frontend CDP)', () => {
 
       // Select the plugin page by stable target fields (never by target order or count);
       // the Android adb-webview endpoint may expose both main and plugin WebView targets.
+      // Android phase 1 minimal mode reports frontend.kind=none/frontendCdp=false and
+      // mounts no plugin page, so requireFrontendCdp skips with a gap pending
+      // testbed-android-visible-host. A visible host mounts the page through the real
+      // frontend's extension_open_view/extension_layout_view path (or a shared
+      // deterministic testbed-only open path recorded in contract/fixtures/matrix).
       const cdp = await host.openCdp({target: {plugin: id}})
       expect(cdp.target.id.length).toBeGreaterThan(0)
       const bodyCount = await optionalLocatorCount(cdp.page, 'body')
