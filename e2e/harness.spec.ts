@@ -3,7 +3,13 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {describe, expect, it} from 'vitest'
 import {ArtifactRecorder, buildReproCommand, sanitizeArtifactValue} from './fixtures/artifacts.js'
-import {expectedBusinessProbe, probePluginCode, probePluginManifest} from './fixtures/plugin-project.js'
+import {
+  ProbePluginProject,
+  expectedBusinessProbe,
+  probePluginCode,
+  probePluginManifest,
+  probePluginViewHtml
+} from './fixtures/plugin-project.js'
 
 describe('testbed real-host e2e harness', () => {
   it('redacts sensitive keys and bounds large artifact values', () => {
@@ -96,8 +102,21 @@ describe('testbed real-host e2e harness', () => {
 
   it('generates versioned plugin builds with a deterministic pure probe', () => {
     const manifest = probePluginManifest('2.0.0')
-    expect(manifest).toMatchObject({id: 'e2e.probe', version: '2.0.0', entry: 'code/main.js'})
+    expect(manifest).toMatchObject({
+      id: 'e2e.probe',
+      version: '2.0.0',
+      entry: 'code/main.js',
+      permissions: [{name: 'views.open', scope: {renderers: ['webview']}}],
+      contributes: {
+        views: [{id: 'home', title: 'e2e.probe', presentation: 'page', renderer: 'webview', entry: 'views/home.html'}]
+      }
+    })
     expect(manifest.platforms).toContain('android')
+    const html = probePluginViewHtml('2.0.0')
+    expect(html).toContain('<title>e2e.probe</title>')
+    expect(html).toContain('data-plugin-id="e2e.probe"')
+    expect(html).toContain('data-version="2.0.0"')
+    expect(html).toContain('probe:2.0.0')
     const code = probePluginCode('2.0.0')
     expect(code).toContain('export function businessProbe()')
     expect(code).toContain('probe:2.0.0')
@@ -107,5 +126,22 @@ describe('testbed real-host e2e harness', () => {
       label: 'probe:2.0.0',
       activationCount: 1
     })
+  })
+
+  it('writes the probe manifest, backend entry and declared WebView page', async () => {
+    const project = await ProbePluginProject.create()
+    try {
+      const buildDir = join(project.directory, 'dist/plugin/dev/build')
+      const manifest = JSON.parse(await readFile(join(buildDir, 'manifest.json'), 'utf8')) as {
+        contributes?: {views?: Array<{id: string; entry: string}>}
+      }
+      expect(manifest.contributes?.views).toEqual([expect.objectContaining({id: 'home', entry: 'views/home.html'})])
+      const html = await readFile(join(buildDir, 'views/home.html'), 'utf8')
+      expect(html).toBe(probePluginViewHtml('1.0.0'))
+      const entry = await readFile(join(buildDir, 'code/main.js'), 'utf8')
+      expect(entry).toContain('export function businessProbe()')
+    } finally {
+      await project.dispose()
+    }
   })
 })
