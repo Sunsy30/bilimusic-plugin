@@ -1,8 +1,9 @@
 import {mkdtemp, readFile, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {describe, expect, it} from 'vitest'
+import {afterAll, beforeAll, describe, expect, it} from 'vitest'
 import {ArtifactRecorder, buildReproCommand, sanitizeArtifactValue} from './fixtures/artifacts.js'
+import {test as realHostFixtureTest} from './fixtures/real-host.js'
 import {
   ProbePluginProject,
   expectedBusinessProbe,
@@ -143,5 +144,40 @@ describe('testbed real-host e2e harness', () => {
     } finally {
       await project.dispose()
     }
+  })
+})
+
+describe('real-host fixture artifact outcomes', () => {
+  let root: string
+  let failedDirectory: string | undefined
+  const previousRoot = process.env.BILIMUSIC_E2E_ARTIFACTS_DIR
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'bilimusic-e2e-fixture-'))
+    process.env.BILIMUSIC_E2E_ARTIFACTS_DIR = root
+  })
+
+  afterAll(async () => {
+    if (previousRoot === undefined) delete process.env.BILIMUSIC_E2E_ARTIFACTS_DIR
+    else process.env.BILIMUSIC_E2E_ARTIFACTS_DIR = previousRoot
+    await rm(root, {recursive: true, force: true})
+  })
+
+  realHostFixtureTest.fails('records a failed test body before finishing artifacts', async ({e2eArtifacts}) => {
+    failedDirectory = e2eArtifacts.directory
+    await e2eArtifacts.step('failing step', () => {
+      throw new Error('boom')
+    })
+  })
+
+  it('writes failed status and sanitized errors for the failed attempt', async () => {
+    expect(failedDirectory).toBeDefined()
+    const result = JSON.parse(await readFile(join(failedDirectory ?? '', 'result.json'), 'utf8')) as {
+      status: string
+      errors?: unknown[]
+    }
+    expect(result.status).toBe('failed')
+    expect(result.errors).toHaveLength(1)
+    expect(JSON.stringify(result.errors)).toContain('boom')
   })
 })
