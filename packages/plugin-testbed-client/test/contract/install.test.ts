@@ -896,3 +896,87 @@ describe('state, activation and uninstall', () => {
     await expect(session.patchInstall()).rejects.toMatchObject({code: 'session_closed'})
   })
 })
+
+describe('session.reload', () => {
+  it('sends reload with explicit or omitted id and validates the resolved plugin id', async () => {
+    const client = await track(
+      openStubClient({
+        stub: {
+          handlers: {
+            reload: params => {
+              const id = (params as {id?: string} | undefined)?.id ?? 'demo.target'
+              return {result: {ok: true, id, active: true}}
+            }
+          }
+        }
+      })
+    )
+    const session = client.session
+    if (session === undefined) throw new Error('missing session')
+    expect(await session.reload()).toEqual({ok: true, id: 'demo.target', active: true})
+    expect(await session.reload('demo.other')).toEqual({ok: true, id: 'demo.other', active: true})
+    const requests = client.stub.activeConnection?.requests ?? []
+    expect(requests.map(request => ({method: request.method, params: request.params}))).toEqual([
+      {method: 'reload', params: {}},
+      {method: 'reload', params: {id: 'demo.other'}}
+    ])
+  })
+
+  it('rejects invalid ids, remote unsupported errors and malformed reload results', async () => {
+    let mode = 'unsupported'
+    let result: unknown = {ok: true, id: 'demo.target', active: true}
+    const client = await track(
+      openStubClient({
+        stub: {
+          handlers: {
+            reload: params => {
+              if (mode === 'unsupported') {
+                return {error: {code: 'unsupported_capability', message: 'reload is not supported'}}
+              }
+              if (mode === 'not-installed') return {error: {code: 'not_installed', message: 'missing'}}
+              if (typeof result === 'object' && result !== null && 'id' in result) {
+                const requested = (params as {id?: string} | undefined)?.id
+                if (requested !== undefined && (result as {id?: unknown}).id === 'requested') {
+                  return {result: {...result, id: requested}}
+                }
+              }
+              return {result}
+            }
+          }
+        }
+      })
+    )
+    const session = client.session
+    if (session === undefined) throw new Error('missing session')
+    await expect(session.reload()).rejects.toMatchObject({code: 'unsupported_capability'})
+    mode = 'not-installed'
+    await expect(session.reload('demo.target')).rejects.toMatchObject({code: 'not_installed'})
+    mode = 'result'
+    const before = client.stub.activeConnection?.requests.length ?? 0
+    await expect(session.reload('BAD')).rejects.toMatchObject({code: 'invalid_argument'})
+    expect(client.stub.activeConnection?.requests.length ?? 0).toBe(before)
+    result = {ok: true, id: 'requested', active: true}
+    expect(await session.reload('demo.custom')).toEqual({ok: true, id: 'demo.custom', active: true})
+    for (const bad of [
+      {ok: true, id: 'demo.target'},
+      {ok: true, id: 'demo.target', active: false},
+      {ok: true, id: 'BAD', active: true},
+      {ok: true, id: 'other.plugin', active: true},
+      {ok: false, id: 'demo.target', active: true}
+    ]) {
+      result = bad
+      await expect(session.reload('demo.target')).rejects.toMatchObject({code: 'protocol_error'})
+    }
+    result = {ok: true, id: 'demo.resolved', active: true}
+    await expect(session.reload()).resolves.toEqual({ok: true, id: 'demo.resolved', active: true})
+  })
+
+  it('rejects reload after close', async () => {
+    const client = await track(openStubClient())
+    const session = client.session
+    if (session === undefined) throw new Error('missing session')
+    await session.close()
+    await expect(session.reload()).rejects.toMatchObject({code: 'session_closed'})
+    await expect(session.reload('demo.target')).rejects.toMatchObject({code: 'session_closed'})
+  })
+})

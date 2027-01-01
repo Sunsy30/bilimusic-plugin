@@ -15,10 +15,11 @@ import type {
   InstallResult,
   InstalledPluginState,
   PatchInstallOptions,
+  ReloadResult,
   TestbedState,
   UninstallResult
 } from './types.js'
-import {assertPluginId, dependencyEntry, isRecord, normalizeDependencyMap} from './validate.js'
+import {assertPluginId, dependencyEntry, isPluginId, isRecord, normalizeDependencyMap} from './validate.js'
 
 function protocolError(message: string): TestbedError {
   return new TestbedError('protocol_error', message)
@@ -485,6 +486,20 @@ export function parseActivationResult(value: unknown, id: string, active: boolea
     throw protocolError('testbed returned an invalid activation result')
   }
   return {ok: true, id, active}
+}
+
+/** Validates a reload response against an optional requested plugin id. */
+export function parseReloadResult(value: unknown, expectedId?: string): ReloadResult {
+  if (
+    !isRecord(value) ||
+    value.ok !== true ||
+    !isPluginId(value.id) ||
+    value.active !== true ||
+    (expectedId !== undefined && value.id !== expectedId)
+  ) {
+    throw protocolError('testbed returned an invalid reload result')
+  }
+  return {ok: true, id: value.id, active: true}
 }
 
 /** Validates an uninstall response. */

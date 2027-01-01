@@ -9,6 +9,7 @@ import {
   parseActivationResult,
   parseInstallPreview,
   parseInstallResult,
+  parseReloadResult,
   parseTestbedState,
   parseUninstallResult,
   prepareInstall,
@@ -24,6 +25,7 @@ import type {
   InstallPreview,
   InstallResult,
   PatchInstallOptions,
+  ReloadResult,
   TestbedState,
   UninstallResult
 } from './types.js'
@@ -198,6 +200,17 @@ export class Session {
   /** Deactivates an installed plugin. */
   async deactivate(id: string): Promise<ActivationResult> {
     return this.setActive(id, false)
+  }
+
+  /**
+   * Reloads a plugin by deactivating and reactivating it in a fresh backend
+   * context without reinstalling. Omitting `id` reloads the installed target.
+   */
+  async reload(id?: string): Promise<ReloadResult> {
+    this.ensureOpen()
+    const pluginId = id === undefined ? undefined : assertPluginId(id, 'id')
+    const result = await this.request<unknown>('reload', pluginId === undefined ? {} : {id: pluginId})
+    return parseReloadResult(result, pluginId)
   }
 
   /** Uninstalls an installed plugin, optionally retaining its private data. */
