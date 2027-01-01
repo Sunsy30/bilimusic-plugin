@@ -214,6 +214,7 @@ async function setupStubAndroid(
     readyText: launchId =>
       minimalReady({
         ...stub.readyRecord(),
+        identifier: pkg,
         pid: 100,
         platform: 'android',
         tokenFile: 'run/control.token',
@@ -581,7 +582,7 @@ describe('Android APK and package preparation', () => {
     const host = await prepareWithFake(runtime, androidEnv({apk: {path: apk.path}}, {hostVersion: '2.0.0'}))
     expect(state.installed[v1]).toBeDefined()
     expect(state.installed[v2]).toBeDefined()
-    expect(state.calls.some(call => call.args.join(' ').includes(`am start -n ${v2}/`))).toBe(true)
+    expect(state.calls.some(call => call.args.join(' ').includes(`am start -W -n ${v2}/`))).toBe(true)
     expectNoDestructiveCalls(state)
     await host.dispose()
     expect(state.installed[v1]).toBeDefined()
@@ -598,7 +599,7 @@ describe('Android APK and package preparation', () => {
       discovery.runtime,
       androidEnv({device: {serial: 'emulator-5554'}}, {hostVersion: '2.0.0'})
     )
-    expect(discovery.state.calls.some(call => call.args.join(' ').includes(`am start -n ${v2}/`))).toBe(true)
+    expect(discovery.state.calls.some(call => call.args.join(' ').includes(`am start -W -n ${v2}/`))).toBe(true)
     await discovered.dispose()
 
     const ambiguous = createFakeAndroid({
@@ -621,7 +622,7 @@ describe('Android APK and package preparation', () => {
       pids: {}
     })
     const hostByPackage = await prepareWithFake(selected.runtime, androidEnv({package: v1}, {hostVersion: '1.0.0'}))
-    expect(selected.state.calls.some(call => call.args.join(' ').includes(`am start -n ${v1}/`))).toBe(true)
+    expect(selected.state.calls.some(call => call.args.join(' ').includes(`am start -W -n ${v1}/`))).toBe(true)
     await hostByPackage.dispose()
   })
 
@@ -669,6 +670,90 @@ describe('Android APK and package preparation', () => {
     })
     await expectCode(prepareWithFake(invalidReady.runtime, androidEnv({apk: {path: apk.path}})), 'invalid_ready_file')
   })
+})
+
+it('resolves the MAIN/LAUNCHER component and launches it with am start -W without assuming .MainActivity', async () => {
+  const pkg = 'app.bilimusic.mobile.testbed.v70000'
+  const apk = await writeApk({applicationId: pkg})
+  const {runtime, state} = createFakeAndroid({
+    installed: {[pkg]: {versionName: '1.2.3', versionCode: 1, debuggable: true}},
+    readyText: launchId => androidReady(launchId, {identifier: pkg}),
+    pids: {[pkg]: [100]}
+  })
+  const host = await prepareWithFake(runtime, androidEnv({apk: {path: apk.path}}))
+  const resolveCall = state.calls.find(call => call.args.join(' ').includes('cmd package resolve-activity'))
+  expect(resolveCall?.args.at(-1)).toBe(
+    `cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER ${pkg}`
+  )
+  const launchCall = state.calls.find(call => call.args.join(' ').includes('am start '))
+  const launchCommand = launchCall?.args.at(-1) ?? ''
+  const expectedComponent = `${pkg}/app.bilimusic.mobile.MainActivity`
+  const launchMatch = /^am start -W -n (\S+) --es bilimusic\.plugin\.testbed\.launchId '([0-9a-f]{32})'$/u.exec(
+    launchCommand
+  )
+  expect(launchMatch?.[1]).toBe(expectedComponent)
+  expect(launchMatch?.[2]).toMatch(/^[0-9a-f]{32}$/u)
+  expect(state.calls.some(call => call.args.join(' ').includes('/.MainActivity'))).toBe(false)
+  await host.dispose()
+})
+
+it('fails launch resolution with an actionable error and never falls back to .MainActivity', async () => {
+  const pkg = 'app.bilimusic.mobile.testbed.v1'
+  const apk = await writeApk({applicationId: pkg})
+  for (const resolveActivityResult of [
+    {stdout: 'priority=0\nNo activity found\n', stderr: '', exitCode: 1},
+    {stdout: 'priority=0\nother.package/app.bilimusic.mobile.MainActivity\n', stderr: '', exitCode: 0},
+    {
+      stdout: 'priority=0\n' + pkg + '/app.bilimusic.mobile.MainActivity\n' + pkg + '/app.bilimusic.mobile.Other\n',
+      stderr: '',
+      exitCode: 0
+    }
+  ]) {
+    const {runtime, state} = createFakeAndroid({
+      installed: {[pkg]: {versionName: '1.2.3', versionCode: 1, debuggable: true}},
+      readyText: launchId => androidReady(launchId, {identifier: pkg}),
+      pids: {[pkg]: [100]},
+      resolveActivityResult
+    })
+    const error = await expectCode(prepareWithFake(runtime, androidEnv({apk: {path: apk.path}})), 'launch_failed')
+    expect(error.message).toContain('android.intent.action.MAIN')
+    expect(error.message).toContain('android.intent.category.LAUNCHER')
+    expect(error.details).toMatchObject({diagnostic: 'resolve_activity_failed', package: pkg})
+    expect(state.calls.some(call => call.args.join(' ').includes('am start '))).toBe(false)
+    expect(state.calls.some(call => call.args.join(' ').includes('/.MainActivity'))).toBe(false)
+    expect(state.forceStopped).toEqual([])
+    expect(state.removedPaths).toEqual([])
+  }
+})
+
+it('validates ready.identifier against the runtime versioned applicationId', async () => {
+  const pkg = 'app.bilimusic.mobile.testbed.v70000'
+  const apk = await writeApk({applicationId: pkg})
+  const mismatched = createFakeAndroid({
+    installed: {[pkg]: {versionName: '1.2.3', versionCode: 1, debuggable: true}},
+    readyText: launchId => androidReady(launchId, {identifier: 'app.bilimusic.mobile.testbed'}),
+    pids: {[pkg]: [100]}
+  })
+  const mismatchError = await expectCode(
+    prepareWithFake(mismatched.runtime, androidEnv({apk: {path: apk.path}})),
+    'testbed_version_mismatch'
+  )
+  expect(mismatchError.details).toMatchObject({
+    field: 'identifier',
+    expected: pkg,
+    actual: 'app.bilimusic.mobile.testbed'
+  })
+
+  const missing = createFakeAndroid({
+    installed: {[pkg]: {versionName: '1.2.3', versionCode: 1, debuggable: true}},
+    readyText: launchId => {
+      const record = JSON.parse(androidReady(launchId, {identifier: pkg})) as Record<string, unknown>
+      delete record.identifier
+      return JSON.stringify(record)
+    },
+    pids: {[pkg]: [100]}
+  })
+  await expectCode(prepareWithFake(missing.runtime, androidEnv({apk: {path: apk.path}})), 'invalid_ready_file')
 })
 
 describe('Android adb forward helpers', () => {
@@ -850,6 +935,7 @@ describe('Android lifecycle and cleanup over fake adb', () => {
     wrongHelloVersion.state.readyText = launchId =>
       JSON.stringify({
         ...wrongHelloVersion.stub.readyRecord(),
+        identifier: wrongHelloVersion.packageName,
         platform: 'android',
         hostVersion: '1.2.3',
         tokenFile: 'run/control.token',
@@ -881,6 +967,7 @@ describe('Android lifecycle and cleanup over fake adb', () => {
           `${root}/run/ready.json`,
           minimalReady({
             ...stub.readyRecord(),
+            identifier: setup.packageName,
             platform: 'android',
             tokenFile: 'run/control.token',
             instanceId: active.instanceId,
@@ -1010,6 +1097,7 @@ describe('Android lifecycle and cleanup over fake adb', () => {
     setup.state.readyText = () =>
       JSON.stringify({
         ...setup.stub.readyRecord(),
+        identifier: setup.packageName,
         platform: 'android',
         tokenFile: 'run/control.token',
         launchId: 'a'.repeat(32)
@@ -1069,6 +1157,7 @@ describe('Android lifecycle and cleanup over fake adb', () => {
     setup.state.readyText = () =>
       JSON.stringify({
         ...setup.stub.readyRecord(),
+        identifier: setup.packageName,
         pid: 100,
         platform: 'android',
         tokenFile: 'run/control.token'

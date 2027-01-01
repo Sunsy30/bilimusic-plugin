@@ -324,8 +324,15 @@ describe('testbed client full-chain e2e over a spawned process', {timeout: 20_00
 })
 
 describe('testbed client full-chain e2e over fake adb', {timeout: 20_000}, () => {
-  function androidReady(stub: StubTestbed, launchId: string, instanceId: string): string {
-    return JSON.stringify({...stub.readyRecord(), pid: 100, instanceId, launchId, tokenFile: 'run/control.token'})
+  function androidReady(stub: StubTestbed, launchId: string, instanceId: string, identifier: string): string {
+    return JSON.stringify({
+      ...stub.readyRecord(),
+      identifier,
+      pid: 100,
+      instanceId,
+      launchId,
+      tokenFile: 'run/control.token'
+    })
   }
 
   it('launch-single-instance-dual-task: a second launch fails with lock_busy without touching task A', async () => {
@@ -360,7 +367,7 @@ describe('testbed client full-chain e2e over fake adb', {timeout: 20_000}, () =>
       const root = (launch.bootstrapPath ?? '').replace(/\/run\/bootstrap\/[^/]+$/u, '')
       if (active === undefined) {
         active = {launchId: launch.launchId, instanceId: 'dual-instance-a', root}
-        state.files.set(`${root}/run/ready.json`, androidReady(stub, launch.launchId, active.instanceId))
+        state.files.set(`${root}/run/ready.json`, androidReady(stub, launch.launchId, active.instanceId, pkg))
         return
       }
       state.files.set(

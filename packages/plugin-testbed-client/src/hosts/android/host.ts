@@ -380,6 +380,16 @@ function validateAndroidReady(
       details: {field: 'platform', expected: 'android', actual: ready.platform ?? null}
     })
   }
+  if (typeof ready.identifier !== 'string' || ready.identifier.length === 0) {
+    throw new TestbedError('invalid_ready_file', 'Android ready record is missing identifier')
+  }
+  if (ready.identifier !== prepared.packageName) {
+    throw new TestbedError(
+      'testbed_version_mismatch',
+      'Android ready record identifier does not match the runtime applicationId',
+      {details: {field: 'identifier', expected: prepared.packageName, actual: ready.identifier}}
+    )
+  }
   if (typeof ready.port !== 'number' || !Number.isInteger(ready.port) || ready.port < 1 || ready.port > 65535) {
     throw new TestbedError('invalid_ready_file', 'testbed ready record port is invalid')
   }
@@ -501,27 +511,29 @@ async function pidof(adb: AdbTool, serial: string, name: string): Promise<number
 }
 
 async function psPids(adb: AdbTool, serial: string, packageName: string): Promise<number[]> {
-  const result = await runAdbShell(adb, serial, 'ps -A', 5000)
+  const result = await runAdbShell(adb, serial, 'ps -A -o PID,NAME', 5000)
   if (result.exitCode !== 0) return []
   const pids: number[] = []
   const names = new Set([packageName, `${packageName}:plugin_renderer`])
   for (const line of result.stdout.split(/\r?\n/u)) {
     const tokens = line.trim().split(/\s+/u)
-    if (tokens.length < 2) continue
-    const name = tokens[tokens.length - 1]
-    if (name === undefined || !names.has(name)) continue
-    const pidToken = tokens[1]
-    if (pidToken !== undefined && /^\d+$/u.test(pidToken)) pids.push(Number(pidToken))
+    const pidToken = tokens[0]
+    const name = tokens[1]
+    if (pidToken === undefined || name === undefined || !names.has(name)) continue
+    if (/^\d+$/u.test(pidToken)) pids.push(Number(pidToken))
   }
   return pids
 }
 
 async function discoverProcessPids(adb: AdbTool, serial: string, packageName: string): Promise<number[]> {
   const pids = new Set<number>()
+  let missing = false
   for (const name of [packageName, `${packageName}:plugin_renderer`]) {
-    for (const pid of await pidof(adb, serial, name)) pids.add(pid)
+    const found = await pidof(adb, serial, name)
+    if (found.length === 0) missing = true
+    for (const pid of found) pids.add(pid)
   }
-  if (pids.size === 0) {
+  if (missing) {
     for (const pid of await psPids(adb, serial, packageName)) pids.add(pid)
   }
   return [...pids].sort((left, right) => left - right)
