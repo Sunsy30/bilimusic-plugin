@@ -4,7 +4,7 @@ import {realHostConfigured, realHostTestOptions, test} from '../fixtures/real-ho
 const configured = realHostConfigured()
 const CAPABILITY_KEYS = ['executablePlugins', 'blob', 'mcp', 'eval', 'audit', 'frontendCdp'] as const
 
-describe('real testbed host capability honesty e2e (gap when BILIMUSIC_TESTBED_BIN is unset)', () => {
+describe('real testbed host capability honesty e2e (gap when no real-host target is configured)', () => {
   test.skipIf(!configured)(
     'capabilities/honesty: disabled APIs report false capability and unsupported_capability',
     realHostTestOptions(),
