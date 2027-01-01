@@ -73,6 +73,7 @@ export type {
   PatchInstallOptions,
   PluginPlatform,
   ReadyFileEndpoint,
+  ReloadResult,
   SessionOptions,
   TestbedCloseResult,
   TestbedLaunchSpec,

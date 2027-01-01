@@ -27,3 +27,45 @@
 该套件属于 `ci-local.ts push` 检查（`pnpm run e2e` 在 `test` 之后、`package` 之前运行）：本地 pre-push 钩子与 PR CI 的 Ubuntu Node 24 `checks` job 都会执行；Windows 与 Node 22 的 `push-runtime` 不重复运行。真实宿主/真机场景在对应环境变量或设备缺失时显式 skip，不影响 PR 通过，但始终在[兼容矩阵](../docs/testbed-compatibility.md)中记为 gap。本地如需跑真实宿主，将 `BILIMUSIC_TESTBED_BIN` 设为本机 Windows debug testbed 可执行文件路径后运行 `pnpm run e2e`（非 CI，结果单独记录，不计作 CI 通过）。
 
 失败输出与断言不得打印 token、凭据或用户内容；场景结果按 stub/wire/fake adb 与真实宿主/真机分开记录。
+
+## 真实宿主全流程 E2E（`e2e/real-host/`）
+
+`e2e/real-host/` 提供面向插件真实宿主测试的全流程 spec 结构，对齐 Playwright E2E 的工作方式，插件作者可直接复制到自己的插件仓库：
+
+| Playwright 习惯                     | 本仓库实现                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test.extend` fixtures / 每用例隔离 | `fixtures/real-host.ts` 的 `test` 扩展：每个用例临时创建探针插件项目（`fixtures/plugin-project.ts`，含 `bmplugin.config.mjs` 与 `dist/plugin/dev/build`），以 `endpoint: 'spawn'` 启动独立 testbed 临时 profile，用例结束关闭 CDP/会话/进程并清理临时目录；卸载/重置与清理失败会使用例失败                                        |
+| `page.getBy...` 与自动等待断言      | `fixtures/driver.ts` 的 `pluginState(driver, id)`（`toBeInstalled`/`toHaveVersion`/`toHaveActive`/`toBeAbsent`）、`businessProbe(driver)` 与 `evalLocator(...)`：基于 `expect.poll` 轮询 `state`/`eval`，失败时附最近观测值；错误断言只按 `code` 分支                                                                             |
+| trace / screenshot / 日志产物       | `fixtures/artifacts.ts` 为每次尝试在 `.local/e2e-artifacts/<run-id>/<test>-<pid>-<attempt>-<rand>/` 写入 `trace.ndjson`、`logs.txt`、`result.json`、真实 CDP 截图 PNG（仅作 UI 调试与布局断言证据）与单用例复现命令；敏感键值（token/authorization/secret/password/cookie/credential/apiKey）统一脱敏，超长字符串/数组截断        |
+| retries / timeouts                  | `realHostTestOptions()` 读取 `BILIMUSIC_E2E_RETRIES`（默认 0）与 `BILIMUSIC_E2E_TEST_TIMEOUT_MS`（默认 120000）；`BILIMUSIC_E2E_READY_TIMEOUT_MS`、`BILIMUSIC_E2E_REQUEST_TIMEOUT_MS`、`BILIMUSIC_E2E_RESOLVE_TIMEOUT_MS`、`BILIMUSIC_E2E_POLL_TIMEOUT_MS`、`BILIMUSIC_E2E_POLL_INTERVAL_MS` 分别控制启动、请求、本地包解析与轮询 |
+| 单用例复现                          | 失败产物 `result.json` 的 `repro` 字段给出可复制命令：`pnpm exec vitest run --project e2e <文件> -t "^<完整用例名>$"`；设置 `BILIMUSIC_E2E_RUN_ID` 可固定产物子目录                                                                                                                                                               |
+| 能力缺失显式 skip + gap 登记        | `requireEvalCapability` / `requireFrontendCdp` 读取 `hello.capabilities`，不满足时记录 gap（写入 `result.json` 的 `gaps` 与 `trace.ndjson`）、调用 `ctx.skip(reason)` 并标记产物为 skipped；未设置 `BILIMUSIC_TESTBED_BIN` 时真实宿主用例在 CI 显式 skip，stub/fake 不算真实宿主通过                                              |
+
+用例与流程（`install v1 → 更新 v2 → reload → 再验证业务 → uninstall`）：
+
+- `full-flow.spec.ts` 的 `full-flow/lifecycle`：在真实宿主上验证 `preview` 不改状态、`install` v1（`changed:true`、解析 1.0.0、激活且 enabled）、目标更新为 v2（重建本地包后重新 `install`，`changed:true`、解析 2.0.0、不重复安装）、`reload`、重复 `install` 同版本 `changed:false`、`deactivate`/`activate`、`uninstall` 清空状态。
+- `full-flow.spec.ts` 的 `full-flow/business`：需要 `capabilities.eval=true`。在 install v1、更新 v2、reload 后分别用 `session.eval('plugin.businessProbe()')` 断言版本与 `activationCount`（新上下文重新从 1 开始，证明 reload 重建后端上下文而非仅前端刷新）；`deactivate` 后 eval 必须返回 `stale_context`，再次 `activate` 后探针恢复；最后 `uninstall`。最小 r6 宿主无 eval 时显式 skip 并记 gap，必须在宿主 E1b/E2/visible-window-host（Windows 优先，随后 Android 模拟器）真实运行通过。
+- `plugin-ui.spec.ts`：需要 `frontend.kind="cdp"` 且 `capabilities.frontendCdp=true`。install 后以稳定目标字段 `{target: {plugin: '<plugin id>'}}` 选择插件页（Android `adb-webview` 的 `/json/list` 可能同时聚合主 WebView 与插件 WebView 目标，不依赖目标顺序、数量或 `index`；无匹配/多目标时客户端 fail-closed）、捕获 `ui-after-install` 截图，更新 v2 并 reload 后再捕获 `ui-after-reload` 截图，最后卸载；截图要求插件 WebView 已挂载且可见，Android 真实插件页（SurfaceControlViewHost）CDP evaluate/dom/screenshot 待 host-dev-2 phase 1 验证。最小宿主无 CDP 时显式 skip 并记 gap，不得用 stub 页面或假截图替代。
+- `capabilities.spec.ts`：校验六个能力位为布尔值；宿主声明 `eval:false` 时真实 `session.eval` 必须返回 `unsupported_capability`，`frontendCdp:false` 或 `frontend.kind!=="cdp"` 时 `testbed.cdp.config()` 必须返回 `cdp_unavailable`，把能力诚实性固化为真实宿主断言。
+- `android.spec.ts`：Android 模拟器（`Medium_Phone_36`）真实宿主流程占位。Android r2 实现决策已确认并同步到客户端与 fake adb 合同测试：启动组件用 `resolve-activity --brief -a MAIN -c LAUNCHER <applicationId>` 解析并以 `am start -W -n <pkg>/<class>` 启动（activity 类属于 Gradle namespace，不回退 `.MainActivity`）；运行时版本化 `applicationId` 为 sidecar/marker/`ready.identifier` 权威；`adb-webview` 每次动态发现 `:plugin_renderer` pid 并用稳定字段选择插件页目标。Android host phase 1 合入前用例显式 skip 并登记 gap；设置 `BILIMUSIC_TESTBED_ANDROID_APK` 只会让占位用例明确失败提示尚未接线，不会伪装通过；合入后需在模拟器上验证安装/更新/reload/业务及已挂载可见插件页 CDP。
+- `e2e/harness.spec.ts`：CI 中运行的结构自检，覆盖 artifact 脱敏/截断、`result.json`/`trace.ndjson`/`logs.txt`/截图写入、失败重试元数据、复现命令与探针插件生成代码。
+
+合同依据与降级状态（2027-01-01 host-dev-1 裁定，journal #1463；wire 与 host-dev-2 对齐）：
+
+- **目标插件更新** = 用新版本重新 `install`（`localOverrides` 含 target，宿主按 `*` 解析新版本并全量重置），**不是** `patchInstall`（无 target 字段，target 不得出现在 `override`/`remove`/`localOverrides`），也没有 `update`/`rollback` 方法。
+- **reload** = 共享计划的 `reload {id?}`：只 deactivate/activate 并重建后端上下文，不重新安装，等价一次 `deactivate` + `activate`；请求 `{id?}`，成功 `{ok:true,id,active:true}`（省略 id 返回宿主解析的当前 target），错误沿用 `invalid_request`/`not_installed`/`stale_context`，不新增错误码。客户端 `session.reload(id?)` 已实现并有 stub 合同测试；宿主侧由 host-dev-2 的 `testbed-reload-method` 实现并更新 #514 fixtures。宿主未实现前，`TestbedSessionDriver.reload()` 收到 `unsupported_capability` 时显式降级为 `deactivate` + `activate`，在 trace/`result.json` 记录 `reload-dedicated-method` gap，并在兼容矩阵 G5/G19/G20 标注；宿主实现后自动改走真实 `reload`，无需改用例。
+
+运行方式：
+
+```sh
+# CI / 无真实宿主：真实宿主用例显式 skip，harness 自检运行
+pnpm run e2e
+
+# 本地 Windows 真实宿主（非 CI；结果单独记录，不计作 CI 通过）
+BILIMUSIC_TESTBED_BIN=<path-to-debug-testbed.exe> pnpm run e2e
+
+# 可选：固定产物目录 / 开启重试或单用例复现
+BILIMUSIC_TESTBED_BIN=<path> BILIMUSIC_E2E_RUN_ID=local-run BILIMUSIC_E2E_RETRIES=1 pnpm run e2e
+```
+
+产物默认写入 `.local/e2e-artifacts/`（已被 git 忽略，不提交）；每次尝试的 `result.json` 记录 `status`（passed/failed/skipped）、`host` 身份与能力位、`gaps`、`errors`、`artifacts` 与 `repro`。失败时 fixture 会标记 failed，若宿主支持 frontend CDP 则自动额外截取 `failure` 截图，否则记录 `screenshot.unavailable`；真实宿主用例在关闭时会校验自启动 testbed 以退出码 0 结束且无残留进程。

@@ -15,6 +15,7 @@ const CONTRACT_METHODS = [
   'install',
   'activate',
   'deactivate',
+  'reload',
   'uninstall',
   'catalog.expire',
   'catalog.revoke',

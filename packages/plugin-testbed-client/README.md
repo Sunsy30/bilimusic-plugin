@@ -149,7 +149,7 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
   字段为 `{applicationId, versionName, versionCode, hostVersion, hostApiVersion, contract, sha256}`；
   合同不匹配报 `contract_mismatch`，APK 文件或 sidecar 缺失报 `testbed_apk_missing`，
   sha256 不符或安装签名冲突报 `apk_signature_mismatch`，APK 文本无法解析报 `invalid_argument`。
-- 未指定 `package` 时使用 sidecar 的 `applicationId`；包名必须符合 Android 包名形状。
+- 未指定 `package` 时使用 sidecar 的 `applicationId`；包名必须符合 Android 包名形状。Android testbed 的运行时包名以版本化 `applicationId`（`app.bilimusic.mobile.testbed.v<versionCode>` 等）为权威：sidecar 的 `applicationId`、显式 `package` 覆盖、profile `marker.json` 的 `applicationId` 与 `ready.identifier` 必须一致（显式 `package` 与 sidecar 不一致报 `invalid_argument`）。
   指定包名或 APK 时先读取 `dumpsys package`：要求已安装、`DEBUGGABLE` 且版本匹配，
   否则按需 `adb install -r` 并回读校验。缺失且不允许安装报 `testbed_not_installed`，
   非 debug 包报 `testbed_not_debuggable`，版本不符报 `testbed_version_mismatch`，
@@ -167,12 +167,11 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
   profile 归属标记 `<profile>/marker.json`（`{contract, profileId, applicationId, mode, createdAt}`），
   已有标记与当前 profile/包名不匹配时报 `launch_failed`（客户端诊断字段
   `details.diagnostic: 'profile_owner_mismatch'`，与宿主按次启动失败记录的 `reason` 词表分开）。
-- 客户端通过 `cmd package resolve-activity --brief -c android.intent.category.LAUNCHER <pkg>` 解析入口
-  （失败回退 `<pkg>/.MainActivity`），经 `run-as <pkg>` 将 bootstrap 以 0600 原子写入应用私有文件
+- 客户端启动前通过 `cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER <pkg>` 解析唯一可启动组件，严格读取返回的 `<pkg>/<class>`；activity 类名属于 Gradle namespace，不能假设其前缀等于版本化 `applicationId`，也不得硬编码或回退 `<pkg>/.MainActivity`（例如返回 `app.bilimusic.mobile.testbed.v70000/app.bilimusic.mobile.MainActivity`）。解析失败、非零退出或结果不是唯一可启动组件时报 `launch_failed`（`details` 含 `diagnostic: 'resolve_activity_failed'`、`package`、`exitCode`，`message` 提示检查 MAIN/LAUNCHER 声明与可复现的 `resolve-activity` 命令）。解析成功后用 `am start -W -n <pkg>/<class> --es bilimusic.plugin.testbed.launchId '<launchId>'` 唤起应用；`am start` 非零、错误行或 `Exception` / `Unable to find` / `does not exist` 映射为 `launch_failed`（`details.diagnostic: 'am_start_failed'`）。
+- 客户端经 `run-as <pkg>` 将 bootstrap 以 0600 原子写入应用私有文件
   `<profile>/run/bootstrap/<launchId>.json`，内容为
   `{contract, launchId, profile: 'profiles/<id>', offline: true, cdp: boolean, idleTimeoutMs, createdAt}`，
   不含 token 或凭据；Intent 只负责唤起应用并传 `--es bilimusic.plugin.testbed.launchId '<launchId>'`。
-  `am start` 非零、错误行或 `Exception` / `Unable to find` / `does not exist` 映射为 `launch_failed`。
   宿主负责按 `launchId` 定位、校验 contract/profile/offline/TTL/未消费并一次性原子消费 bootstrap；
   重复唤起、过期或无效请求必须拒绝且不接管已有会话（宿主侧行为，客户端在 fake adb 合同中模拟）。
 - 设备端文件位于应用数据目录 `bilimusic-testbed/profiles/<id>/` 下：
@@ -184,8 +183,7 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
   （`{contract, launchId, ok: false, code, reason, at}`），命中即报 `launch_failed` 并携带
   `details.{reason, code}`，不 `force-stop`、不删除目录。reason 为 `lock_busy`（code 5）、
   `bootstrap_invalid` / `bootstrap_expired` / `bootstrap_consumed`（code 2）或 `startup_failed`（code 3）。
-- ready 记录必须报告 `platform: 'android'`、合法端口并与期望的 `hostVersion` / 已知
-  `hostApiVersion` 一致（不匹配报 `testbed_version_mismatch`）；轮询超时报 `ready_timeout`。
+- ready 记录必须报告 `platform: 'android'`、合法端口、非空 `identifier` 且等于运行时版本化 `applicationId`（即已准备的包名；缺失报 `invalid_ready_file`，不一致报 `testbed_version_mismatch`，`details` 含 `field: 'identifier'`、`expected`、`actual`），并与期望的 `hostVersion` / 已知 `hostApiVersion` 一致（不匹配报 `testbed_version_mismatch`）；轮询超时报 `ready_timeout`。
   客户端只接受 `ready.launchId` 与本任务 `launchId` 一致且 marker 归属匹配的 ready 记录，并以此确认
   实例归属；Android 宿主必须上报 `launchId`，缺少 `launchId` 或携带其它 `launchId` 的 ready 记录会被
   忽略并继续轮询（fail-closed），超时报 `ready_timeout`。
@@ -210,8 +208,8 @@ Android 环境只支持离线模式：`offline: false` 会以 `invalid_argument`
   exit 记录；没有归属记录则清理并返回 `{observed: 'none'}`。
 - 清理顺序：始终移除全部 `adb forward`；清理前对本次已确认归属的实例重新校验
   `<profile>/marker.json` 仍匹配当前 profile/包名、该 profile 的 `run/ready.json` 仍报告本任务
-  `launchId` 与已连接 `instanceId`，并发现目标包当前进程（`pidof <pkg>` /
-  `pidof <pkg>:plugin_renderer`，失败回退 `ps -A`）。仅当这些校验全部通过时才继续：
+  `launchId` 与已连接 `instanceId`，并发现目标包当前进程（`pidof <pkg>` 与
+  `pidof <pkg>:plugin_renderer`；任一查询无结果时用 `ps -A -o PID,NAME` 回退补齐）。仅当这些校验全部通过时才继续：
   若存活 pids 包含已连接 ready 的 `pid`，对其执行 `am force-stop` 并删除 ephemeral profile；
   若存活 pids 不包含该 `pid`（例如本任务实例已崩溃/退出，同包由另一 launchId 的新实例运行），
   不 `force-stop`、不删除任何目录，保留另一实例的进程与文件；若目标包已无存活进程，不发
@@ -246,10 +244,18 @@ await cdp.close()
   `cdp_unavailable`。
   - 本地 transport 为 `direct`（省略时按 direct）：从 `frontend.url` 请求 `/json/list`，
     限制单响应 8 MiB、最多 256 个目标；目标附带 `endpointUrl`。
-  - Android transport 必须为 `adb-webview`：通过 `pidof <pkg>` 与
-    `pidof <pkg>:plugin_renderer` 查找进程（失败回退 `ps -A`），对每个进程创建
-    `localabstract:webview_devtools_remote_<pid>` 转发并聚合可达目标；无响应或非 DevTools
-    的陈旧 socket 会被跳过，所有端点都不可达时报 `cdp_unavailable`。目标附带 `pid` 与 `socket`。
+  - Android transport 必须为 `adb-webview`：主进程 WebView socket 为
+    `@webview_devtools_remote_<main pid>`，插件页面位于 `:plugin_renderer` 进程（`pidof <pkg>` 只返回主进程，
+    客户端同时查询 `pidof <pkg>:plugin_renderer`，任一缺失/失败时用 `ps -A -o PID,NAME` 回退补齐）。
+    每次 `config()`（包括插件 reload/重装后）都重新动态发现当前进程 pid，并对每个进程创建
+    `adb forward tcp:0 localabstract:webview_devtools_remote_<pid>`（回退本机空闲端口）再聚合可达目标，
+    不复用旧 pid/socket。无响应或非 DevTools 的陈旧 socket 会被跳过，所有端点都不可达时报
+    `cdp_unavailable`；目标附带 `pid` 与 `socket`。`hello.capabilities.frontendCdp` 不为 `true`、
+    `frontend.kind` 非 `cdp` 或 transport 非 `adb-webview` 时返回 `cdp_unavailable` 且不创建转发。
+    `/json/list` 可能同时包含主 WebView 与插件 WebView 目标，必须用稳定字段选择插件页目标，
+    不得依赖目标顺序或数量；未知目标或不稳定选择时 fail-closed。真实插件页（SurfaceControlViewHost）的
+    CDP evaluate/dom/screenshot 仍待 host-dev-2 Android phase 1 真机验证；截图要求插件 WebView 已挂载且可见，
+    未挂载时宿主侧截图会超时/不可用。调试开关仅在 testbed/debug 构建且 testbed 模式下由宿主开启，正式版关闭。
   - 返回的 `CdpConfig` 包含 `{url, endpoints, targets, capabilities, transport, close}`；
     `close()` 幂等并释放该配置创建的 Android 转发。`testbed.close()` 会关闭仍被跟踪的配置。
 - `connect(options?)`：按 `options.target`（否则 `env.cdp.target`；都未提供时仅当恰好一个目标时选中）
@@ -267,7 +273,9 @@ await cdp.close()
   报 `cdp_connector_unavailable`；连接超时或 CDP 连接失败报 `cdp_unavailable`，失败时自动关闭
   配置释放转发。
 - 返回的 `CdpSession` 为 `{page, browser?, target, config, close}`；`close()` 幂等，依次关闭 connector
-  与配置（并释放 Android 转发）。`testbed.close()` 也会关闭仍打开的 `CdpSession`。
+  与配置（并释放 Android 转发）。`testbed.close()` 也会关闭仍打开的 `CdpSession`。Android 上主进程与
+  插件页可能同时出现在聚合目标中：`connect()` 未提供选择器且目标不唯一时报 `cdp_target_ambiguous`，
+  E2E 使用 `{target: {plugin: '<plugin id>'}}` 或 `url`/`title` 等稳定字段选择，不使用 `index`/顺序/数量。
 
 ### 会话与生命周期
 
@@ -282,6 +290,7 @@ await cdp.close()
 
 - `session.state()` 返回 `TestbedState`：`catalog`（或 `null`；`revision` 与 `expiresAt` 为非负安全整数）、`installed`、`active` 与 `mcp`；响应结构不完整时抛出 `protocol_error`。
 - `session.activate(id)` / `session.deactivate(id)` 返回 `{ok, id, active}`，`session.uninstall(id, {retainPrivate?})` 返回 `{ok, id}`；`id` 必须是 `author.tool` 形式。
+- `session.reload(id?)` 发送 `reload`：省略 `id` 时发 `{}`（由宿主解析当前安装 target），指定时发 `{id}`；返回 `{ok: true, id, active: true}`，`id` 是宿主实际重载的插件 id（省略时以宿主返回值为准）。reload 只执行 deactivate/activate 并重建后端上下文，不重新安装；更换目标插件版本应重新 `install` 新版本本地包，修改直接依赖用 `patchInstall`，仅重建上下文用 `reload`。宿主 `0.7.0` 尚未实现该方法，返回 `unsupported_capability`。
 - `session.install(options?)` 加载目标包并发送 `install`：
   - 目标包默认取会话的 `target`/`root` 解析结果，支持 `.bmplugin` 文件、含 `manifest.json` 的包目录，以及包含 `dist/plugin/dev/build`（优先）或 `dist/plugin/production/build` 的插件项目目录；不会隐式构建，路径或构建缺失分别抛出 `plugin_path_not_found`、`plugin_build_not_found`。目录会按 `@bilimusic/plugin-tools/core` 的 `buildPluginArchive` 打包并校验。
   - 未显式传入 `dependencies` 时，从目标目录向上查找最近的 `bmplugin.config.{ts,mts,mjs,js}` 并读取 `dependencies` 与 `fallbackPaths`；显式选项覆盖对应配置字段，配置仅在被隐式需要时必填，缺失抛出 `invalid_argument`。
@@ -290,6 +299,7 @@ await cdp.close()
   - 本地 `path` 依赖通过宿主发起的 `resolvePackage`（`source: 'override'`）回传归档字节与 header；`fallbackPath` 与顶层 `fallbackPaths` 依次作为 `source: 'fallback'` 的候选根，递归最多 4 层、最多 256 个候选、单个包不超过 16 MiB，忽略 `node_modules`、`.git`、`.bilimusic`。不匹配 id/范围/平台或损坏的候选会被跳过，同 id+version 不同 sha256 抛出 `local_package_ambiguous`，多个匹配版本取满足范围的最高版本，未找到回 `{not_found: true}`。线上 `localOverrides` 列出所有通过 `resolvePackage` override 提供字节的插件 id：包含目标插件 id（宿主按范围 `*` 解析目标，且目标 id 不出现在 `dependencies` 中）以及带 `path` 的直接依赖。
   - `preview: true` 只返回 `{plan}`；应用后返回 `{plan, snapshot, resolved, changed, granted}`，并把本次有效配置记为后续 `patchInstall` 的基线。
 - `session.patchInstall({override?, remove?, grants?})` 在当前配置（尚无则为发现的配置）上合并直接依赖：`override` 覆盖或新增依赖，值为不带 `path` 的范围字符串/对象时取消本地 pin；`remove` 中的 id 被移除且不能包含目标插件；返回完整的 `InstallResult`。线上形状为 `{override: Record<id, range>, remove: string[], localOverrides?, grants?}`，不含 `target` 或 `preview`；`remove` 优先，同一 id 不会同时写入 `override` 与 `remove`；`localOverrides` 只列非目标且带 `path` 的直接依赖；缺失本地路径的 optional 条目会被跳过，不写入 `override`/`remove`，也不会删除当前已安装的依赖。
+- 目标插件版本更新通过重新 `install` 实现：重建目标本地包（如更新 `manifest.json` 的 `version` 与入口代码）后再次调用 `session.install()`，线上 `localOverrides` 含目标 id，宿主按 `*` 选取新版本并全量重置；`patchInstall` 没有 target 字段，目标 id 不能出现在 `override`/`remove`/`localOverrides` 中。`install` 应用成功并激活后，重复相同版本返回 `changed: false`。
 - `grants` 默认 `'declared'`；`'none'` 发送 `{}`；也可传 `Record<pluginId, Array<{name, scope?}>>`，`scope` 必须是 JSON 可序列化值。宿主目前只接受 `{name, scope?}` 形式的 Grant 对象。
 - `resolvePackage` 协议：宿主发来 `{id, range, platform, source}`；客户端回 `{v:1, id, result: {id, version, sha256, size}}` 并紧跟同一条连接的二进制帧，或 fallback 未命中时只回 `{result: {not_found: true}}`。回复在执行 `install`/`patchInstall` 请求期间有效，同一时间只接受一个未完成的解析请求（并发请求回 `invalid_request`），超时按 `resolveTimeoutMs` 回 `resolve_timeout`。宿主只收到错误 `code` 与截断后的 `message`（非 `TestbedError` 统一映射为 `invalid_package`，不泄露本地路径或内部异常）；header 的 id/version/sha256/size 不一致或二进制长度不符时回 `local_package_invalid`。
 
@@ -321,19 +331,21 @@ Android 与 CDP 相关错误码：`adb_unavailable`、`device_not_found`、`devi
 - `env.testbed` 暂不解析 D-38 的 `host-testbed.json` pin，也没有源码构建回退；
 - 宿主目前仅支持 `offline: true`；
 - 本地失败清理依赖进程树终止（Windows 使用系统 `taskkill /T /F`），不读取或修改用户默认数据目录；
-- 宿主 `upstream/main`（`0.7.0`）尚未实现 `patchInstall` 与 `eval`（`hello.capabilities.eval` 仍为 `false`）：客户端按已确认的合同实现并通过 stub 合同测试覆盖，真实宿主行为待宿主实现合入后验证；其余已实现方法（`state`/`install`/`activate`/`deactivate`/`uninstall`/`catalog.expire`/`catalog.revoke`/`resolvePackage`）已在本地 Windows debug `0.7.0` 宿主通过真实宿主 E2E（非 CI，见兼容矩阵 §5 G5）。
+- 宿主 `upstream/main`（`0.7.0`）尚未实现 `patchInstall`、`eval` 与 `reload`（`hello.capabilities.eval` 仍为 `false`，六个能力位均为 `false`）：客户端按已确认的合同实现并通过 stub 合同测试覆盖，真实宿主行为待宿主实现合入后验证；其余已实现方法（`state`/`install`/`activate`/`deactivate`/`uninstall`/`catalog.expire`/`catalog.revoke`/`resolvePackage`）已在本地 Windows debug `0.7.0` 宿主通过真实宿主 E2E（非 CI，见兼容矩阵 §5 G5）。
+- 目标插件更新与 `reload` 口径：更换目标插件版本 = 重新 `install`（`localOverrides` 含 target，宿主按 `*` 解析新版本），不是 `patchInstall`，也不是 reload；`patchInstall` 只改非目标直接依赖/移除。`reload {id?}` 只 deactivate/activate 并重建后端上下文、不重新安装，等价一次 `deactivate` + `activate`；eval 上下文在 reload/reset/runtime 停止后返回 `stale_context`。wire 与 host-dev-2 对齐：请求 `{id?}`，成功 `{ok:true,id,active:true}`（省略 id 返回宿主解析的 target），错误沿用 `invalid_request`/`not_installed`/`stale_context`，不新增错误码；宿主 `testbed-reload-method` 落地前，全流程真实宿主 E2E 显式降级为 `deactivate` + `activate` 并在产物与矩阵记录 gap。
 - 宿主 `state().catalog` 为 `{revision, expiresAt, expired} | null`，其中 `revision` 与 `expiresAt` 是 JSON 数字（非负安全整数），`expired` 为布尔值；该口径已由本地真实宿主与 PR #514 state fixtures 确认，客户端按数值校验。
 - `patchInstall` wire 合同已确认：`{override: Record<id, range>, remove, localOverrides?, grants?}`，不含 `target` 或 `preview`；`remove` 优先，同一 id 不会同时出现在 `override` 与 `remove`；缺失路径的 optional 条目会被跳过且不会写入 `override`/`remove` 或删除当前已安装依赖；宿主侧实现待合入；
 - `localOverrides` 合同已确认：列出所有通过 `resolvePackage` override 提供字节的插件 id，包含目标插件（宿主按 `*` 解析，且目标 id 不出现在 `dependencies` 与 `patchInstall.override` 中）及非目标路径固定直接依赖；
 - resolve 错误白名单中的 `plugin_path_not_found`、`plugin_build_not_found`、`package_incompatible`、`local_package_ambiguous` 已在宿主 `upstream/main` 合入（`1be03a78`）；客户端对未登记错误码仍按 fail-closed 映射为 `invalid_package`；
 - Grant 当前合同为 `{name, scope?}`（宿主 `deny_unknown_fields`）；`allowDangerous`/审计扩展属于宿主 DEV-02b，客户端暂不发送或校验，保留扩展点；
 - 共享合同场景 fixture 由 `testbed-contract-fixtures` 提供（来源 revision 与 SHA-256 见兼容矩阵 §2；PR `licpp/BiliMusic-Desktop#514` 于 2027-01-01 为 OPEN，待合入）；本包的 stub 合同测试目前为客户端内部实现，fixture 落地后需按固定 revision/hash 引入并对齐共享场景 ID。测试、fixture 与文档示例不得引用本机绝对路径、worktree 或本地开发目录；需要外部文件时使用相对占位路径或固定 upstream commit/version 的 pinned 副本（校验 hash）或公开地址。
-- Android 第一版仅由 fake adb/runtime 单元与 stub 合同测试覆盖，尚未在真实设备/模拟器上执行 E2E；无设备的 CI 必须显式跳过并记录该 gap，不能以 fake 测试冒充真机通过。
+- Android 第一版仅由 fake adb/runtime 单元与 stub 合同测试覆盖，尚未在真实设备/模拟器上执行 E2E；无设备的 CI 必须显式跳过并记录该 gap，不能以 fake 测试冒充真机通过。host-dev-2 已确认 Android r2 实现决策（启动组件解析、运行时版本化 `applicationId` 权威、`adb-webview` renderer pid 与服务端目标选择、SurfaceControlViewHost 插件页 CDP 待 phase 1 验证），客户端与 fake adb 合同测试已同步；真实模拟器（`Medium_Phone_36`）E2E 在 phase 1 合入后接入。
 - Android bootstrap 使用 `run-as` 私有文件 `<profile>/run/bootstrap/<launchId>.json`，Intent 仅传一次性 `bilimusic.plugin.testbed.launchId`；启动失败记录、宿主全局单实例锁、bootstrap 一次性消费/TTL、profile marker 写入与 exit 记录归属均已在客户端实现并由 fake adb 合同测试覆盖（含双任务 `launch-single-instance-dual-task` 场景），但宿主侧对应行为与真实设备/模拟器 E2E 仍待 Android 宿主实现后验证，客户端 fake 测试不代表真机通过。
 - Android 在归属未确认时按合同保守清理，不 `force-stop`、不删除 ephemeral profile；被拒绝的第二次启动或失败启动可能遗留空的临时 profile 目录，v1 接受该行为，需宿主/后续清理工具按 marker 回收。Android 宿主必须上报 `ready.launchId`；缺少 `launchId` 的 ready 按 fail-closed 忽略并在超时后报 `ready_timeout`。APK sidecar 旧 `<apk>.json` 回退在本阶段保留，计划在 Android 宿主 canonical `<apk>.sidecar.json` 落地后的下一个小版本移除。
 - Android sidecar 规范路径为 `<apk>.sidecar.json`，旧 `<apk>.json` 仅作兼容回退并已弃用（G16）；
 - 默认 CDP connector 只能通过 Playwright 公共 Page API 的 URL/title 映射目标，无法读取 CDP target id；同一端点上 URL 与 title 均相同的多个页面、或目标不是 page/webview 时会 fail-closed 报 `cdp_target_not_found`，需使用自定义 connector（明确 gap）。
 - Android 关闭时仅对仍打开的会话发送 `shutdown` 才等待 exit 记录；若调用方先手动关闭了会话再调用 `Testbed.close()`，客户端只读取一次已有 `exit.json`，没有记录时返回 `{observed: 'none'}` 并执行清理。
+- Android 真机/模拟器限制：Android 调试开关只在 testbed/debug 构建且 testbed 模式开启，正式版关闭；客户端不负责开启该开关，也不得在正式版上期待 `adb-webview` CDP。`/json/list` 目标顺序和数量不稳定，选择器必须按 `plugin`/`url`/`title`/`id` 等稳定字段；同一端点上 URL 与 title 均相同的多个页面仍无法用 Playwright 公共 Page API 区分（需自定义 connector）。
 
 ## 测试
 
@@ -345,4 +357,6 @@ pnpm exec vitest run --project contract packages/plugin-testbed-client
 
 客户端全链路 E2E 位于仓库 `e2e/testbed-client.spec.ts`，通过 `pnpm run e2e` 运行（已纳入 `ci-local.ts push`，本地 pre-push 与 PR CI 的 Ubuntu Node 24 job 都会执行）：走真实 WebSocket wire、真实子进程与 fake adb，测试名引用共享场景 ID；设置 `BILIMUSIC_TESTBED_BIN` 时运行真实 testbed 二进制连接测试，未设置时显式 skip（在兼容矩阵记为 gap，不用 stub/fake 结果冒充）。
 
-本地真实宿主验证（2027-01-01，非 CI）：将 `BILIMUSIC_TESTBED_BIN` 指向 Windows debug `0.7.0` testbed 可执行文件后，真实宿主用例在本地通过，覆盖 `hello`/token 轮换、`shutdown`（越界码拒绝与 `close()` 观察到退出码 0）、`state`、`install`（含目标与本地路径依赖的 `resolvePackage` 二进制帧、preview/apply 与幂等 `changed: false`）、`activate`/`deactivate`、`catalog.revoke`/`catalog.expire`（经 `Session.request`）与 `uninstall`。CI 未设置 `BILIMUSIC_TESTBED_BIN` 时仍显式 skip，不把本地结果计入 CI；`busy-single-session`、`resolve-timeout-late-frame`、`spawn-ready-timeout-cleanup` 的 ready 超时清理、`patchInstall`/`eval` 与 Android 真机/模拟器仍是 gap。
+真实宿主全流程 E2E 位于 `e2e/real-host/`（结构说明见 `e2e/README.md`）：按 Playwright 风格提供隔离 fixture、轮询 locator、trace/日志/结果/截图产物、重试与单用例复现命令，流程为 `install v1 → 重新 install 更新 v2 → reload → uninstall`。`full-flow.spec.ts` 的 lifecycle 用例在不支持 `reload` 的宿主上显式降级 `deactivate` + `activate` 并记录 `reload-dedicated-method` gap；`business`（需 `capabilities.eval=true`）与 `plugin-ui.spec.ts`（需 `frontend.kind=cdp` 与 `frontendCdp=true`）在无对应能力的最小宿主上显式 skip 并写入产物 gap，不冒充通过；`capabilities.spec.ts` 验证 false 能力位返回 `unsupported_capability`/`cdp_unavailable`；`android.spec.ts` 已记录 Android r2 spike 结论（启动组件解析、运行时版本化 `applicationId`/ready.identifier、adb-webview renderer pid 与稳定目标字段选择），但仍等待 host-dev-2 Android host phase 1 合入与 `Medium_Phone_36` 模拟器验证（含已挂载可见插件页 CDP evaluate/dom/screenshot）后接线，当前显式 skip 并登记 gap。默认产物写入被忽略的 `.local/e2e-artifacts/<run-id>/<test>/`。
+
+本地真实宿主验证（2027-01-01，非 CI）：将 `BILIMUSIC_TESTBED_BIN` 指向 Windows debug `0.7.0` testbed 可执行文件后，真实宿主用例在本地通过，覆盖 `hello`/token 轮换、`shutdown`（越界码拒绝与 `close()` 观察到退出码 0）、`state`、`install`（含目标与本地路径依赖的 `resolvePackage` 二进制帧、preview/apply 与幂等 `changed: false`）、`activate`/`deactivate`、`catalog.revoke`/`catalog.expire`（经 `Session.request`）与 `uninstall`；`e2e/real-host/full-flow.spec.ts` 的 lifecycle 全流程（install v1 → 重新 install v2 → reload 降级为 `deactivate`+`activate` → 重复 install `changed:false` → `uninstall`）与 `capabilities.spec.ts` 能力诚实性用例通过，business/UI 用例按 hello 能力位显式 skip 并记录 gap。CI 未设置 `BILIMUSIC_TESTBED_BIN` 时仍显式 skip，不把本地结果计入 CI；`busy-single-session`、`resolve-timeout-late-frame`、`spawn-ready-timeout-cleanup` 的 ready 超时清理、`patchInstall`/`eval`/专用 `reload`、业务与前端 CDP 真实验证（需宿主 E1b/E2/visible-window-host）与 Android 真机/模拟器仍是 gap。

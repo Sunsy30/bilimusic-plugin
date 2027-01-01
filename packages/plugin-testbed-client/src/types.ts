@@ -215,3 +215,10 @@ export interface ActivationResult {
   id: string
   active: boolean
 }
+
+/** Result of reload: the plugin context was rebuilt without reinstalling. */
+export interface ReloadResult {
+  ok: true
+  id: string
+  active: true
+}

@@ -41,6 +41,7 @@ export interface FakeAndroidState {
   time: number
   bootCompleted: boolean
   launchComponent?: string
+  resolveActivityResult?: CommandResult
   launchResult?: CommandResult
   failZeroForward: boolean
   failFallbackForward: boolean
@@ -74,6 +75,7 @@ export interface FakeAndroidOptions {
   forwardPorts?: Record<string, number>
   bootCompleted?: boolean
   launchComponent?: string
+  resolveActivityResult?: CommandResult
   launchResult?: CommandResult
   failZeroForward?: boolean
   failFallbackForward?: boolean
@@ -149,11 +151,11 @@ function pidofOutput(state: FakeAndroidState, command: string): CommandResult {
 }
 
 function psOutput(state: FakeAndroidState): CommandResult {
-  const lines = ['USER PID PPID VSZ RSS WCHAN ADDR S NAME']
+  const lines = ['PID NAME']
   for (const [name, pids] of Object.entries(state.pids)) {
-    for (const value of pids) lines.push(`u0_a1 ${String(value)} 1 0 0 0 0 S ${name}`)
+    for (const value of pids) lines.push(`${String(value)} ${name}`)
   }
-  if (lines.length === 1) lines.push('u0_a1 300 1 0 0 0 0 S unrelated')
+  if (lines.length === 1) lines.push('300 unrelated')
   return result(`${lines.join('\n')}\n`)
 }
 
@@ -176,9 +178,22 @@ function pmListOutput(state: FakeAndroidState): CommandResult {
   return result(`${lines.join('\n')}\n`)
 }
 
+function hasFlagPair(tokens: readonly string[], flag: string, value: string): boolean {
+  const index = tokens.indexOf(flag)
+  return index >= 0 && tokens[index + 1] === value
+}
+
 function resolveActivityOutput(state: FakeAndroidState, command: string): CommandResult {
-  const packageName = command.split(/\s+/u).at(-1) ?? ''
-  const component = state.launchComponent ?? `${packageName}/.MainActivity`
+  if (state.resolveActivityResult !== undefined) return state.resolveActivityResult
+  const tokens = command.split(/\s+/u)
+  const packageName = tokens.at(-1) ?? ''
+  if (
+    !hasFlagPair(tokens, '-a', 'android.intent.action.MAIN') ||
+    !hasFlagPair(tokens, '-c', 'android.intent.category.LAUNCHER')
+  ) {
+    return result('Error: resolve-activity requires explicit MAIN/LAUNCHER filters\n', '', 1)
+  }
+  const component = state.launchComponent ?? `${packageName}/app.bilimusic.mobile.MainActivity`
   return result(`priority=0\n${component}\n`)
 }
 
@@ -198,10 +213,12 @@ function onLaunch(state: FakeAndroidState, launchId: string | undefined): void {
 
 function startApp(state: FakeAndroidState, command: string): CommandResult {
   if (state.launchResult !== undefined) return state.launchResult
-  const match = /am start -n ([^\s]+)/u.exec(command)
-  const component = match?.[1] ?? ''
+  const match = /am start -W -n ([^\s]+)/u.exec(command)
+  if (match === null) return result('Error: am start requires -W and -n <component>\n', '', 1)
+  const component = match[1] ?? ''
   const packageName = component.split('/')[0] ?? ''
-  if (state.installed[packageName] === undefined) {
+  const expectedComponent = state.launchComponent ?? `${packageName}/app.bilimusic.mobile.MainActivity`
+  if (state.installed[packageName] === undefined || component !== expectedComponent) {
     return result('Error: Activity class does not exist.\n', '', 0)
   }
   const launchMatch = /--es bilimusic\.plugin\.testbed\.launchId (\S+)/u.exec(command)
@@ -229,7 +246,7 @@ function shell(state: FakeAndroidState, command: string, serial: string | undefi
   if (override !== undefined) return override
   if (command === 'getprop sys.boot_completed') return result(state.bootCompleted ? '1\n' : '0\n')
   if (command.startsWith('pidof ')) return pidofOutput(state, command)
-  if (command === 'ps -A') return psOutput(state)
+  if (command === 'ps -A -o PID,NAME') return psOutput(state)
   if (command.startsWith('run-as ')) return runAsCommand(state, command)
   if (command.startsWith('dumpsys package ')) return dumpsysOutput(state, command)
   if (command === 'pm list packages') return pmListOutput(state)
@@ -326,6 +343,7 @@ export function createFakeAndroid(options: FakeAndroidOptions = {}): {
     time: 1_000_000,
     bootCompleted: options.bootCompleted ?? true,
     ...(options.launchComponent === undefined ? {} : {launchComponent: options.launchComponent}),
+    ...(options.resolveActivityResult === undefined ? {} : {resolveActivityResult: options.resolveActivityResult}),
     ...(options.launchResult === undefined ? {} : {launchResult: options.launchResult}),
     failZeroForward: options.failZeroForward ?? false,
     failFallbackForward: options.failFallbackForward ?? false,

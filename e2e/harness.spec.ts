@@ -1,0 +1,111 @@
+import {mkdtemp, readFile, rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {describe, expect, it} from 'vitest'
+import {ArtifactRecorder, buildReproCommand, sanitizeArtifactValue} from './fixtures/artifacts.js'
+import {expectedBusinessProbe, probePluginCode, probePluginManifest} from './fixtures/plugin-project.js'
+
+describe('testbed real-host e2e harness', () => {
+  it('redacts sensitive keys and bounds large artifact values', () => {
+    const sanitized = sanitizeArtifactValue(
+      {
+        token: 'super-secret',
+        nested: {authorization: 'Bearer abc', cookie: 'session=1', label: 'ok'},
+        long: 'x'.repeat(30),
+        list: [1, 2, 3, 4]
+      },
+      {maxStringLength: 10, maxArrayLength: 2}
+    )
+    expect(sanitized).toMatchObject({
+      token: '[redacted]',
+      nested: {authorization: '[redacted]', cookie: '[redacted]', label: 'ok'}
+    })
+    const text = JSON.stringify(sanitized)
+    expect(text).not.toContain('super-secret')
+    expect(text).not.toContain('Bearer abc')
+    expect(text).toContain('truncated 20 chars')
+    expect(text).toContain('truncated 2 items')
+  })
+
+  it('builds a copyable single-test reproduction command', () => {
+    const command = buildReproCommand('e2e/real-host/full-flow.spec.ts', 'full-flow/lifecycle (v1)')
+    expect(command).toContain('pnpm exec vitest run --project e2e')
+    expect(command).toContain('e2e/real-host/full-flow.spec.ts')
+    expect(command).toContain('^full-flow/lifecycle \\(v1\\)$')
+  })
+
+  it('writes trace, logs, result and screenshots without sensitive field values', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bilimusic-e2e-artifacts-'))
+    try {
+      const recorder = await ArtifactRecorder.create({
+        testName: 'demo scenario',
+        testFile: 'e2e/real-host/full-flow.spec.ts',
+        rootDir: root,
+        runId: 'run-1'
+      })
+      recorder.event('request', {token: 'super-secret-token', header: {authorization: 'Bearer hidden'}})
+      recorder.gap('plugin-business', 'eval disabled')
+      const screenshot = await recorder.recordScreenshot('demo shot', new Uint8Array([137, 80, 78, 71]))
+      expect(screenshot.bytes).toBe(4)
+      expect(screenshot.sha256).toHaveLength(64)
+      await recorder.finish()
+
+      const trace = await readFile(join(recorder.directory, 'trace.ndjson'), 'utf8')
+      const logs = await readFile(join(recorder.directory, 'logs.txt'), 'utf8')
+      const resultText = await readFile(join(recorder.directory, 'result.json'), 'utf8')
+      const result = JSON.parse(resultText) as {
+        status: string
+        gaps: Array<{area: string}>
+        artifacts: {screenshots: Array<{path: string}>}
+      }
+      expect(trace).not.toContain('super-secret-token')
+      expect(trace).not.toContain('Bearer hidden')
+      expect(trace).toContain('[redacted]')
+      expect(logs).toContain('plugin-business')
+      expect(result.status).toBe('passed')
+      expect(result.gaps).toEqual([expect.objectContaining({area: 'plugin-business'})])
+      expect(result.artifacts.screenshots[0]?.path).toBe('demo-shot.png')
+    } finally {
+      await rm(root, {recursive: true, force: true})
+    }
+  })
+
+  it('records failed attempts with sanitized errors and repro metadata', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bilimusic-e2e-artifacts-'))
+    try {
+      const recorder = await ArtifactRecorder.create({
+        testName: 'failing scenario',
+        testFile: 'e2e/real-host/full-flow.spec.ts',
+        rootDir: root,
+        runId: 'run-2'
+      })
+      recorder.markFailed([new Error('boom')])
+      await recorder.finish()
+      const result = JSON.parse(await readFile(join(recorder.directory, 'result.json'), 'utf8')) as {
+        status: string
+        repro: string
+        errors: unknown[]
+      }
+      expect(result.status).toBe('failed')
+      expect(result.repro).toContain('vitest run --project e2e')
+      expect(result.errors).toHaveLength(1)
+    } finally {
+      await rm(root, {recursive: true, force: true})
+    }
+  })
+
+  it('generates versioned plugin builds with a deterministic pure probe', () => {
+    const manifest = probePluginManifest('2.0.0')
+    expect(manifest).toMatchObject({id: 'e2e.probe', version: '2.0.0', entry: 'code/main.js'})
+    expect(manifest.platforms).toContain('android')
+    const code = probePluginCode('2.0.0')
+    expect(code).toContain('export function businessProbe()')
+    expect(code).toContain('probe:2.0.0')
+    expect(expectedBusinessProbe('2.0.0')).toEqual({
+      plugin: 'e2e.probe',
+      version: '2.0.0',
+      label: 'probe:2.0.0',
+      activationCount: 1
+    })
+  })
+})

@@ -350,6 +350,23 @@ describe('CDP target selection and connection', () => {
     expect(selectCdpTarget([targets[0] as CdpTarget], undefined).id).toBe('target-main')
   })
 
+  it('selects the plugin page by stable fields regardless of target order or extra targets', () => {
+    const targets = sampleTargets()
+    const plugin = targets.find(target => target.id === 'target-plugin') as CdpTarget
+    const main = targets.find(target => target.id === 'target-main') as CdpTarget
+    const worker = targets.find(target => target.id === 'target-worker') as CdpTarget
+    for (const ordered of [
+      [main, plugin, worker],
+      [worker, plugin, main],
+      [plugin, main, worker]
+    ]) {
+      expect(selectCdpTarget(ordered, {plugin: 'plugin two page'}).id).toBe('target-plugin')
+      expect(selectCdpTarget(ordered, {url: 'https://plugin-two.localhost/'}).id).toBe('target-plugin')
+      expect(selectCdpTarget(ordered, {title: 'Plugin Two Page'}).id).toBe('target-plugin')
+      expectSyncCode(() => selectCdpTarget(ordered, undefined), 'cdp_target_ambiguous')
+    }
+  })
+
   it('reports target selection errors and validates selector shapes', () => {
     const targets = sampleTargets()
     expectSyncCode(() => selectCdpTarget(targets, {plugin: 'missing'}), 'cdp_target_not_found')
@@ -600,6 +617,7 @@ async function setupAndroidCdp(
   options: {
     cdpEnabled?: boolean
     withPluginServer?: boolean
+    frontendCdp?: boolean
     stubFrontend?: NonNullable<StubOptions['frontend']>
     pids?: (pkg: string) => Record<string, number[]>
     shellOverride?: NonNullable<NonNullable<Parameters<typeof createFakeAndroid>[0]>['shellOverride']>
@@ -619,7 +637,7 @@ async function setupAndroidCdp(
       transport: 'adb-webview',
       capabilities: ['evaluate', 'screenshot', 'dom']
     },
-    capabilities: {frontendCdp: true}
+    capabilities: {frontendCdp: options.frontendCdp ?? true}
   })
   cleanups.push(() => stub.stop())
   const pids = options.pids?.(pkg) ?? {
@@ -638,6 +656,7 @@ async function setupAndroidCdp(
     readyText: launchId =>
       JSON.stringify({
         ...stub.readyRecord(),
+        identifier: pkg,
         platform: 'android',
         tokenFile: 'run/control.token',
         ...(launchId === undefined ? {} : {launchId})
@@ -729,7 +748,7 @@ describe('Android CDP through adb forward', () => {
     expect(fixture.state.removedForwards).toContain(fixture.stub.port)
   })
 
-  it('falls back to ps -A, skips dead sockets, and reports missing sockets', async () => {
+  it('falls back to ps -A -o PID,NAME, skips dead sockets, and reports missing sockets', async () => {
     const fallback = await setupAndroidCdp({
       withPluginServer: false,
       shellOverride: (command: string) => {
@@ -765,5 +784,77 @@ describe('Android CDP through adb forward', () => {
     await expectCode(none.testbed.cdp.config(), 'cdp_unavailable')
     expect(none.state.calls.some(call => call.args.join(' ').includes('localabstract:'))).toBe(false)
     await none.testbed.close()
+  })
+
+  it('discovers the plugin_renderer pid dynamically on each config and never forwards stale sockets', async () => {
+    const fixture = await setupAndroidCdp()
+    const first = await fixture.testbed.cdp.config()
+    expect(first.targets.find(target => target.id === 'target-plugin')).toMatchObject({
+      pid: 200,
+      socket: 'webview_devtools_remote_200'
+    })
+    await first.close()
+
+    fixture.state.pids = {
+      [fixture.pkg]: [101],
+      [`${fixture.pkg}:plugin_renderer`]: [201]
+    }
+    fixture.state.forwardPorts['localabstract:webview_devtools_remote_101'] = fixture.mainServer.port
+    fixture.state.forwardPorts['localabstract:webview_devtools_remote_201'] = fixture.pluginServer.port
+    fixture.state.calls.length = 0
+    const second = await fixture.testbed.cdp.config()
+    expect(second.targets.find(target => target.id === 'target-plugin')).toMatchObject({
+      pid: 201,
+      socket: 'webview_devtools_remote_201'
+    })
+    expect(second.targets.find(target => target.id === 'target-main')).toMatchObject({pid: 101})
+    expect(
+      fixture.state.calls.some(call =>
+        call.args.join(' ').includes('forward tcp:0 localabstract:webview_devtools_remote_201')
+      )
+    ).toBe(true)
+    expect(
+      fixture.state.calls.some(call =>
+        call.args.join(' ').includes('forward tcp:0 localabstract:webview_devtools_remote_200')
+      )
+    ).toBe(false)
+    expect(fixture.state.calls.some(call => call.args.join(' ').includes(`pidof ${fixture.pkg}:plugin_renderer`))).toBe(
+      true
+    )
+    await second.close()
+    await fixture.testbed.close()
+  })
+
+  it('falls back to ps -A -o PID,NAME when only the plugin_renderer pidof lookup fails', async () => {
+    const fixture = await setupAndroidCdp({
+      shellOverride: (command: string) => {
+        if (command.endsWith(':plugin_renderer') && command.startsWith('pidof ')) {
+          return {stdout: '', stderr: '', exitCode: 1}
+        }
+        return undefined
+      }
+    })
+    const config = await fixture.testbed.cdp.config()
+    expect(config.targets.find(target => target.id === 'target-plugin')).toMatchObject({
+      pid: 200,
+      socket: 'webview_devtools_remote_200'
+    })
+    expect(fixture.state.calls.some(call => call.args.join(' ').includes('ps -A -o PID,NAME'))).toBe(true)
+    await config.close()
+    await fixture.testbed.close()
+  })
+
+  it('reports cdp_unavailable without forwarding when frontendCdp capability is false', async () => {
+    const fixture = await setupAndroidCdp({
+      frontendCdp: false,
+      stubFrontend: {
+        kind: 'cdp',
+        transport: 'adb-webview',
+        capabilities: ['evaluate']
+      }
+    })
+    await expectCode(fixture.testbed.cdp.config(), 'cdp_unavailable')
+    expect(fixture.state.calls.some(call => call.args.join(' ').includes('localabstract:'))).toBe(false)
+    await fixture.testbed.close()
   })
 })
