@@ -19,7 +19,7 @@ async function optionalLocatorCount(page: unknown, selector: string): Promise<nu
   return (count as () => Promise<number>).call(handle)
 }
 
-describe('real testbed host plugin UI e2e (requires frontend CDP; Android minimal mode skips pending visible host)', () => {
+describe('real testbed host plugin UI e2e (requires frontend CDP; gap when no real-host target is configured; Android minimal mode skips pending visible host)', () => {
   test.skipIf(!configured)(
     'full-flow/ui: frontend CDP target and screenshots survive update and reload',
     realHostTestOptions(),

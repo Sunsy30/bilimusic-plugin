@@ -1,8 +1,13 @@
 import {defineConfig} from 'vitest/config'
 
+// The Android testbed package holds an application-wide single-instance lock,
+// so real-host E2E files must not open sessions concurrently on one emulator.
+const androidRealHostConfigured = (process.env.BILIMUSIC_TESTBED_ANDROID_APK ?? '').trim().length > 0
+
 export default defineConfig({
   test: {
     passWithNoTests: true,
+    ...(androidRealHostConfigured ? {fileParallelism: false} : {}),
     projects: [
       {
         test: {

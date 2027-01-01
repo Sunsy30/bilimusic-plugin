@@ -13,7 +13,7 @@ import {realHostConfigured, realHostTestOptions, requireEvalCapability, test} fr
 
 const configured = realHostConfigured()
 
-describe('real testbed host full-flow e2e (gap when BILIMUSIC_TESTBED_BIN is unset)', () => {
+describe('real testbed host full-flow e2e (gap when no real-host target is configured)', () => {
   test.skipIf(!configured)(
     'full-flow/lifecycle: install v1 -> update v2 -> reload -> uninstall',
     realHostTestOptions(),

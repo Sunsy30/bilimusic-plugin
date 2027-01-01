@@ -2,6 +2,7 @@ import {basename} from 'node:path'
 import {test as base} from 'vitest'
 import {
   createTestbed,
+  type AndroidEnvironmentOptions,
   type CdpConnectOptions,
   type CdpSession,
   type CdpTarget,
@@ -15,16 +16,111 @@ import {ProbePluginProject} from './plugin-project.js'
 
 /** Environment variable selecting the local Windows testbed executable. */
 export const TESTBED_BIN_ENV = 'BILIMUSIC_TESTBED_BIN'
+/** Environment variable selecting the signed Android testbed debug APK (with its sidecar). */
+export const TESTBED_ANDROID_APK_ENV = 'BILIMUSIC_TESTBED_ANDROID_APK'
+/** Environment variable overriding the Android AVD name (default `Medium_Phone_36`). */
+export const TESTBED_ANDROID_AVD_ENV = 'BILIMUSIC_TESTBED_ANDROID_AVD'
+/** Environment variable selecting an explicit adb executable for Android E2E. */
+export const TESTBED_ANDROID_ADB_ENV = 'BILIMUSIC_TESTBED_ANDROID_ADB'
 
-/** Returns the configured real testbed executable path, if any. */
-export function realTestbedBin(): string | undefined {
-  const value = process.env[TESTBED_BIN_ENV]?.trim()
+const DEFAULT_ANDROID_AVD = 'Medium_Phone_36'
+
+function envValue(name: string): string | undefined {
+  const value = process.env[name]?.trim()
   return value === undefined || value.length === 0 ? undefined : value
 }
 
-/** Whether `BILIMUSIC_TESTBED_BIN` is configured. */
+/** Returns the configured real testbed executable path, if any. */
+export function realTestbedBin(): string | undefined {
+  return envValue(TESTBED_BIN_ENV)
+}
+
+/** Returns the configured Android testbed APK path, if any. */
+export function realTestbedAndroidApk(): string | undefined {
+  return envValue(TESTBED_ANDROID_APK_ENV)
+}
+
+function realTestbedAndroidAvd(): string {
+  return envValue(TESTBED_ANDROID_AVD_ENV) ?? DEFAULT_ANDROID_AVD
+}
+
+function realTestbedAndroidAdb(): string | undefined {
+  return envValue(TESTBED_ANDROID_ADB_ENV)
+}
+
+/** Whether `BILIMUSIC_TESTBED_ANDROID_APK` is configured. */
+export function realAndroidHostConfigured(): boolean {
+  return realTestbedAndroidApk() !== undefined
+}
+
+/** Whether a real host target (`BILIMUSIC_TESTBED_BIN` or `BILIMUSIC_TESTBED_ANDROID_APK`) is configured. */
 export function realHostConfigured(): boolean {
-  return realTestbedBin() !== undefined
+  return realTestbedBin() !== undefined || realTestbedAndroidApk() !== undefined
+}
+
+type RealHostTarget = {kind: 'local'; binary: string} | {kind: 'android'; apkPath: string; avd: string; adb?: string}
+
+interface RealHostTimeouts {
+  readyTimeoutMs: number
+  requestTimeoutMs: number
+  resolveTimeoutMs: number
+}
+
+function realHostTimeouts(target: RealHostTarget): RealHostTimeouts {
+  return {
+    readyTimeoutMs: envPositiveInteger('BILIMUSIC_E2E_READY_TIMEOUT_MS', target.kind === 'android' ? 60_000 : 30_000),
+    requestTimeoutMs: envPositiveInteger('BILIMUSIC_E2E_REQUEST_TIMEOUT_MS', 30_000),
+    resolveTimeoutMs: envPositiveInteger('BILIMUSIC_E2E_RESOLVE_TIMEOUT_MS', 10_000)
+  }
+}
+
+async function createRealHostTestbed(
+  target: RealHostTarget,
+  pluginProject: ProbePluginProject
+): Promise<{testbed: Testbed; expectedCloseObserved: 'process' | 'record'}> {
+  const options = {
+    target: pluginProject.directory,
+    root: pluginProject.root,
+    ...realHostTimeouts(target)
+  }
+  if (target.kind === 'local') {
+    const testbed = await createTestbed({
+      env: {endpoint: 'spawn', testbed: {command: target.binary}, offline: true},
+      ...options
+    })
+    return {testbed, expectedCloseObserved: 'process'}
+  }
+  const android: AndroidEnvironmentOptions = {
+    device: {avd: target.avd},
+    apk: {path: target.apkPath},
+    ...(target.adb === undefined ? {} : {adb: target.adb})
+  }
+  const testbed = await createTestbed({
+    env: {endpoint: {android}, offline: true},
+    ...options
+  })
+  return {testbed, expectedCloseObserved: 'record'}
+}
+
+function resolveRealHostTarget(): RealHostTarget {
+  const binary = realTestbedBin()
+  const apkPath = realTestbedAndroidApk()
+  if (binary !== undefined && apkPath !== undefined) {
+    throw new Error(
+      `configured both ${TESTBED_BIN_ENV} and ${TESTBED_ANDROID_APK_ENV}; set exactly one real-host target per E2E run`
+    )
+  }
+  if (binary !== undefined) return {kind: 'local', binary}
+  if (apkPath !== undefined) {
+    const adb = realTestbedAndroidAdb()
+    return {
+      kind: 'android',
+      apkPath,
+      avd: realTestbedAndroidAvd(),
+      ...(adb === undefined ? {} : {adb})
+    }
+  }
+  throw new Error(`${TESTBED_BIN_ENV} or ${TESTBED_ANDROID_APK_ENV} is required for real-host E2E`)
 }
 
 /** Per-test timeout/retry options for real-host scenarios. */
@@ -37,6 +133,8 @@ export function realHostTestOptions(): {timeout: number; retry: number} {
 
 /** Testbed context exposed to real-host specs. */
 export interface RealHostContext {
+  /** Which real-host adapter created this testbed (`local` spawn or Android emulator). */
+  readonly targetKind: 'local' | 'android'
   readonly artifacts: ArtifactRecorder
   readonly project: ProbePluginProject
   readonly testbed: Testbed
@@ -181,22 +279,8 @@ export const test = base.extend<RealHostFixtures>({
   },
 
   realHost: async ({e2eArtifacts, pluginProject, task}, use) => {
-    const binary = realTestbedBin()
-    if (binary === undefined) {
-      throw new Error(`${TESTBED_BIN_ENV} is required for real-host E2E`)
-    }
-    const testbed = await createTestbed({
-      env: {
-        endpoint: 'spawn',
-        testbed: {command: binary},
-        offline: true
-      },
-      target: pluginProject.directory,
-      root: pluginProject.root,
-      readyTimeoutMs: envPositiveInteger('BILIMUSIC_E2E_READY_TIMEOUT_MS', 30_000),
-      requestTimeoutMs: envPositiveInteger('BILIMUSIC_E2E_REQUEST_TIMEOUT_MS', 30_000),
-      resolveTimeoutMs: envPositiveInteger('BILIMUSIC_E2E_RESOLVE_TIMEOUT_MS', 10_000)
-    })
+    const target = resolveRealHostTarget()
+    const {testbed, expectedCloseObserved} = await createRealHostTestbed(target, pluginProject)
     const session = await testbed.openSession({reset: false})
     const hello = session.hello
     const driver = new TestbedSessionDriver(session, e2eArtifacts)
@@ -206,8 +290,14 @@ export const test = base.extend<RealHostFixtures>({
       platform: hello.platform ?? process.platform,
       capabilities: {...hello.capabilities},
       frontend: {kind: hello.frontend.kind, capabilities: hello.frontend.capabilities},
-      executable: basename(binary)
+      ...(target.kind === 'local' ? {executable: basename(target.binary)} : {})
     })
+    if (target.kind === 'android') {
+      e2eArtifacts.event('host.android', {
+        avd: target.avd,
+        apk: basename(target.apkPath)
+      })
+    }
 
     const cdpSessions: CdpSession[] = []
     let activeCdp: CdpSession | undefined
@@ -224,6 +314,7 @@ export const test = base.extend<RealHostFixtures>({
     }
 
     const host: RealHostContext = {
+      targetKind: target.kind,
       artifacts: e2eArtifacts,
       project: pluginProject,
       testbed,
@@ -260,7 +351,7 @@ export const test = base.extend<RealHostFixtures>({
       e2eArtifacts.markFailed([error])
       throw error
     }
-    if (closeResultObserved?.observed !== 'process' || closeResultObserved.code !== 0) {
+    if (closeResultObserved?.observed !== expectedCloseObserved || closeResultObserved.code !== 0) {
       const error = new Error(`owned testbed did not exit cleanly: ${JSON.stringify(closeResultObserved ?? null)}`)
       e2eArtifacts.markFailed([error])
       throw error
