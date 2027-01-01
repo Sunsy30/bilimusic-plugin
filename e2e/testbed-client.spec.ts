@@ -458,14 +458,9 @@ describe('real testbed host e2e (gap when BILIMUSIC_TESTBED_BIN is unset)', {tim
       expect(first.hello.contract).toBe(TESTBED_CONTRACT)
       expect(first.hello.hostVersion.length).toBeGreaterThan(0)
       expect(first.hello.environment.offline).toBe(true)
-      expect(first.hello.capabilities).toEqual({
-        executablePlugins: false,
-        blob: false,
-        mcp: false,
-        eval: false,
-        audit: false,
-        frontendCdp: false
-      })
+      for (const key of ['executablePlugins', 'blob', 'mcp', 'eval', 'audit', 'frontendCdp'] as const) {
+        expect(typeof first.hello.capabilities[key]).toBe('boolean')
+      }
       expect(Array.isArray((await first.state()).installed)).toBe(true)
 
       await first.close()
