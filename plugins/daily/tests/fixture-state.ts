@@ -1,6 +1,7 @@
 import {
   TRACK_NOTICE,
   type DailyBusyView,
+  type DailyDiagnosticView,
   type DailyNoticeView,
   type DailyReplacementPartView,
   type DailyReplacementResultView,
@@ -155,6 +156,13 @@ const defaultNotice: DailyNoticeView = {
   confirmDisabled: false,
   keepVisible: false,
   keepDisabled: false
+}
+
+const defaultDiagnostic: DailyDiagnosticView = {
+  open: false,
+  accountStatus: 'unknown',
+  songTotal: null,
+  songMarked: null
 }
 
 const defaultSettings: DailySettingsView = {
@@ -320,6 +328,7 @@ export function buildFixtureState(
     notice: {...defaultNotice, ...patch.notice},
     busy: {...defaultBusy, ...patch.busy},
     settings: {...defaultSettings, ...settingsPatch},
-    replacement
+    replacement,
+    diagnostic: {...defaultDiagnostic}
   }
 }

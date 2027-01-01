@@ -50,7 +50,7 @@ function fixtureState(id: string, extraPatch: Parameters<typeof buildFixtureStat
 }
 
 describe('business component skeleton: pure state and models', () => {
-  it('routes main, settings and replacement modes with settings priority', () => {
+  it('routes main, diagnostic, settings and replacement modes with dialog priority', () => {
     const main = fixtureState('F01-main-populated-wide')
     expect(dailyPageMode(main)).toBe('main')
     expect(dailyPageModel(main).mode).toBe('main')
@@ -60,6 +60,18 @@ describe('business component skeleton: pure state and models', () => {
 
     const settings = fixtureState('F22-settings-open')
     expect(dailyPageMode(settings)).toBe('settings')
+
+    const diagnostic: DailyViewState = {...main, diagnostic: {...main.diagnostic, open: true}}
+    expect(dailyPageMode(diagnostic)).toBe('diagnostic')
+    expect(dailyPageSections(diagnostic)).toEqual({
+      header: false,
+      sources: false,
+      notice: false,
+      connect: false,
+      tracks: false
+    })
+    const diagnosticAndReplacement: DailyViewState = {...diagnostic, replacement: replacement.replacement}
+    expect(dailyPageMode(diagnosticAndReplacement)).toBe('replacement')
 
     const both: DailyViewState = {...replacement, settings: {...replacement.settings, open: true}}
     expect(dailyPageMode(both)).toBe('settings')
@@ -104,6 +116,7 @@ describe('business component skeleton: pure state and models', () => {
       'queue',
       'refresh',
       'match',
+      'diagnose',
       'manage'
     ])
     expect(dailyMoreMenuModel(state).items.map(item => item.action)).toEqual([
@@ -111,6 +124,7 @@ describe('business component skeleton: pure state and models', () => {
       'queueAll',
       'refresh',
       'matchAll',
+      'diagnose',
       'openSettings'
     ])
   })

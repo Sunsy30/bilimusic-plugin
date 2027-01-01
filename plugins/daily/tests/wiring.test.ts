@@ -138,6 +138,7 @@ describe('daily standard UI wiring mappings', () => {
       {kind: 'host', id: 'list-music'},
       {kind: 'host', id: 'refresh'},
       {kind: 'host', id: 'repeat'},
+      {kind: 'host', id: 'check'},
       {kind: 'host', id: 'music'}
     ])
     expect(items.map(item => item.disabled)).toEqual(header.moreMenu.items.map(item => item.disabled))

@@ -22,6 +22,8 @@ export type DailyActions = {
   settingsConfirmCancel: null
   settingsConfirmApply: null
   settingsClose: null
+  diagnose: null
+  diagnosticClose: null
   rowQueue: string
   rowMatch: string
   openReplacement: string
@@ -61,6 +63,8 @@ const DAILY_ACTIONS: Readonly<Record<DailyActionName, true>> = {
   settingsConfirmCancel: true,
   settingsConfirmApply: true,
   settingsClose: true,
+  diagnose: true,
+  diagnosticClose: true,
   rowQueue: true,
   rowMatch: true,
   openReplacement: true,

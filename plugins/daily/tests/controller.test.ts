@@ -730,6 +730,216 @@ describe('daily controller', () => {
     expect(invalid.artworkCalls).toEqual([])
   })
 
+  it('requests both read-only diagnostic routes and shows only a summary without persisting data', async () => {
+    const harness = await setup()
+    const {handle, state: initial} = await harness.open()
+    const store = harness.stores.get('local-connection')
+    const entriesBefore = [...(store ?? new Map()).entries()].map(([key, entry]) => [
+      key,
+      {revision: entry.revision, value: structuredClone(entry.value)}
+    ])
+    const httpBefore = harness.httpRequests.length
+
+    const state = await harness.act(handle, 'diagnose', null)
+    expect(state.diagnostic).toEqual({
+      open: true,
+      accountStatus: 'active',
+      songTotal: 2,
+      songMarked: 1
+    })
+    expect(state.notice).toEqual(initial.notice)
+    expect(state.rows).toEqual(initial.rows)
+    expect(JSON.stringify(state)).not.toMatch(/vipRights|cookie|token|dailySongs/)
+    expect(harness.httpRequests).toHaveLength(httpBefore)
+    expect(
+      [...(harness.stores.get('local-connection') ?? new Map()).entries()].map(([key, entry]) => [
+        key,
+        {revision: entry.revision, value: structuredClone(entry.value)}
+      ])
+    ).toEqual(entriesBefore)
+    const requests = harness.requests.filter(
+      request => request.route === 'netease.account-entitlement' || request.route === 'netease.daily-songs-diagnostic'
+    )
+    expect(requests.map(request => request.route)).toEqual([
+      'netease.account-entitlement',
+      'netease.daily-songs-diagnostic'
+    ])
+    for (const request of requests) {
+      expect(request.connection).toBe('local-connection')
+      expect(request.query).toBeUndefined()
+    }
+
+    const closed = await harness.act(handle, 'diagnosticClose', null)
+    expect(closed.diagnostic).toEqual({
+      open: false,
+      accountStatus: 'unknown',
+      songTotal: null,
+      songMarked: null
+    })
+  })
+
+  it('degrades diagnostic summary fields independently when a route fails or returns malformed data', async () => {
+    const denied = await setup({
+      diagnostic: {
+        entitlement: () => {
+          throw codedError('permission_denied', 'denied')
+        }
+      }
+    })
+    const first = await denied.open()
+    let state = await denied.act(first.handle, 'diagnose', null)
+    expect(state.diagnostic).toEqual({
+      open: true,
+      accountStatus: 'unknown',
+      songTotal: 2,
+      songMarked: 1
+    })
+    expect(state.notice.visible).toBe(false)
+
+    const songsFailed = await setup({
+      diagnostic: {
+        songs: async () => {
+          throw codedError('rate_limited', 'busy')
+        }
+      }
+    })
+    const second = await songsFailed.open()
+    state = await songsFailed.act(second.handle, 'diagnose', null)
+    expect(state.diagnostic).toEqual({
+      open: true,
+      accountStatus: 'active',
+      songTotal: null,
+      songMarked: null
+    })
+    expect(state.notice.visible).toBe(false)
+
+    const malformed = await setup({
+      diagnostic: {
+        entitlement: {profile: {vipType: 'unknown'}},
+        songs: {data: {dailySongs: {}}}
+      }
+    })
+    const third = await malformed.open()
+    state = await malformed.act(third.handle, 'diagnose', null)
+    expect(state.diagnostic).toEqual({
+      open: true,
+      accountStatus: 'unknown',
+      songTotal: null,
+      songMarked: null
+    })
+  })
+
+  it('drops late diagnostic results and failures after switching sources', async () => {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const accounts: Account[] = [
+      {provider: 'netease', ref: 'one', label: 'One', state: 'connected'},
+      {provider: 'netease', ref: 'two', label: 'Two', state: 'connected'}
+    ]
+    const harness = await setup({
+      accounts,
+      preferred: 'one',
+      diagnostic: {
+        entitlement: async ({connection}) => {
+          if (connection === 'one') {
+            await gate
+            throw codedError('auth_required', 'expired')
+          }
+          return {profile: {vipType: 0, vipRights: {associator: {rights: false}}}}
+        },
+        songs: async ({connection}) => {
+          if (connection === 'one') {
+            await gate
+            throw codedError('stale_context', 'late')
+          }
+          return {
+            data: {
+              dailySongs: [
+                {fee: 1, privilege: {fee: 1}},
+                {fee: 0, privilege: {fee: 0}}
+              ]
+            }
+          }
+        }
+      }
+    })
+    const {handle, state: opened} = await harness.open()
+    expect(opened.selectedSource).toBe('one')
+
+    const pending = harness.act(handle, 'diagnose', null)
+    await Promise.resolve()
+    const switched = await harness.act(handle, 'selectSource', 'two')
+    expect(switched.selectedSource).toBe('two')
+    expect(switched.diagnostic.open).toBe(false)
+    release()
+    const late = await pending
+    expect(late.diagnostic).toEqual({
+      open: false,
+      accountStatus: 'unknown',
+      songTotal: null,
+      songMarked: null
+    })
+    expect(late.notice.visible).toBe(false)
+
+    const current = await harness.act(handle, 'diagnose', null)
+    expect(current.diagnostic).toEqual({
+      open: true,
+      accountStatus: 'inactive',
+      songTotal: 2,
+      songMarked: 1
+    })
+  })
+
+  it('keeps the latest diagnostic response when concurrent requests finish out of order', async () => {
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>(resolve => {
+      releaseFirst = resolve
+    })
+    let entitlementCalls = 0
+    let songCalls = 0
+    const harness = await setup({
+      diagnostic: {
+        entitlement: async () => {
+          const call = ++entitlementCalls
+          if (call === 1) {
+            await firstGate
+            return {profile: {vipType: 11}}
+          }
+          return {profile: {vipType: 0, vipRights: {associator: {rights: false}}}}
+        },
+        songs: async () => {
+          const call = ++songCalls
+          if (call === 1) return {data: {dailySongs: [{fee: 1, privilege: {fee: 1}}]}}
+          return {
+            data: {
+              dailySongs: [
+                {fee: 1, privilege: {fee: 1}},
+                {fee: 0, privilege: {fee: 0}},
+                {fee: 1, privilege: {fee: 0}}
+              ]
+            }
+          }
+        }
+      }
+    })
+    const {handle} = await harness.open()
+    const first = harness.act(handle, 'diagnose', null)
+    await Promise.resolve()
+    const second = await harness.act(handle, 'diagnose', null)
+    expect(second.diagnostic).toEqual({
+      open: true,
+      accountStatus: 'inactive',
+      songTotal: 3,
+      songMarked: 2
+    })
+    releaseFirst()
+    const late = await first
+    expect(late.diagnostic).toEqual(second.diagnostic)
+    expect(harness.requests.filter(request => request.route === 'netease.account-entitlement')).toHaveLength(2)
+  })
+
   it('keeps the directory browse provider independent of the standard page', async () => {
     const played: unknown[] = []
     const protocols = {'standard-ui': 1, 'player.queue-entries': 1}

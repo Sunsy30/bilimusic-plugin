@@ -151,7 +151,8 @@ describe('business component model parity matrix (F01-F30 and substates)', () =>
     it(`${variant.label}: skeleton models stay pure, typed and consistent with view state`, () => {
       const {state} = variant
       const models = buildAllModels(state)
-      let expectedMode: 'main' | 'replacement' | 'settings' = 'main'
+      let expectedMode: 'main' | 'diagnostic' | 'replacement' | 'settings' = 'main'
+      if (state.diagnostic.open) expectedMode = 'diagnostic'
       if (state.replacement.open) expectedMode = 'replacement'
       if (state.settings.open) expectedMode = 'settings'
       expect(dailyPageMode(state)).toBe(expectedMode)
@@ -183,6 +184,7 @@ describe('business component model parity matrix (F01-F30 and substates)', () =>
       expect(models.header.moreMenu).toEqual(models.moreMenu)
       expect(models.page.props.settings).toEqual(models.settings)
       expect(models.page.props.replacement).toEqual(models.replacement)
+      expect(models.page.props.diagnostic.open).toBe(state.diagnostic.open)
       expect(models.tracks.rows).toHaveLength(state.rows.length)
       expect(models.rowModels).toHaveLength(state.rows.length)
       if (state.rows[0]) {
@@ -216,6 +218,7 @@ describe('business component model parity matrix (F01-F30 and substates)', () =>
         'queueAll',
         'refresh',
         'matchAll',
+        'diagnose',
         'openSettings'
       ])
 

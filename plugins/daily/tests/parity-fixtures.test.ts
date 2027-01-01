@@ -179,6 +179,7 @@ const checks: Record<string, ScenarioCheck> = {
         '加入队列',
         '刷新今日推荐',
         '匹配歌曲',
+        '推荐诊断',
         '推荐源设置'
       ])
       expect(items.map(item => item.description)).toEqual([
@@ -186,6 +187,7 @@ const checks: Record<string, ScenarioCheck> = {
         '把已匹配的歌曲加入播放队列',
         '重新从推荐源获取列表',
         '为尚未匹配的歌曲查找视频',
+        '查看会员状态与每日推荐标记摘要',
         '重命名或管理当前推荐源'
       ])
       expect(items.every(item => Boolean(item.icon))).toBe(true)

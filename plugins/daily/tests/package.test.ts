@@ -27,7 +27,7 @@ describe('daily plugin package', () => {
   it('builds one standard-only archive at the same plugin identity', () => {
     expect(archive.manifest.format).toBe('bmplugin/1')
     expect(archive.manifest.id).toBe('bilimusic.daily')
-    expect(archive.manifest.version).toBe('2.1.0')
+    expect(archive.manifest.version).toBe('2.2.0')
     expect(archive.manifest.entry).toBe('code/main.js')
     expect(archive.manifest.minAppVersion).toBe('0.6.0')
     expect(archive.files.has('manifest.json')).toBe(true)
@@ -40,7 +40,17 @@ describe('daily plugin package', () => {
     expect(archive.manifest.permissions).toEqual([
       {name: 'views.open', scope: {renderers: ['standard']}},
       {name: 'accounts.connect', scope: {providers: ['netease']}},
-      {name: 'accounts.request', scope: {routes: ['netease.daily-songs', 'netease.legacy-daily']}},
+      {
+        name: 'accounts.request',
+        scope: {
+          routes: [
+            'netease.daily-songs',
+            'netease.legacy-daily',
+            'netease.account-entitlement',
+            'netease.daily-songs-diagnostic'
+          ]
+        }
+      },
       {
         name: 'http.request',
         required: false,

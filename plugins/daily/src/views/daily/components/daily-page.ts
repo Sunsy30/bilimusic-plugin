@@ -2,7 +2,7 @@ import type {DailyPageProps} from '../../../business/props.ts'
 import {dailyPageProps} from '../../../business/props.ts'
 import type {DailyViewState} from '../../../viewState.ts'
 
-export type DailyPageMode = 'main' | 'settings' | 'replacement'
+export type DailyPageMode = 'main' | 'settings' | 'replacement' | 'diagnostic'
 
 export type DailyPageSections = {
   header: boolean
@@ -22,6 +22,7 @@ export type DailyPageModel = {
 export function dailyPageMode(state: DailyViewState): DailyPageMode {
   if (state.settings.open) return 'settings'
   if (state.replacement.open) return 'replacement'
+  if (state.diagnostic.open) return 'diagnostic'
   return 'main'
 }
 

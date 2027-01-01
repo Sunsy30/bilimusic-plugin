@@ -43,6 +43,15 @@ export type DailyBusyView = {
   confirm: boolean
 }
 
+export type DailyAccountStatus = 'active' | 'inactive' | 'unknown'
+
+export type DailyDiagnosticView = {
+  open: boolean
+  accountStatus: DailyAccountStatus
+  songTotal: number | null
+  songMarked: number | null
+}
+
 export type DailySettingsView = {
   open: boolean
   label: string
@@ -132,6 +141,7 @@ export type DailyViewState = {
   busy: DailyBusyView
   settings: DailySettingsView
   replacement: DailyReplacementView
+  diagnostic: DailyDiagnosticView
 }
 
 export const NOTICE_LOADING_SOURCES = '正在读取推荐源…'
@@ -141,6 +151,9 @@ export const NO_SONGS_TEXT = '今天还没有推荐歌曲。'
 export const SETTINGS_NOTE = '移除账号会清除它在每日推荐中的缓存和匹配记录。'
 export const SETTINGS_CLEAR_NOTE = '清除后，该账号的推荐歌单缓存和匹配记录将重新加载。'
 export const SETTINGS_REMOVE_NOTE = '确定移除该账号的推荐记录？重新登录后可以再次使用。'
+export const DIAGNOSTIC_TITLE = '推荐诊断'
+export const DIAGNOSTIC_SONGS_UNAVAILABLE = '每日推荐诊断数据不可用'
+export const DIAGNOSTIC_NOTE = '仅显示只读汇总，不保存原始诊断数据。'
 export const REPLACEMENT_PLACEHOLDER = '搜索视频，或粘贴 BV / 链接'
 export const REPLACEMENT_SAVING = '正在保存…'
 export const REPLACEMENT_EMPTY_STATUS = '没有找到视频，试试其他关键词。'
