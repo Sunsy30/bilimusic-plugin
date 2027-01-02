@@ -15,6 +15,15 @@ describe('real testbed host capability honesty e2e (gap when no real-host target
       }
       host.artifacts.event('capabilities.observed', capabilities)
 
+      // C1 (host PR #534): the Windows testbed derives its capability bits from
+      // the platform adapter and reports executablePlugins=true while keeping
+      // frontend.kind=none/frontendCdp=false. The Android phase 1 minimal host
+      // still reports all six bits false.
+      expect(capabilities.frontendCdp).toBe(host.hello.frontend.kind === 'cdp')
+      if (host.targetKind === 'local') {
+        expect(capabilities.executablePlugins).toBe(true)
+      }
+
       if (capabilities.eval === false) {
         const error = await host.driver.expectTestbedError('capabilities.eval.unsupported', () =>
           host.session.eval('1 + 1')

@@ -43,9 +43,9 @@ describe(
         expect(host.hello.hostVersion.length).toBeGreaterThan(0)
         expect(host.hello.environment.offline).toBe(true)
         expect(host.hello.frontend).toEqual({kind: 'none', capabilities: []})
-        expect(host.hello.capabilities.frontendCdp).toBe(false)
+        expect(host.hello.capabilities.frontendCdp).toBe(host.hello.frontend.kind === 'cdp')
         for (const key of CAPABILITY_KEYS) {
-          expect(typeof host.hello.capabilities[key]).toBe('boolean')
+          expect(host.hello.capabilities[key]).toBe(false)
         }
         host.artifacts.event('android.phase1', {
           platform: host.hello.platform,
