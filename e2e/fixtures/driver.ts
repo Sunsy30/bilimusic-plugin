@@ -7,6 +7,7 @@ import {
   type InstallOptions,
   type InstallPreview,
   type InstallResult,
+  type PatchInstallOptions,
   type Raw,
   type Session,
   type TestbedError,
@@ -17,9 +18,13 @@ import {sanitizeArtifactValue} from './artifacts.js'
 import type {ArtifactRecorder} from './artifacts.js'
 import type {ProbePluginProject} from './plugin-project.js'
 
-/** Contract citation for reloading through deactivate + activate. */
+/** Contract citation for the dedicated reload method and its legacy deactivate + activate fallback. */
 export const RELOAD_CONTRACT_BASIS =
-  'plan/04 §3.4 reload {id?} only deactivates/activates and rebuilds the backend context; equivalent to deactivate + activate. bilimusic.plugin-testbed/1 does not expose a dedicated reload control method before host slice testbed-reload-method.'
+  'plan/04 §3.4 reload {id?} only deactivates/activates and rebuilds the backend context; equivalent to deactivate + activate. Host slice testbed-reload-method implements the dedicated reload control method (omitted id resolves the active install target); older hosts without it return unsupported_capability and the E2E driver records a downgrade gap.'
+
+/** Contract citation for patchInstall direct-dependency updates. */
+export const PATCH_INSTALL_CONTRACT_BASIS =
+  'plan/04 §3.4 patchInstall {override, remove, localOverrides?, grants?}: changes only direct dependencies of the current install target; target is forbidden in override/remove/localOverrides, omitted direct dependencies are removed, and there is no target or preview field.'
 
 /** Contract citation for updating the target plugin under development. */
 export const PLUGIN_UPDATE_CONTRACT_BASIS =
@@ -184,6 +189,14 @@ export class TestbedSessionDriver {
     })
   }
 
+  /** Patches direct dependencies of the current install target without reinstalling the target. */
+  patchInstall(options: PatchInstallOptions = {}): Promise<InstallResult> {
+    return this.artifacts.step('install.patch', () => this.session.patchInstall(options), {
+      details: options,
+      summarize: summarizeInstall
+    })
+  }
+
   /**
    * Updates the target plugin under development by writing a new version and
    * re-running install. See {@link PLUGIN_UPDATE_CONTRACT_BASIS}.
@@ -222,23 +235,28 @@ export class TestbedSessionDriver {
   /**
    * Reloads a plugin without reinstalling it.
    *
-   * Uses the dedicated `reload` control method when the host supports it. Older
-   * hosts return `unsupported_capability`; the driver then records an explicit
-   * downgrade gap and performs the contract-equivalent `deactivate` + `activate`
-   * pair, asserting the intermediate deactivated state where possible.
+   * Uses the dedicated `reload` control method when the host supports it. When
+   * `id` is omitted the host resolves the active install target; the returned
+   * result carries that resolved id. Older hosts return `unsupported_capability`;
+   * for an explicit id the driver records an explicit downgrade gap and performs
+   * the contract-equivalent `deactivate` + `activate` pair, asserting the
+   * intermediate deactivated state where possible.
    */
-  reload(id: string): Promise<ReloadResult> {
+  reload(id?: string): Promise<ReloadResult> {
+    const details =
+      id === undefined ? {contractBasis: RELOAD_CONTRACT_BASIS} : {id, contractBasis: RELOAD_CONTRACT_BASIS}
     return this.artifacts.step(
       'reload',
       async (): Promise<ReloadResult> => {
         try {
           const response = await this.session.reload(id)
-          return {mode: 'reload', id, contractBasis: RELOAD_CONTRACT_BASIS, response}
+          return {mode: 'reload', id: response.id, contractBasis: RELOAD_CONTRACT_BASIS, response}
         } catch (error) {
           if (!isTestbedError(error) || error.code !== 'unsupported_capability') throw error
+          if (id === undefined) throw error
           this.artifacts.gap(
             'reload-dedicated-method',
-            'host returned unsupported_capability for reload; downgraded to contract-equivalent deactivate + activate until host slice testbed-reload-method lands'
+            'host returned unsupported_capability for reload; downgraded to contract-equivalent deactivate + activate because the host lacks the dedicated reload method'
           )
           const deactivated = await this.session.deactivate(id)
           const middle = await this.session.state()
@@ -259,9 +277,11 @@ export class TestbedSessionDriver {
         }
       },
       {
-        details: {id, contractBasis: RELOAD_CONTRACT_BASIS},
+        details,
         summarize: result => ({
           mode: result.mode,
+          id: result.id,
+          ...(result.response === undefined ? {} : {response: result.response}),
           ...(result.afterDeactivate === undefined ? {} : {afterDeactivate: result.afterDeactivate})
         })
       }

@@ -98,9 +98,14 @@ describe(
         const reloaded = await host.driver.reload(id)
         host.artifacts.event('reload.result', {
           mode: reloaded.mode,
+          id: reloaded.id,
+          response: reloaded.response,
           afterDeactivate: reloaded.afterDeactivate
         })
-        if (reloaded.mode === 'downgrade-deactivate-activate') {
+        if (reloaded.mode === 'reload') {
+          expect(reloaded.id).toBe(id)
+          expect(reloaded.response).toEqual({ok: true, id, active: true})
+        } else {
           expect(reloaded.deactivate).toEqual({ok: true, id, active: false})
           expect(reloaded.activate).toEqual({ok: true, id, active: true})
           expect(reloaded.afterDeactivate).toEqual({version: '2.0.0', enabled: false, active: false})

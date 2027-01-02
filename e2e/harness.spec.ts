@@ -145,6 +145,43 @@ describe('testbed real-host e2e harness', () => {
       await project.dispose()
     }
   })
+
+  it('writes manifest dependencies and local dependency packages for patchInstall', async () => {
+    const project = await ProbePluginProject.create()
+    try {
+      const dependencyId = 'e2e.dep'
+      await project.writeBuild('1.0.0', {dependencies: [{id: dependencyId, range: '^1.0.0'}]})
+      await project.addLocalDependency({id: dependencyId, version: '1.0.0'})
+
+      const targetBuild = join(project.directory, 'dist/plugin/dev/build')
+      const manifest = JSON.parse(await readFile(join(targetBuild, 'manifest.json'), 'utf8')) as {
+        dependencies?: Array<{id: string; range: string}>
+      }
+      expect(manifest.dependencies).toEqual([{id: dependencyId, range: '^1.0.0'}])
+
+      const config = await readFile(join(project.root, 'bmplugin.config.mjs'), 'utf8')
+      expect(config).toContain('"./deps/e2e.dep"')
+      expect(config).toContain('"range":"^1.0.0"')
+      expect(project.localDependencyPath(dependencyId)).toBe('./deps/e2e.dep')
+
+      const dependencyBuild = join(project.root, 'deps', dependencyId)
+      const dependencyManifest = JSON.parse(await readFile(join(dependencyBuild, 'manifest.json'), 'utf8')) as {
+        id: string
+        version: string
+        permissions: unknown[]
+      }
+      expect(dependencyManifest).toMatchObject({id: dependencyId, version: '1.0.0', permissions: []})
+      expect(await readFile(join(dependencyBuild, 'code/main.js'), 'utf8')).toContain('export function activate()')
+
+      await project.writeDependencyBuild(dependencyId, '2.0.0')
+      const updated = JSON.parse(await readFile(join(dependencyBuild, 'manifest.json'), 'utf8')) as {
+        version: string
+      }
+      expect(updated.version).toBe('2.0.0')
+    } finally {
+      await project.dispose()
+    }
+  })
 })
 
 describe('real-host fixture artifact outcomes', () => {

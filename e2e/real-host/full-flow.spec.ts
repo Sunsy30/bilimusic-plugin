@@ -46,12 +46,20 @@ describe('real testbed host full-flow e2e (gap when no real-host target is confi
       const afterUpdate = await host.driver.state()
       expect(afterUpdate.installed.filter(item => item.id === id)).toHaveLength(1)
 
-      const reloaded = await host.driver.reload(id)
+      // The local R1 host resolves the install target when id is omitted; the
+      // Android phase 1 minimal APK may still lack the dedicated reload method.
+      const reloaded = host.targetKind === 'local' ? await host.driver.reload() : await host.driver.reload(id)
       host.artifacts.event('reload.result', {
         mode: reloaded.mode,
+        id: reloaded.id,
+        response: reloaded.response,
         afterDeactivate: reloaded.afterDeactivate
       })
-      if (reloaded.mode === 'downgrade-deactivate-activate') {
+      if (host.targetKind === 'local') expect(reloaded.mode).toBe('reload')
+      if (reloaded.mode === 'reload') {
+        expect(reloaded.id).toBe(id)
+        expect(reloaded.response).toEqual({ok: true, id, active: true})
+      } else {
         expect(reloaded.deactivate).toEqual({ok: true, id, active: false})
         expect(reloaded.activate).toEqual({ok: true, id, active: true})
         expect(reloaded.afterDeactivate).toEqual({version: '2.0.0', enabled: false, active: false})
@@ -100,7 +108,11 @@ describe('real testbed host full-flow e2e (gap when no real-host target is confi
       await businessProbe(host.driver).toEqual({...expectedBusinessProbe('2.0.0'), plugin: id})
 
       const reloaded = await host.driver.reload(id)
-      host.artifacts.event('reload.result', {mode: reloaded.mode})
+      host.artifacts.event('reload.result', {mode: reloaded.mode, id: reloaded.id, response: reloaded.response})
+      if (reloaded.mode === 'reload') {
+        expect(reloaded.id).toBe(id)
+        expect(reloaded.response).toEqual({ok: true, id, active: true})
+      }
       await pluginState(host.driver, id).toBeInstalled({version: '2.0.0', enabled: true, active: true})
       await businessProbe(host.driver).toEqual({...expectedBusinessProbe('2.0.0'), plugin: id})
 
